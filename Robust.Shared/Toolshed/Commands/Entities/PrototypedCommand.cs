@@ -10,10 +10,9 @@ internal sealed class PrototypedCommand : ToolshedCommand
 {
     [CommandImplementation]
     public IEnumerable<EntityUid> Prototyped(
-            [PipedArgument] IEnumerable<EntityUid> input,
-            EntProtoId prototype,
-            [CommandInverted] bool inverted
-        )
-        => input.Where(x => MetaData(x).EntityPrototype?.ID == prototype.Id ^ inverted);
-
+        [PipedArgument] IEnumerable<EntityUid> input,
+        EntProtoId prototype,
+        [CommandInverted] bool inverted)
+        => input.Where(uid => TryComp(uid, out MetaDataComponent? meta)
+                              && ((meta.EntityPrototype?.ID == prototype.Id) ^ inverted));
 }
