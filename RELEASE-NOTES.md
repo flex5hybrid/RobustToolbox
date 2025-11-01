@@ -48,6 +48,7 @@ END TEMPLATE-->
 * Fix a crash when opening multiple popout windows at once.
 * ClientGameStateManager will now drop predicted deletions if they occur while an entity is detached to nullspace due to PVS.
 * Fix replay entities being map-init on the client, causing playback differences.
+* Fixed `prototyped` throwing when an entity is deleted before its input is enumerated.
 
 ### Other
 
