@@ -125,7 +125,8 @@ namespace Robust.Client
 
         public string GameTitle()
         {
-            return Options.DefaultWindowTitle ?? _resourceManifest!.DefaultWindowTitle ?? "RobustToolbox";
+            var title = Options.DefaultWindowTitle ?? _resourceManifest!.DefaultWindowTitle ?? "RobustToolbox";
+            return $"{title} [RuCM Enhanced PoC]";
         }
 
         public string WindowIconSet()
@@ -152,6 +153,7 @@ namespace Robust.Client
             _loadscr.BeginLoadingSection("Init graphics", dontRender: true);
             _clyde.InitializePostWindowing();
             _clyde.SetWindowTitle(GameTitle());
+            _logManager.GetSawmill("eng").Info("RuCM Enhanced Engine PoC: custom client engine active.");
             _loadscr.EndLoadingSection();
 
             _loadscr.LoadingStep(_audio.InitializePostWindowing, "Init audio");
