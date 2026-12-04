@@ -85,6 +85,8 @@ public sealed class ProfTreeAggregator
             Array.Resize(ref _groupNames, Math.Max(n, _groupNames.Length * 2));
 
         // Pass 1: group names are only known at GroupEnd. Map GroupStart positions to their names.
+        // Unmatched starts (group still open at frame end) must not inherit a stale name from a previous frame.
+        Array.Fill(_groupNames, -1, 0, n);
         for (var i = 0; i < n; i++)
         {
             ref var log = ref buffer.Log(start + i);
