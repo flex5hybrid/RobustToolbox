@@ -46,8 +46,13 @@ def check():
     if ref.startswith("refs/tags/") and ref != f"refs/tags/rucm-{build}":
         raise ValueError("Release tag and compiled build marker must agree")
     if os.environ.get("GITHUB_REPOSITORY") and not ref.startswith("refs/pull/"):
-        target = ("origin/codex/rucm-phase-v-acceptance" if ref == "refs/heads/codex/rucm-phase-v-acceptance"
-                  else "origin/codex/rucm-297.0.1-rucm.3" if ref == "refs/heads/codex/rucm-297.0.1-rucm.3" else "origin/rucm/enhanced-engine")
+        branches = {
+            "refs/heads/codex/rucm-phase-v-acceptance": "origin/codex/rucm-phase-v-acceptance",
+            "refs/heads/codex/rucm-297.0.1-rucm.3": "origin/codex/rucm-297.0.1-rucm.3",
+        }
+        if ref == "refs/heads/codex/rucm-297.0.1-rucm.3" and build != "297.0.1-rucm.3":
+            raise ValueError("Experimental candidate ref must carry the reviewed rucm.3 marker")
+        target = branches.get(ref, "origin/rucm/enhanced-engine")
         git("merge-base", "--is-ancestor", "HEAD", target)
     return build
 
