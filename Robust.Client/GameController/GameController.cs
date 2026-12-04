@@ -99,6 +99,7 @@ namespace Robust.Client
         [Dependency] private ILocalizationManager _loc = default!;
         [Dependency] private ISystemFontManagerInternal _systemFontManager = default!;
         [Dependency] private LoadingScreenManager _loadscr = default!;
+        [Dependency] private PerfLab.ClientPerfLab _perfLab = default!;
         [Dependency] private ITransferManager _transfer = default!;
         [Dependency] private ClientTransferTestManager _transferTest = default!;
 
@@ -296,6 +297,7 @@ namespace Robust.Client
                 if (_mainLoop.Running)
                 {
                     _gameTiming.CurFrame++;
+                    _perfLab.BeforeRender();
                     _clyde.Render();
                 }
             };
@@ -314,6 +316,10 @@ namespace Robust.Client
                     Update(args);
                 }
             };
+
+            // RuCM PerfLab: attaches to the loop only when perf.enabled is set.
+            if (_mainLoop is GameLoop perfLoop)
+                _perfLab.Initialize(perfLoop);
 
             _configurationManager.OnValueChanged(CVars.DisplayMaxFPS, _ => UpdateVsyncConfig());
             _configurationManager.OnValueChanged(CVars.DisplayVSync, _ => UpdateVsyncConfig(), invokeImmediately: true);
