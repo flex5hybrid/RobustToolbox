@@ -386,6 +386,11 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         var sEntityCount = 0;
         await server.WaitPost(() => sEntityCount = sEnt.EntityCount);
 
+        // Retained managed heap of the whole process (server + client) after a full blocking collection.
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        GC.WaitForPendingFinalizers();
+        var heapAfter = GC.GetTotalMemory(true);
+
         var result = new Dictionary<string, object?>
         {
             ["schema"] = "rucm.simbench/1",
@@ -409,6 +414,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["alloc_input_bytes_per_tick"] = probe.AllocInput.Average(),
             ["alloc_tick_bytes_per_tick"] = probe.AllocTickPhase.Average(),
             ["alloc_bytes_p99"] = Percentile(probe.Alloc.Select(a => (double)a).OrderBy(a => a).ToArray(), 0.99),
+            ["heap_after_bytes"] = heapAfter,
             ["gc_gen0"] = gc1[0] - gc0[0],
             ["gc_gen1"] = gc1[1] - gc0[1],
             ["gc_gen2"] = gc1[2] - gc0[2],
