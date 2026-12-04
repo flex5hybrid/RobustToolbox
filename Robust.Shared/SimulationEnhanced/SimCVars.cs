@@ -33,4 +33,11 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> EventTypeHandleKeys =
         CVarDef.Create("sim.event_type_handle_keys", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Event bus: directed dispatch calls the handler cached in the entity's event table entry instead of looking it
+    /// up in the component's subscription table on every raise.
+    /// </summary>
+    public static readonly CVarDef<bool> EventCachedHandlers =
+        CVarDef.Create("sim.event_cached_handlers", true, CVar.CLIENTONLY);
 }

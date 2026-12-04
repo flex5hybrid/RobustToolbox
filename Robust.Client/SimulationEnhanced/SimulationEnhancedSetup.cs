@@ -14,6 +14,7 @@ internal static class SimulationEnhancedSetup
     {
         cfg.OnValueChanged(SimCVars.LookupInPlaceRefit, v => SimOptions.LookupInPlaceRefit = v, true);
         cfg.OnValueChanged(SimCVars.ProfilerZeroCost, v => prof.ZeroCostGuards = v, true);
+        cfg.OnValueChanged(SimCVars.EventCachedHandlers, v => SimOptions.EventCachedHandlers = v, true);
 
         // Event bus tables are built with the comparer chosen here; changing it later has no effect.
         SimOptions.EventTypeHandleKeys = cfg.GetCVar(SimCVars.EventTypeHandleKeys);

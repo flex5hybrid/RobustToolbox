@@ -11,4 +11,7 @@ public static class SimOptions
 
     /// <see cref="SimCVars.EventTypeHandleKeys"/>
     public static bool EventTypeHandleKeys;
+
+    /// <see cref="SimCVars.EventCachedHandlers"/>
+    public static bool EventCachedHandlers;
 }
