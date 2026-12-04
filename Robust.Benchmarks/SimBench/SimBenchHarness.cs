@@ -150,7 +150,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
     private sealed class LoopProbe
     {
         public long InStart, InEnd, TickEnd, UpdEnd;
-        public long AllocStart;
+        public long AllocStart, AllocIn, AllocTick;
+        public readonly List<long> AllocInput = new(), AllocTickPhase = new();
         public readonly List<double> Input = new(), Tick = new(), Update = new(), Total = new();
         public readonly List<long> Alloc = new();
         public readonly List<int> Applied = new(), Predicted = new();
@@ -166,11 +167,16 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             LastProcessed = Timing.LastProcessedTick.Value;
         }
 
-        public void PostInput(object? s, FrameEventArgs e) => InEnd = Stopwatch.GetTimestamp();
+        public void PostInput(object? s, FrameEventArgs e)
+        {
+            InEnd = Stopwatch.GetTimestamp();
+            AllocIn = GC.GetAllocatedBytesForCurrentThread();
+        }
 
         public void PostTick(object? s, FrameEventArgs e)
         {
             TickEnd = Stopwatch.GetTimestamp();
+            AllocTick = GC.GetAllocatedBytesForCurrentThread();
             CurTickAfter = Timing.CurTick.Value;
         }
 
@@ -186,6 +192,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             Update.Add((UpdEnd - TickEnd) * f);
             Total.Add((UpdEnd - InStart) * f);
             Alloc.Add(alloc);
+            AllocInput.Add(AllocIn - AllocStart);
+            AllocTickPhase.Add(AllocTick - AllocIn);
             Applied.Add((int)(Timing.LastProcessedTick.Value - LastProcessed));
             Predicted.Add((int)(CurTickAfter - Timing.LastProcessedTick.Value));
         }
@@ -302,9 +310,9 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         // Client side settings that integration tests force after construction.
         await client.WaitPost(() =>
         {
+            // Integration instances force the lag bias to 0 after applying overrides; restore the requested value.
+            // Other client cvars were applied as overrides before startup.
             cCfg.SetCVar(CVars.NetPredictLagBias, lag);
-            foreach (var (k, v) in clientCVars)
-                cCfg.SetCVar(k, v);
         });
 
         for (var i = 0; i < 30; i++)
@@ -376,6 +384,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["timestamp"] = DateTime.UtcNow.ToString("O"),
             ["params"] = o.Where(p => p.Key is not ("out" or "raw" or "variant" or "rep" or "scenario"))
                 .ToDictionary(p => p.Key, p => p.Value),
+            ["sim_options"] = ReadSimOptions(client.ResolveDependency<Robust.Shared.Profiling.ProfManager>()),
             ["ticks"] = probe.Tick.Count,
             ["client_entities"] = cEntityCount,
             ["server_entities"] = sEntityCount,
@@ -384,6 +393,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["update_ms"] = Summary(probe.Update),
             ["total_ms"] = Summary(probe.Total),
             ["alloc_bytes_per_tick"] = probe.Alloc.Average(),
+            ["alloc_input_bytes_per_tick"] = probe.AllocInput.Average(),
+            ["alloc_tick_bytes_per_tick"] = probe.AllocTickPhase.Average(),
             ["alloc_bytes_p99"] = Percentile(probe.Alloc.Select(a => (double)a).OrderBy(a => a).ToArray(), 0.99),
             ["gc_gen0"] = gc1[0] - gc0[0],
             ["gc_gen1"] = gc1[1] - gc0[1],
@@ -413,6 +424,25 @@ public sealed class SimBenchHarness : RobustIntegrationTest
 
         // Tear down quickly; we don't care about orderly shutdown.
         Environment.Exit(0);
+    }
+
+    /// <summary>
+    /// Reads the Simulation Enhanced switches through reflection so the harness also builds against stock engines.
+    /// </summary>
+    private static Dictionary<string, object?> ReadSimOptions(object prof)
+    {
+        var d = new Dictionary<string, object?>();
+        var opts = typeof(IEntityManager).Assembly.GetType("Robust.Shared.SimulationEnhanced.SimOptions");
+        if (opts == null)
+        {
+            d["engine"] = "stock";
+            return d;
+        }
+
+        foreach (var f in opts.GetFields(BindingFlags.Public | BindingFlags.Static))
+            d[f.Name] = f.GetValue(null);
+        d["ProfilerZeroCost"] = prof.GetType().GetProperty("ZeroCostGuards")?.GetValue(prof);
+        return d;
     }
 
     private static Dictionary<string, double> Summary(List<double> values)
