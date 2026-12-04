@@ -52,6 +52,10 @@ internal sealed partial class Clyde
         public long OccluderBuildTicks;
         public long OccluderUploadTicks;
         public long OccluderUploadBytes;
+        public long OcclusionCacheProbeTicks;
+        public long OcclusionCacheRebuildTicks;
+        public int OcclusionCacheHits;
+        public int OcclusionCacheMisses;
         public long ShadowDepthTicks;      // DrawOcclusionDepth for lights (CPU submit)
         public int ShadowDepthDraws;
         public long FovDepthTicks;         // DrawOcclusionDepth for the eye FOV
@@ -79,6 +83,8 @@ internal sealed partial class Clyde
             Array.Clear(BatchBreaks);
             TextureSwitches = ShaderSwitches = 0;
             OccluderBuildTicks = OccluderUploadTicks = OccluderUploadBytes = 0;
+            OcclusionCacheProbeTicks = OcclusionCacheRebuildTicks = 0;
+            OcclusionCacheHits = OcclusionCacheMisses = 0;
             ShadowDepthTicks = FovDepthTicks = 0;
             ShadowDepthDraws = 0;
             ScreenCopies = 0;

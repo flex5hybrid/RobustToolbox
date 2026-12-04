@@ -16,6 +16,7 @@ using Robust.Shared.Maths;
 using TKStencilOp = OpenToolkit.Graphics.OpenGL4.StencilOp;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Systems;
+using Robust.Shared.PerfLab;
 using Robust.Shared.Enums;
 using Robust.Shared.Graphics;
 using Robust.Shared.Utility;
@@ -117,11 +118,14 @@ namespace Robust.Client.Graphics.Clyde
         private readonly List<Vector2> _occluderRenderVertices = new();
         private readonly List<Vector4> _occluderRenderEdges = new();
         private readonly List<bool> _occluderRenderSharedEdges = new();
+        private readonly OcclusionGeometrySnapshot _occlusionSnapshot = new();
+        private int _occlusionSnapshotVisibleCount;
 
         private float _maxLightRadius;
 
         private unsafe void InitLighting()
         {
+            _occlusionSnapshot.Invalidate();
             _cfg.OnValueChanged(CVars.MaxLightRadius, val => { _maxLightRadius = val;}, true);
 
             // Other...
@@ -1578,6 +1582,42 @@ namespace Robust.Client.Graphics.Clyde
             var perfUploadBefore = PerfStats.OccluderUploadTicks;
 
             var xforms = _entityManager.GetEntityQuery<TransformComponent>();
+            var cacheEnabled = _cfg.GetCVar(PerfCVars.OcclusionGeometryCache);
+            var probeStart = cacheEnabled ? PerfT0() : 0;
+            var reuse = cacheEnabled && _occlusionSnapshot.CanMatch(map, _maxOccluders)
+                                    && MatchesOcclusionGeometry(map, expandedBounds, xforms);
+            if (cacheEnabled)
+            {
+                PerfAcc(ref PerfStats.OcclusionCacheProbeTicks, probeStart);
+                if (reuse)
+                    PerfStats.OcclusionCacheHits++;
+                else
+                    PerfStats.OcclusionCacheMisses++;
+            }
+
+            if (!reuse)
+                RebuildOcclusionGeometry(map, expandedBounds, xforms, cacheEnabled);
+
+            _debugStats.Occluders += _occlusionSnapshotVisibleCount;
+            // Eye-dependent edge visibility and depth vertices are still regenerated for every pass.
+            UploadSourceOcclusionDepthGeometry(eyePosition);
+
+            if (PerfStagesEnabled)
+            {
+                var total = System.Diagnostics.Stopwatch.GetTimestamp() - perfOccT0;
+                PerfStats.OccluderBuildTicks += total - (PerfStats.OccluderUploadTicks - perfUploadBefore);
+            }
+        }
+
+        private void RebuildOcclusionGeometry(MapId map, Box2 expandedBounds,
+            EntityQuery<TransformComponent> xforms, bool cacheEnabled)
+        {
+            if (cacheEnabled)
+                _occlusionSnapshot.Begin(map, _maxOccluders);
+            else
+                _occlusionSnapshot.Invalidate();
+
+            var rebuildStart = cacheEnabled ? PerfT0() : 0;
             var sharedBoundaryEdges = _occluderSharedBoundaryEdges;
             var boundarySegments = _occluderBoundarySegments;
             var visibleBoundaryVertices = _occluderVisibleBoundaryVertices;
@@ -1595,7 +1635,7 @@ namespace Robust.Client.Graphics.Clyde
             _occluderRenderEdges.Clear();
             _occluderRenderSharedEdges.Clear();
 
-            BuildFrameOccluderGeometry(map, expandedBounds, xforms);
+            _occlusionSnapshotVisibleCount = BuildFrameOccluderGeometry(map, expandedBounds, xforms, cacheEnabled);
 
             BuildSharedVertexEdges(
                 boundarySegments,
@@ -1609,20 +1649,51 @@ namespace Robust.Client.Graphics.Clyde
                 boundaryVertexDirections,
                 convexBoundaryVertices);
 
-            UploadSourceOcclusionDepthGeometry(eyePosition);
-
-            // Build time = total minus the buffer uploads measured inside.
-            if (PerfStagesEnabled)
+            if (cacheEnabled)
             {
-                var total = System.Diagnostics.Stopwatch.GetTimestamp() - perfOccT0;
-                PerfStats.OccluderBuildTicks += total - (PerfStats.OccluderUploadTicks - perfUploadBefore);
+                _occlusionSnapshot.Commit();
+                PerfAcc(ref PerfStats.OcclusionCacheRebuildTicks, rebuildStart);
             }
         }
 
-        private void BuildFrameOccluderGeometry(
+        private bool MatchesOcclusionGeometry(MapId map, Box2 expandedBounds, EntityQuery<TransformComponent> xforms)
+        {
+            // Validate the exact ordered inputs, including offscreen neighbours that affect shared topology.
+            // The live query handles tree membership, state, PVS, and the transforms of moving grids.
+            var boundaryBounds = expandedBounds.Enlarged(SharedOccluderNeighbourQueryPadding);
+            _occluderTrees.Clear();
+            _occluderSystem.GetIntersectingTrees(map, boundaryBounds, ref _occluderTrees);
+            var check = new OcclusionProbe(this, xforms, expandedBounds, 0, true);
+            foreach (var (uid, comp) in _occluderTrees)
+            {
+                var treeBounds = _transformSystem.GetInvWorldMatrix(uid, xforms).TransformBox(boundaryBounds);
+                comp.Tree.QueryAabb(ref check, static (ref OcclusionProbe state, in ComponentTreeEntry<OccluderComponent> entry) =>
+                {
+                    var (occluder, transform) = entry;
+                    if (!occluder.Enabled || occluder.Polygon.Length < 3)
+                        return true;
+
+                    var world = state.Clyde._transformSystem.GetWorldMatrix(transform, state.Xforms);
+                    var visible = world.TransformBox(occluder.LocalBounds).Intersects(state.Bounds);
+                    state.Matches = state.Clyde._occlusionSnapshot.Matches(state.Count++, occluder.Polygon,
+                        world, occluder.OccludingEdges, visible);
+                    return state.Matches;
+                }, treeBounds);
+                if (!check.Matches)
+                    return false;
+            }
+
+            return _occlusionSnapshot.HasCount(check.Count);
+        }
+
+        private record struct OcclusionProbe(Clyde Clyde, EntityQuery<TransformComponent> Xforms,
+            Box2 Bounds, int Count, bool Matches);
+
+        private int BuildFrameOccluderGeometry(
             MapId map,
             Box2 expandedBounds,
-            EntityQuery<TransformComponent> xforms)
+            EntityQuery<TransformComponent> xforms,
+            bool cacheEnabled)
         {
             // This builds source-independent frame geometry:
             // - exact occluder edges, later classified into source-specific depth geometry using master's rule;
@@ -1709,6 +1780,11 @@ namespace Robust.Client.Graphics.Clyde
                             return true;
 
                         var worldTransform = _transformSystem.GetWorldMatrix(transform, xforms);
+                        if (cacheEnabled)
+                        {
+                            var visible = worldTransform.TransformBox(occluder.LocalBounds).Intersects(expandedBounds);
+                            _occlusionSnapshot.Add(polygon, worldTransform, occluder.OccludingEdges, visible);
+                        }
 
                         // Build source-dependent corner topology from the cached client-side shared edge mask.
                         AddOccluderBoundaryEdges(
@@ -1776,7 +1852,7 @@ namespace Robust.Client.Graphics.Clyde
                 ArrayPool<ushort>.Shared.Return(indexMaskBuffer);
             }
 
-            _debugStats.Occluders += occluderCount;
+            return occluderCount;
         }
 
         private void UploadSourceOcclusionDepthGeometry(Vector2 sourcePosition)

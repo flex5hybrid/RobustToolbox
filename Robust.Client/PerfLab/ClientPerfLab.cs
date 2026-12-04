@@ -32,6 +32,7 @@ internal struct ClydeFrame
     public long BatchedVertices;
     public int BrkTexture, BrkShader, BrkPrimitive, BrkScreenUv, BrkState, BrkBufferFull, BrkImmediate;
     public int OccBuildUs, OccUploadUs, OccUploadBytes;
+    public int OccCacheProbeUs, OccCacheRebuildUs, OccCacheHits, OccCacheMisses;
     public int ShadowDepthUs, ShadowDepthDraws, FovDepthUs;
     public int ScreenCopies;
     public long ScreenCopyPixels;
@@ -494,6 +495,8 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
         c.BrkBufferFull = s.BatchBreaks[(int) Clyde.PerfBatchBreak.BufferFull];
         c.BrkImmediate = s.BatchBreaks[(int) Clyde.PerfBatchBreak.Immediate];
         c.OccUploadBytes = (int) Math.Min(int.MaxValue, s.OccluderUploadBytes);
+        c.OccCacheHits = s.OcclusionCacheHits;
+        c.OccCacheMisses = s.OcclusionCacheMisses;
         c.ShadowDepthDraws = s.ShadowDepthDraws;
         c.ScreenCopies = s.ScreenCopies;
         c.ScreenCopyPixels = s.ScreenCopyPixels;
@@ -505,6 +508,7 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
         {
             c.SpriteQueryUs = c.SpriteProcessUs = c.SpriteParallelUs = c.SpriteSortUs = -1;
             c.FlushUs = c.OccBuildUs = c.OccUploadUs = c.ShadowDepthUs = c.FovDepthUs = -1;
+            c.OccCacheProbeUs = c.OccCacheRebuildUs = -1;
             c.ScreenCopyUs = c.PostShaderUs = c.PresentUs = c.RenderCpuUs = -1;
             return;
         }
@@ -515,6 +519,8 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
         c.SpriteSortUs = ToUs(s.SpriteSortTicks, freq);
         c.FlushUs = ToUs(s.FlushTicks, freq);
         c.OccBuildUs = ToUs(s.OccluderBuildTicks, freq);
+        c.OccCacheProbeUs = ToUs(s.OcclusionCacheProbeTicks, freq);
+        c.OccCacheRebuildUs = ToUs(s.OcclusionCacheRebuildTicks, freq);
         c.OccUploadUs = ToUs(s.OccluderUploadTicks, freq);
         c.ShadowDepthUs = ToUs(s.ShadowDepthTicks, freq);
         c.FovDepthUs = ToUs(s.FovDepthTicks, freq);

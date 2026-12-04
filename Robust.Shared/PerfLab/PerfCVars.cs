@@ -10,6 +10,10 @@ namespace Robust.Shared.PerfLab;
 [CVarDefs]
 public sealed class PerfCVars : CVars
 {
+    /// <summary>Experimental reuse of source-independent Clyde occlusion geometry.</summary>
+    public static readonly CVarDef<bool> OcclusionGeometryCache =
+        CVarDef.Create("clyde.occlusion_geometry_cache", false, CVar.CLIENTONLY);
+
     /// <summary>Master switch. When false nothing is recorded and no observer is attached to the game loop.</summary>
     public static readonly CVarDef<bool> Enabled = CVarDef.Create("perf.enabled", false, CVar.CLIENTONLY);
 

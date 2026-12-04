@@ -35,6 +35,8 @@ internal sealed partial class Clyde
 
     private void EntityManagerOnAfterShutdown()
     {
+        _occlusionSnapshot.Release();
+        _occluderTrees.Clear();
         _mapSystem = null!;
         _lightTreeSystem = null!;
         _transformSystem = null!;

@@ -308,6 +308,10 @@ internal static class PerfRunWriter
             Col(w, "sprite_sort_us", n, i => c[i].SpriteSortUs);
             Col(w, "flush_us", n, i => c[i].FlushUs);
             Col(w, "occ_build_us", n, i => c[i].OccBuildUs);
+            Col(w, "occ_cache_probe_us", n, i => c[i].OccCacheProbeUs);
+            Col(w, "occ_cache_rebuild_us", n, i => c[i].OccCacheRebuildUs);
+            Col(w, "occ_cache_hits", n, i => c[i].OccCacheHits);
+            Col(w, "occ_cache_misses", n, i => c[i].OccCacheMisses);
             Col(w, "occ_upload_us", n, i => c[i].OccUploadUs);
             Col(w, "shadow_depth_us", n, i => c[i].ShadowDepthUs);
             Col(w, "fov_depth_us", n, i => c[i].FovDepthUs);
