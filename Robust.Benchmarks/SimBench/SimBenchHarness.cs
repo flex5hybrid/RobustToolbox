@@ -38,6 +38,11 @@ public sealed class SimBenchHarness : RobustIntegrationTest
     public static int Run(string[] args)
     {
         var opts = ParseArgs(args);
+        if (opts.TryGetValue("affinity", out var aff))
+        {
+            // Pin the benchmark (server, client and worker threads) to a fixed set of logical CPUs.
+            Process.GetCurrentProcess().ProcessorAffinity = (IntPtr)Convert.ToInt64(aff, 16);
+        }
         var harness = new SimBenchHarness();
         try
         {
