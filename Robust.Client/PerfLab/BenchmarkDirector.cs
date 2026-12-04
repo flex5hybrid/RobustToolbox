@@ -48,6 +48,10 @@ internal sealed class BenchmarkDirector
     private readonly IEyeManager _eye;
     private readonly IClientNetManager _net;
     private readonly IGameController _game;
+    private readonly IClydeInternal _clyde;
+    private bool _resizeDone;
+    private long _resizeStart;
+    private string? _resolutionError;
 
     private PerfScenario? _scenario;
     private State _state = State.WaitConnect;
@@ -76,6 +80,7 @@ internal sealed class BenchmarkDirector
         _eye = deps.Resolve<IEyeManager>();
         _net = deps.Resolve<IClientNetManager>();
         _game = deps.Resolve<IGameController>();
+        _clyde = deps.Resolve<IClydeInternal>();
     }
 
     public bool Finished => _state is State.Done or State.Failed;
@@ -197,6 +202,9 @@ internal sealed class BenchmarkDirector
 
     private void RunSetup(long now)
     {
+        if (!_resizeDone && !EnsureFramebufferSize(now))
+            return;
+
         var steps = _scenario!.Setup;
         // Several instantaneous steps can complete in one frame; placement throttles itself.
         for (var guard = 0; guard < 64 && _state == State.Setup; guard++)
@@ -221,6 +229,47 @@ internal sealed class BenchmarkDirector
             _stepInit = false;
             _placement = null;
         }
+    }
+
+    /// <summary>
+    /// Scenario parameters fb_width/fb_height pin the framebuffer resolution (independent of DPI scaling).
+    /// The window is resized and the real framebuffer size verified; a mismatch is recorded as an error.
+    /// </summary>
+    private bool EnsureFramebufferSize(long now)
+    {
+        var w = (int) _scenario!.Param("fb_width");
+        var h = (int) _scenario.Param("fb_height");
+        if (w <= 0 || h <= 0)
+        {
+            _resizeDone = true;
+            return true;
+        }
+
+        var target = new Robust.Shared.Maths.Vector2i(w, h);
+        if (_resizeStart == 0)
+        {
+            _resizeStart = now;
+            _clyde.MainWindow.Size = target;
+            return false;
+        }
+
+        if (_clyde.ScreenSize == target)
+        {
+            _resizeDone = true;
+            return true;
+        }
+
+        if (Seconds(_resizeStart, now) > 1 && Seconds(_resizeStart, now) < 1.1)
+            _clyde.MainWindow.Size = target; // one retry (window manager may have rejected the first request)
+
+        if (Seconds(_resizeStart, now) > 5)
+        {
+            _resolutionError = $"Requested framebuffer {w}x{h}, got {_clyde.ScreenSize.X}x{_clyde.ScreenSize.Y}.";
+            _resizeDone = true;
+            return true;
+        }
+
+        return false;
     }
 
     /// <returns>true when the step is complete.</returns>
@@ -325,6 +374,8 @@ internal sealed class BenchmarkDirector
         };
         FillRunMetadata(run, _cfg);
         run.Errors.AddRange(_paramErrors);
+        if (_resolutionError != null)
+            run.Errors.Add(_resolutionError);
         run.Warnings.Add($"Setup sent {_commandsSent} server commands.");
         if (_map == MapId.Nullspace)
             run.Errors.Add("Camera map unknown (player not attached); camera override disabled.");

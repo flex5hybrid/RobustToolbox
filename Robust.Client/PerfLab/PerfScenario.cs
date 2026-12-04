@@ -150,6 +150,9 @@ public sealed class PerfScenarioPlacement
     /// <summary>Grid layout: spacing between instances. 0 = derive from area and count.</summary>
     [JsonPropertyName("spacing")] public float Spacing { get; set; }
 
+    /// <summary>Round coordinates to integers (for commands that parse floats with the server's culture).</summary>
+    [JsonPropertyName("snap")] public bool Snap { get; set; }
+
     /// <summary>Commands sent per frame (throttle so the server/network is not flooded).</summary>
     [JsonPropertyName("per_frame")] public int PerFrame { get; set; } = 20;
 }
@@ -229,7 +232,7 @@ public static class PerfPlacement
             return (s & 0xFFFFFF) / (float) 0x1000000;
         }
 
-        static float Round(float v) => MathF.Round(v * 100) / 100;
+        float Round(float v) => p.Snap ? MathF.Round(v) : MathF.Round(v * 100) / 100;
     }
 
     public static string Format(string template, string proto, float x, float y, int i)
