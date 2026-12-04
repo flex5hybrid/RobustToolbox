@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics.Tracing;
 using System.Threading;
 using Robust.Shared.Log;
@@ -116,6 +116,11 @@ namespace Robust.Shared.Timing
 
         private readonly PrecisionSleep _precisionSleep;
 
+        /// <summary>
+        ///     RuCM Performance Lab frame observer. Null (the default) costs a single null check per phase.
+        /// </summary>
+        internal Robust.Shared.PerfLab.IPerfLoopObserver? PerfObserver { get; set; }
+
 #if EXCEPTION_TOLERANCE
         private int _tickExceptions;
 
@@ -177,6 +182,12 @@ namespace Robust.Shared.Timing
 
             while (Running)
             {
+                // RuCM PerfLab: frame phase timestamps (Stopwatch ticks). Only taken when an observer is attached.
+                var perfObs = PerfObserver;
+                Robust.Shared.PerfLab.PerfLoopTimestamps perfTs = default;
+                if (perfObs != null)
+                    perfTs.FrameStart = System.Diagnostics.Stopwatch.GetTimestamp();
+
                 var profFrameStart = _prof.WriteValue(ProfTextStartFrame, ProfData.Int64(_timing.CurFrame));
                 var profFrameGroupStart = _prof.WriteGroupStart();
                 var profFrameSw = ProfSampler.StartNew();
@@ -229,6 +240,8 @@ namespace Robust.Shared.Timing
                 }
 #endif
                 GameLoopEventSource.Log.InputStop();
+                if (perfObs != null)
+                    perfTs.InputEnd = System.Diagnostics.Stopwatch.GetTimestamp();
 
                 _timing.InSimulation = true;
                 var tickPeriod = _timing.CalcAdjustedTickPeriod();
@@ -313,6 +326,7 @@ namespace Robust.Shared.Timing
                     }
 
                     _prof.WriteValue("Tick count", ProfData.Int32(countTicksRan));
+                    perfTs.TickCount = countTicksRan;
                 }
 
                 // if not paused, save how close to the next tick we are so interpolation works
@@ -323,6 +337,8 @@ namespace Robust.Shared.Timing
 
                 // update out of the simulation
 
+                if (perfObs != null)
+                    perfTs.TicksEnd = System.Diagnostics.Stopwatch.GetTimestamp();
                 GameLoopEventSource.Log.UpdateStart();
 #if EXCEPTION_TOLERANCE
                 try
@@ -339,6 +355,8 @@ namespace Robust.Shared.Timing
                 }
 #endif
                 GameLoopEventSource.Log.UpdateStop();
+                if (perfObs != null)
+                    perfTs.UpdateEnd = System.Diagnostics.Stopwatch.GetTimestamp();
 
                 // render the simulation
 #if EXCEPTION_TOLERANCE
@@ -371,6 +389,13 @@ namespace Robust.Shared.Timing
 
                 _prof.WriteGroupEnd(profFrameGroupStart, "Frame", profFrameSw);
                 _prof.MarkIndex(profFrameStart, ProfIndexType.Frame);
+
+                if (perfObs != null)
+                {
+                    perfTs.RenderEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+                    perfTs.ProfLogStart = profFrameStart;
+                    perfObs.OnFrameWorkDone(ref perfTs);
+                }
 
                 GameLoopEventSource.Log.SleepStart();
 
