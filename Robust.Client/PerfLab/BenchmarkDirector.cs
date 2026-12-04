@@ -356,8 +356,8 @@ internal sealed class BenchmarkDirector
     private void BeginRecording(long now)
     {
         var s = _scenario!;
-        if (_map == MapId.Nullspace && _player.LocalEntity is { } ent &&
-            _entMan.TryGetComponent(ent, out TransformComponent? xform))
+        // Always re-resolve: setup steps (tp, loadmap) usually move the player to another map.
+        if (_player.LocalEntity is { } ent && _entMan.TryGetComponent(ent, out TransformComponent? xform))
             _map = xform.MapID;
 
         var run = new PerfRunInfo
