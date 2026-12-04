@@ -377,6 +377,17 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         for (var g = 0; g < 3; g++)
             gc1[g] = GC.CollectionCount(g);
 
+        // Settle: with the server paused, let the client apply every state up to the server's last tick so the
+        // fingerprint does not depend on whether the final state message arrived before the last client tick.
+        uint serverTick = 0;
+        await server.WaitPost(() => serverTick = server.ResolveDependency<IGameTiming>().CurTick.Value);
+        var settleTicks = 0;
+        while (settleTicks < 60 && probe.Timing.LastProcessedTick.Value + 1 < serverTick)
+        {
+            await client.WaitRunTicks(1);
+            settleTicks++;
+        }
+
         await client.WaitPost(() => cEntityCount = cEnt.EntityCount);
 
         // Equivalence fingerprints: the client's final simulation state and the results of spatial queries.
@@ -402,6 +413,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
                 .ToDictionary(p => p.Key, p => p.Value),
             ["sim_options"] = ReadSimOptions(client.ResolveDependency<Robust.Shared.Profiling.ProfManager>()),
             ["state_hash"] = stateHash.ToString("x16"),
+            ["settle_ticks"] = settleTicks,
+            ["fingerprint_lag"] = (long)serverTick - 1 - probe.Timing.LastProcessedTick.Value,
             ["lookup_hash"] = lookupHash.ToString("x16"),
             ["ticks"] = probe.Tick.Count,
             ["client_entities"] = cEntityCount,
