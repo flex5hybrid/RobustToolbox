@@ -251,6 +251,7 @@ internal sealed partial class Clyde
     /// </summary>
     private void PerfGpuResolve()
     {
+        Span<long> ts = stackalloc long[(int) PerfGpuMark.Count];
         while (_perfGpuPending > 0)
         {
             var slot = (_perfGpuWrite - _perfGpuPending + PerfGpuRing) % PerfGpuRing;
@@ -263,7 +264,6 @@ internal sealed partial class Clyde
             if (available == 0)
                 return;
 
-            Span<long> ts = stackalloc long[(int) PerfGpuMark.Count];
             for (var m = 0; m < (int) PerfGpuMark.Count; m++)
             {
                 if ((mask & (1 << m)) == 0)
