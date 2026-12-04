@@ -118,6 +118,9 @@ public struct PerfFrame
 
     public short TickCount;
     public byte Phase;
+
+    /// <summary>Overhead A/B variant: 0 = configured mode, 1 = minimal ("frames") mode. Always 0 without A/B.</summary>
+    public byte Variant;
     public byte Gc0;
     public byte Gc1;
     public byte Gc2;

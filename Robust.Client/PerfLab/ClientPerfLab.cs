@@ -89,6 +89,11 @@ internal sealed partial class ClientPerfLab
     private float _spikeMs;
     private int _spikeMax;
 
+    // Overhead A/B (perf.overhead_ab): 0 = off.
+    private int _abFrames;
+    private int _abCounter;
+    private bool _abReduced;
+
     public bool Recording { get; private set; }
     public byte Phase { get; private set; }
     public PerfCollectionMode Mode { get; private set; }
@@ -199,6 +204,9 @@ internal sealed partial class ClientPerfLab
         _count = 0;
         _overflow = false;
         _treePendingFrame = -1;
+        _abFrames = _cfg.GetCVar(PerfCVars.OverheadAb) ? Math.Max(30, _cfg.GetCVar(PerfCVars.OverheadAbFrames)) : 0;
+        _abCounter = 0;
+        _abReduced = false;
         _prevFrameStart = 0;
         _gc0 = GC.CollectionCount(0);
         _gc1 = GC.CollectionCount(1);
@@ -243,6 +251,8 @@ internal sealed partial class ClientPerfLab
         Phase = PerfPhase.Warmup;
         _sampler.Phase = Phase;
         Recording = true;
+        if (_abFrames > 0)
+            _sawmill.Info($"Overhead A/B: alternating {Mode} and frames-only blocks of {_abFrames} frames.");
         _sawmill.Info($"Recording started: run {run.RunId}, mode {Mode}, gpu {(CountersGpu ? "on" : "N/A")}.");
     }
 
@@ -282,6 +292,7 @@ internal sealed partial class ClientPerfLab
 
         if (Mode == PerfCollectionMode.Detailed && !_profWasEnabled)
             _cfg.SetCVar(CVars.ProfEnabled, false);
+        _abReduced = false;
 
         run.LoadingTimes = CollectLoadingTimes();
         run.ProcessStartToFirstFrameMs = _processStartToFirstFrameMs;
@@ -296,6 +307,7 @@ internal sealed partial class ClientPerfLab
             Threads = _sampler?.Threads.ToArray() ?? Array.Empty<PerfThreadSample>(),
             SampleIntervalMs = _sampler?.IntervalMs ?? 0,
             Tree = _tree,
+            OverheadAbFrames = _abFrames,
             TreeStrings = _tree != null ? ResolveTreeStrings(_tree) : null,
             Mode = Mode,
             Counters = new Dictionary<string, bool>
@@ -488,9 +500,10 @@ internal sealed partial class ClientPerfLab
         f.RenderUs = ToUs(ts.RenderEnd - ts.UpdateEnd, freq);
         f.TickCount = (short) ts.TickCount;
         f.Phase = Phase;
+        f.Variant = _abReduced ? (byte) 1 : (byte) 0;
         f.GpuUs = -1;
 
-        if (Mode != PerfCollectionMode.Frames)
+        if (Mode != PerfCollectionMode.Frames && !_abReduced)
         {
             var g0 = GC.CollectionCount(0);
             var g1 = GC.CollectionCount(1);
@@ -529,6 +542,40 @@ internal sealed partial class ClientPerfLab
         }
 
         f.InstrUs = ToUs(Stopwatch.GetTimestamp() - instrT0, freq);
+
+        if (_abFrames > 0 && ++_abCounter >= _abFrames)
+        {
+            _abCounter = 0;
+            SetAbReduced(!_abReduced);
+        }
+    }
+
+    /// <summary>
+    /// Switches between the configured collection mode and the minimal one, between two frames. In the reduced
+    /// variant the engine does exactly what "frames" mode does: no Clyde stage timers, no GPU queries, no per-frame
+    /// counters, profiler off.
+    /// </summary>
+    private void SetAbReduced(bool reduced)
+    {
+        _abReduced = reduced;
+        if (_clydeImpl != null)
+        {
+            _clydeImpl.PerfStagesEnabled = !reduced && CountersClydeStages;
+            _clydeImpl.PerfGpuEnabled = !reduced && CountersGpu;
+        }
+
+        if (Mode == PerfCollectionMode.Detailed && !_profWasEnabled)
+            _cfg.SetCVar(CVars.ProfEnabled, !reduced);
+
+        if (!reduced)
+        {
+            // Per-frame deltas restart from here; the first full frame does not inherit the reduced block.
+            _gc0 = GC.CollectionCount(0);
+            _gc1 = GC.CollectionCount(1);
+            _gc2 = GC.CollectionCount(2);
+            _allocMain = GC.GetAllocatedBytesForCurrentThread();
+            _allocTotal = GC.GetTotalAllocatedBytes(false);
+        }
     }
 
     private void FillClyde(ref PerfFrame f, ref ClydeFrame c, long freq)
@@ -653,6 +700,9 @@ internal sealed class PerfRunInfo
     public Task<Dictionary<string, object?>>? Environment;
     public Dictionary<string, string> GraphicsSettings = new();
 
+    /// <summary>Engine feature switches (e.g. Simulation Enhanced <c>sim.*</c>) in effect for the run.</summary>
+    public Dictionary<string, string> EngineOptions = new();
+
     public readonly List<string> Errors = new();
     public readonly List<string> Warnings = new();
 }
@@ -669,6 +719,7 @@ internal sealed class PerfRunSnapshot
     public ProfTreeAggregator? Tree;
     public Dictionary<int, string>? TreeStrings;
     public PerfCollectionMode Mode;
+    public int OverheadAbFrames;
     public Dictionary<string, bool> Counters = new();
     public (string Name, Image<Rgba32> Image)[] Captures = Array.Empty<(string, Image<Rgba32>)>();
 }

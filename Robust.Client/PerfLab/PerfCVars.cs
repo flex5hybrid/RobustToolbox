@@ -53,6 +53,17 @@ public sealed class PerfCVars : CVars
     /// <summary>Detailed mode: maximum number of spike frames whose breakdown is kept.</summary>
     public static readonly CVarDef<int> SpikeFrameMax = CVarDef.Create("perf.spike_frame_max", 256, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Overhead measurement: alternate blocks of <see cref="OverheadAbFrames"/> frames between the configured mode
+    /// (variant 0) and the minimal "frames" mode (variant 1: no Clyde stage timers, GPU queries, memory/Clyde counters,
+    /// profiler) within one run. Every frame records its variant. Comparing adjacent blocks removes run-to-run noise.
+    /// Such runs are written with mode "&lt;mode&gt;-ab" and are not comparable with ordinary runs.
+    /// </summary>
+    public static readonly CVarDef<bool> OverheadAb = CVarDef.Create("perf.overhead_ab", false, CVar.CLIENTONLY);
+
+    /// <summary>Block length (frames) of <see cref="OverheadAb"/>.</summary>
+    public static readonly CVarDef<int> OverheadAbFrames = CVarDef.Create("perf.overhead_ab_frames", 300, CVar.CLIENTONLY);
+
     /// <summary>Path (OS path) of a benchmark scenario JSON file. When set, the benchmark director runs it.</summary>
     public static readonly CVarDef<string> Scenario = CVarDef.Create("perf.scenario", "", CVar.CLIENTONLY);
 

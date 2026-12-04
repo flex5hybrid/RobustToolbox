@@ -96,7 +96,9 @@ internal static class PerfRunWriter
 
         w.WriteStartObject("collection");
         w.WriteString("source", "engine");
-        w.WriteString("mode", s.Mode.ToString().ToLowerInvariant());
+        w.WriteString("mode", s.Mode.ToString().ToLowerInvariant() + (s.OverheadAbFrames > 0 ? "-ab" : ""));
+        if (s.OverheadAbFrames > 0)
+            w.WriteNumber("overhead_ab_frames", s.OverheadAbFrames);
         w.WriteString("instrumentation_version", ClientPerfLab.InstrumentationVersion);
         w.WriteBoolean("prof_enabled", run.ProfEnabledDuringRun);
         w.WriteNumber("timestamp_frequency", Stopwatch.Frequency);
@@ -140,6 +142,11 @@ internal static class PerfRunWriter
 
         w.WriteStartObject("graphics");
         foreach (var (k, v) in run.GraphicsSettings.OrderBy(p => p.Key, StringComparer.Ordinal))
+            w.WriteString(k, v);
+        w.WriteEndObject();
+
+        w.WriteStartObject("engine_options");
+        foreach (var (k, v) in run.EngineOptions.OrderBy(p => p.Key, StringComparer.Ordinal))
             w.WriteString(k, v);
         w.WriteEndObject();
 
@@ -243,6 +250,8 @@ internal static class PerfRunWriter
         Col(w, "render_us", n, i => f[i].RenderUs);
         Col(w, "tick_count", n, i => f[i].TickCount);
         Col(w, "instr_us", n, i => f[i].InstrUs);
+        if (s.OverheadAbFrames > 0)
+            Col(w, "variant", n, i => f[i].Variant);
 
         if (s.Mode != PerfCollectionMode.Frames)
         {

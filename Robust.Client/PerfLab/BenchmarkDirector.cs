@@ -401,6 +401,22 @@ internal sealed class BenchmarkDirector
 
         foreach (var name in cfg.GetRegisteredCVars())
         {
+            // Engine feature switches that change performance without changing the build (RuCM Simulation
+            // Enhanced). Looked up by name so that this does not depend on those features being present.
+            if (name.StartsWith("sim.", StringComparison.Ordinal))
+            {
+                try
+                {
+                    run.EngineOptions[name] = Convert.ToString(cfg.GetCVar<object>(name), CultureInfo.InvariantCulture) ?? "";
+                }
+                catch (Exception)
+                {
+                    // Not readable as object; skip.
+                }
+
+                continue;
+            }
+
             if (name.StartsWith("display.", StringComparison.Ordinal) ||
                 name.StartsWith("light.", StringComparison.Ordinal) ||
                 name.StartsWith("viewport.", StringComparison.Ordinal) ||
