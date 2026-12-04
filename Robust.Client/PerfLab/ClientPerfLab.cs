@@ -11,7 +11,6 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
 using Robust.Shared.Network;
-using Robust.Shared.PerfLab;
 using Robust.Shared.Profiling;
 using Robust.Shared.Timing;
 using SixLabors.ImageSharp;
@@ -53,9 +52,14 @@ internal enum PerfCollectionMode
 /// All per-frame work happens on the main thread into preallocated buffers; process sampling, environment
 /// discovery and export run on background threads.
 /// </summary>
-internal sealed partial class ClientPerfLab : IPerfLoopObserver
+internal sealed partial class ClientPerfLab
 {
-    public const string InstrumentationVersion = "1.1.0";
+    /// <summary>
+    /// 1.2.0: loop phase timestamps come from GameLoop events (client-only) instead of a GameLoop observer.
+    /// Phase boundaries move by well under a microsecond; frame time (start to start) and all Clyde counters are
+    /// unchanged, so results stay comparable with 1.1.x (same major).
+    /// </summary>
+    public const string InstrumentationVersion = "1.2.0";
 
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private ProfManager _prof = default!;
@@ -100,14 +104,48 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
     private long _processStartToFirstFrameMs = -1;
     private bool _firstFrameSeen;
 
-    public void Initialize(GameLoop loop)
+    // ---- Game loop attachment -------------------------------------------------------------------------------
+    // The loop itself (Robust.Shared GameLoop) is not modified. Phase boundaries are taken from the loop's own
+    // events: handlers registered before GameController's (AttachBefore) see the start of a phase, handlers
+    // registered after (AttachAfter) see its end. With perf.enabled=false nothing is subscribed.
+
+    private bool _attached;
+    private PerfLoopPhaseTracker? _loop;
+
+    // Detailed mode: the ProfManager "Frame" index of a loop iteration is written after the Render event, so the
+    // call tree of frame N is aggregated at the start of frame N+1 (outside the measured phases, like before).
+    private int _treePendingFrame = -1;
+    private long _treePendingIndex = -1;
+
+    /// <summary>
+    /// Subscribes the phase-start handlers. Must be called before <see cref="GameController"/> subscribes its own
+    /// loop handlers, so that these run first.
+    /// </summary>
+    public void AttachBefore(IGameLoop loop)
     {
         _sawmill = _logManager.GetSawmill("perflab");
         if (!_cfg.GetCVar(PerfCVars.Enabled))
             return;
 
+        _attached = true;
+        var phases = _loop = new PerfLoopPhaseTracker(OnFrameWorkDone, AggregatePendingProfile);
+        loop.Input += (_, _) => phases.InputBegin();
+        loop.Tick += (_, _) => phases.TickBegin();
+        loop.Update += (_, _) => phases.UpdateBegin();
+        loop.Render += (_, _) => phases.RenderBegin();
+    }
+
+    /// <summary>Subscribes the phase-end handlers and starts the scenario director, if any.</summary>
+    public void AttachAfter(IGameLoop loop)
+    {
+        if (!_attached)
+            return;
+
+        var phases = _loop!;
+        loop.Input += (_, _) => phases.InputEnd();
+        loop.Render += (_, _) => phases.RenderEnd();
+
         _clydeImpl = _clyde as Clyde;
-        loop.PerfObserver = this;
         _sawmill.Info($"RuCM PerfLab {InstrumentationVersion} attached to game loop.");
 
         if (_clydeImpl != null)
@@ -160,6 +198,7 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
 
         _count = 0;
         _overflow = false;
+        _treePendingFrame = -1;
         _prevFrameStart = 0;
         _gc0 = GC.CollectionCount(0);
         _gc1 = GC.CollectionCount(1);
@@ -375,7 +414,35 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
         Director?.BeforeRender();
     }
 
-    public void OnFrameWorkDone(ref PerfLoopTimestamps ts)
+    private void AggregatePendingProfile()
+    {
+        if (_treePendingFrame < 0)
+            return;
+
+        var frame = _treePendingFrame;
+        var indexPos = _treePendingIndex;
+        _treePendingFrame = -1;
+
+        // The tree belongs to the export snapshot once recording stopped: never touch it then.
+        if (!Recording || _tree == null || frame >= _count)
+            return;
+
+        var instrT0 = Stopwatch.GetTimestamp();
+        var buf = _prof.Buffer;
+        if (buf.IndexBuffer != null && buf.IndexWriteOffset == indexPos + 1)
+        {
+            var index = buf.Index(indexPos);
+            if (index.Type == ProfIndexType.Frame)
+                _tree.AggregateFrame(buf, index.StartPos, index.EndPos);
+        }
+
+        var spike = _frames[frame].WorkUs >= _spikeMs * 1000 && _tree.Spikes.Count < _spikeMax &&
+                    _frames[frame].Phase == PerfPhase.Measure;
+        _tree.EndFrame(frame, spike);
+        _frames[frame].InstrUs += ToUs(Stopwatch.GetTimestamp() - instrT0, Stopwatch.Frequency);
+    }
+
+    private void OnFrameWorkDone(ref PerfLoopTimestamps ts)
     {
         var instrT0 = Stopwatch.GetTimestamp();
 
@@ -455,9 +522,9 @@ internal sealed partial class ClientPerfLab : IPerfLoopObserver
 
             if (_tree != null)
             {
-                _tree.AggregateFrame(_prof.Buffer, ts.ProfLogStart, _prof.Buffer.LogWriteOffset);
-                var spike = f.WorkUs >= _spikeMs * 1000 && _tree.Spikes.Count < _spikeMax && Phase == PerfPhase.Measure;
-                _tree.EndFrame(idx, spike);
+                // GameLoop writes this frame's "Frame" index right after the Render event; aggregated next frame.
+                _treePendingFrame = idx;
+                _treePendingIndex = _prof.Buffer.IndexWriteOffset;
             }
         }
 

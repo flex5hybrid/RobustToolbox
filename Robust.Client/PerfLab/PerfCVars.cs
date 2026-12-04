@@ -1,11 +1,13 @@
+using Robust.Shared;
 using Robust.Shared.Configuration;
 
-namespace Robust.Shared.PerfLab;
+namespace Robust.Client.PerfLab;
 
 /// <summary>
 /// CVars of the RuCM Performance Lab instrumentation.
-/// Everything is off by default: with <c>perf.enabled=false</c> the engine behaves exactly as without the
-/// instrumentation, except for one null check per game loop phase.
+/// Client-only (registered from Robust.Client; the server never sees them). Everything is off by default: with
+/// <c>perf.enabled=false</c> nothing is subscribed to the game loop, no timers or GPU queries run and nothing is
+/// allocated; what remains are the flag checks of the Clyde stage probes.
 /// </summary>
 [CVarDefs]
 public sealed class PerfCVars : CVars

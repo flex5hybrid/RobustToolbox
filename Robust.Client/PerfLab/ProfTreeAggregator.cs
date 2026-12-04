@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Robust.Shared.Profiling;
 
-namespace Robust.Shared.PerfLab;
+namespace Robust.Client.PerfLab;
 
 /// <summary>
 /// Aggregates the existing <see cref="ProfManager"/> log of every frame into a call tree

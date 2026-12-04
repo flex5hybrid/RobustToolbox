@@ -7,7 +7,6 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Robust.Shared.Log;
-using Robust.Shared.PerfLab;
 using SixLabors.ImageSharp;
 
 namespace Robust.Client.PerfLab;

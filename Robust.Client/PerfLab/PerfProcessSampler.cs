@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace Robust.Shared.PerfLab;
+namespace Robust.Client.PerfLab;
 
 /// <summary>
 /// One process-level sample (taken on a background thread at a fixed interval).

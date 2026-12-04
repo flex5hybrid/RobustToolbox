@@ -287,6 +287,9 @@ namespace Robust.Client
                 };
             }
 
+            // RuCM PerfLab: phase-start handlers must run before the engine handlers below. No-op unless perf.enabled.
+            _perfLab.AttachBefore(_mainLoop);
+
             _mainLoop.Tick += (sender, args) =>
             {
                 if (_mainLoop.Running)
@@ -320,9 +323,8 @@ namespace Robust.Client
                 }
             };
 
-            // RuCM PerfLab: attaches to the loop only when perf.enabled is set.
-            if (_mainLoop is GameLoop perfLoop)
-                _perfLab.Initialize(perfLoop);
+            // RuCM PerfLab: phase-end handlers run after the engine handlers above. No-op unless perf.enabled.
+            _perfLab.AttachAfter(_mainLoop);
 
             _configurationManager.OnValueChanged(CVars.DisplayMaxFPS, _ => UpdateVsyncConfig());
             _configurationManager.OnValueChanged(CVars.DisplayVSync, _ => UpdateVsyncConfig(), invokeImmediately: true);
