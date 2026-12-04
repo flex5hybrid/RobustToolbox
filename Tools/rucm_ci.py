@@ -105,7 +105,7 @@ def package(build):
         "build": build, "compatibility": COMPAT, "compatibility_commit": STOCK,
         "platform": "win-x64", "archive": ARCHIVE, "size": source.stat().st_size,
         "sha256": sha256, "run_id": int(os.environ["GITHUB_RUN_ID"]),
-        "ref": os.environ["GITHUB_REF"], "sdk": subprocess.check_output(
+        "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "ref": os.environ["GITHUB_REF"], "sdk": subprocess.check_output(
             ("dotnet", "--version"), text=True).strip(),
         "python": ".".join(map(str, sys.version_info[:3])),
     }
