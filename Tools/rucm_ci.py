@@ -12,7 +12,6 @@ from zipfile import ZipFile
 COMPAT = "297.0.1"
 STOCK = "0f34dec2069aa8a6c10530dce8061ba16646f345"
 BASE = "818cb39a9dbc4566723a94397d02deb48849584c"
-MARKER = "309747c2037a34f7d15b8eedd8f996484d09a486"
 CLIENT = Path("Robust.Client/GameController/GameController.cs")
 ARCHIVE = "Robust.Client_win-x64.zip"
 MAX_SIZE = 256 * 1024 * 1024
@@ -30,7 +29,7 @@ def git(*args):
 def check():
     if git("show", "-s", "--format=%s", STOCK) != f"Version: {COMPAT}":
         raise ValueError("Unexpected upstream compatibility commit")
-    for revision in (STOCK, BASE, MARKER):
+    for revision in (STOCK, BASE):
         git("merge-base", "--is-ancestor", revision, "HEAD")
     changes = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
     ops = {".github/workflows/rucm-engine.yml", "Tools/rucm_ci.py", "Tools/rucm-win-x64-dependencies.json"}
@@ -46,14 +45,7 @@ def check():
     if ref.startswith("refs/tags/") and ref != f"refs/tags/rucm-{build}":
         raise ValueError("Release tag and compiled build marker must agree")
     if os.environ.get("GITHUB_REPOSITORY") and not ref.startswith("refs/pull/"):
-        branches = {
-            "refs/heads/codex/rucm-phase-v-acceptance": "origin/codex/rucm-phase-v-acceptance",
-            "refs/heads/codex/rucm-297.0.1-rucm.3": "origin/codex/rucm-297.0.1-rucm.3",
-        }
-        if ref == "refs/heads/codex/rucm-297.0.1-rucm.3" and build != "297.0.1-rucm.3":
-            raise ValueError("Experimental candidate ref must carry the reviewed rucm.3 marker")
-        target = branches.get(ref, "origin/rucm/enhanced-engine")
-        git("merge-base", "--is-ancestor", "HEAD", target)
+        git("merge-base", "--is-ancestor", "HEAD", "origin/rucm/enhanced-engine")
     return build
 
 
