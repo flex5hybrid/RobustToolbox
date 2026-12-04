@@ -1,4 +1,5 @@
 using System;
+using Robust.Shared.SimulationEnhanced;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
@@ -364,14 +365,15 @@ namespace Robust.Shared.GameObjects
         internal void LockSubscriptions()
         {
             _subscriptionLock = true;
-            _eventData = _eventDataUnfrozen.ToFrozenDictionary();
+            var typeComparer = TypeHandleComparer.ForEventTables;
+            _eventData = _eventDataUnfrozen.ToFrozenDictionary(typeComparer);
 
             _eventSubs = TrimNull(_eventSubsUnfrozen)
-                .Select(dict => dict?.ToFrozenDictionary()!)
+                .Select(dict => dict?.ToFrozenDictionary(typeComparer)!)
                 .ToArray();
 
             _compEventSubs = TrimNull(_compEventSubsUnfrozen)
-                .Select(dict => dict?.ToFrozenDictionary()!)
+                .Select(dict => dict?.ToFrozenDictionary(typeComparer)!)
                 .ToArray();
 
             CalcOrdering();
@@ -770,7 +772,7 @@ namespace Robust.Shared.GameObjects
             // Free contains the first free linked list node, or -1 if there is none.
             // Free nodes form their own linked list.
             // ComponentList is the actual region of memory containing linked list nodes.
-            public readonly Dictionary<Type, (int Start, int Count)> EventIndices = new();
+            public readonly Dictionary<Type, (int Start, int Count)> EventIndices = new(TypeHandleComparer.ForEventTables);
             public int Free;
             public int Version;
 #if DEBUG

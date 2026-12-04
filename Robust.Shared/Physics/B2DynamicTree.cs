@@ -887,6 +887,28 @@ namespace Robust.Shared.Physics
             InsertLeaf(proxy, shouldRotate);
         }
 
+        /// <summary>
+        /// RuCM Simulation Enhanced: updates a leaf's bounds without reinsertion if they still fit inside the bounds
+        /// of the leaf's parent node. All ancestors then still contain the leaf, so the tree stays valid and queries
+        /// return exactly the same leaves; only the tightness of internal nodes may decrease until the next
+        /// reinsertion along that path.
+        /// </summary>
+        /// <returns>False if the leaf has to be reinserted with <see cref="MoveProxy"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool TryMoveProxyInPlace(Proxy proxy, in Box2 aabb)
+        {
+            Assert(0 <= proxy && proxy < Capacity);
+            ref var node = ref _nodes[proxy];
+            Assert(node.IsLeaf);
+
+            var parent = node.Parent;
+            if (parent != Proxy.Free && !_nodes[parent].Aabb.Contains(aabb))
+                return false;
+
+            node.Aabb = aabb;
+            return true;
+        }
+
         public void EnlargeProxy(Proxy proxy, Box2 aabb)
         {
             var nodes = _nodes;
