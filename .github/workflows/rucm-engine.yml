@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [rucm/enhanced-engine]
   push:
-    branches: [rucm/enhanced-engine, codex/rucm-phase-v-acceptance]
+    branches: [rucm/enhanced-engine, codex/rucm-phase-v-acceptance, codex/rucm-297.0.1-rucm.3]
     tags: ['rucm-*']
   workflow_dispatch:
 

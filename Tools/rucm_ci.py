@@ -47,7 +47,7 @@ def check():
         raise ValueError("Release tag and compiled build marker must agree")
     if os.environ.get("GITHUB_REPOSITORY") and not ref.startswith("refs/pull/"):
         target = ("origin/codex/rucm-phase-v-acceptance" if ref == "refs/heads/codex/rucm-phase-v-acceptance"
-                  else "origin/rucm/enhanced-engine")
+                  else "origin/codex/rucm-297.0.1-rucm.3" if ref == "refs/heads/codex/rucm-297.0.1-rucm.3" else "origin/rucm/enhanced-engine")
         git("merge-base", "--is-ancestor", "HEAD", target)
     return build
 

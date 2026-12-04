@@ -53,7 +53,7 @@ namespace Robust.Client
 {
     internal sealed partial class GameController : IGameControllerInternal
     {
-        private const string RuCMBuildId = "297.0.1-rucm.2";
+        private const string RuCMBuildId = "297.0.1-rucm.3";
 
         [Dependency] private INetConfigurationManagerInternal _configurationManager = default!;
         [Dependency] private IResourceCacheInternal _resourceCache = default!;
