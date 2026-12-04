@@ -53,6 +53,8 @@ namespace Robust.Client
 {
     internal sealed partial class GameController : IGameControllerInternal
     {
+        private const string RuCMBuildId = "297.0.1-rucm.3";
+
         [Dependency] private INetConfigurationManagerInternal _configurationManager = default!;
         [Dependency] private IResourceCacheInternal _resourceCache = default!;
         [Dependency] private IResourceManagerInternal _resManager = default!;
@@ -125,7 +127,8 @@ namespace Robust.Client
 
         public string GameTitle()
         {
-            return Options.DefaultWindowTitle ?? _resourceManifest!.DefaultWindowTitle ?? "RobustToolbox";
+            var title = Options.DefaultWindowTitle ?? _resourceManifest!.DefaultWindowTitle ?? "RobustToolbox";
+            return $"{title} [{RuCMBuildId}]";
         }
 
         public string WindowIconSet()
@@ -393,6 +396,7 @@ namespace Robust.Client
             }
 
             ProgramShared.PrintRuntimeInfo(_logManager.RootSawmill);
+            _logManager.RootSawmill.Info("RuCM Enhanced Engine build {BuildId}", RuCMBuildId);
 
             // Figure out user data directory.
             var userDataDir = GetUserDataDir();
