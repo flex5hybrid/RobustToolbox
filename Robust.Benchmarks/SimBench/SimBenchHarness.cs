@@ -15,6 +15,7 @@ using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
+using Robust.Shared.Maths;
 using Robust.Shared.Network;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Player;
@@ -377,6 +378,11 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             gc1[g] = GC.CollectionCount(g);
 
         await client.WaitPost(() => cEntityCount = cEnt.EntityCount);
+
+        // Equivalence fingerprints: the client's final simulation state and the results of spatial queries.
+        // These must be identical between engine variants that claim to preserve simulation results.
+        ulong stateHash = 0, lookupHash = 0;
+        await client.WaitPost(() => (stateHash, lookupHash) = Fingerprint(cEnt));
         var sEntityCount = 0;
         await server.WaitPost(() => sEntityCount = sEnt.EntityCount);
 
@@ -390,6 +396,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["params"] = o.Where(p => p.Key is not ("out" or "raw" or "variant" or "rep" or "scenario"))
                 .ToDictionary(p => p.Key, p => p.Value),
             ["sim_options"] = ReadSimOptions(client.ResolveDependency<Robust.Shared.Profiling.ProfManager>()),
+            ["state_hash"] = stateHash.ToString("x16"),
+            ["lookup_hash"] = lookupHash.ToString("x16"),
             ["ticks"] = probe.Tick.Count,
             ["client_entities"] = cEntityCount,
             ["server_entities"] = sEntityCount,
@@ -429,6 +437,70 @@ public sealed class SimBenchHarness : RobustIntegrationTest
 
         // Tear down quickly; we don't care about orderly shutdown.
         Environment.Exit(0);
+    }
+
+    private static ulong Mix(ulong h, ulong v)
+    {
+        h ^= v + 0x9E3779B97F4A7C15UL + (h << 6) + (h >> 2);
+        return h;
+    }
+
+    private static (ulong State, ulong Lookup) Fingerprint(IEntityManager ents)
+    {
+        var xformSys = ents.System<SharedTransformSystem>();
+        var lookup = ents.System<EntityLookupSystem>();
+        var rows = new List<(int Net, ulong H)>();
+        var q = ents.AllEntityQueryEnumerator<TransformComponent, MetaDataComponent>();
+        MapId map = MapId.Nullspace;
+        while (q.MoveNext(out var uid, out var xform, out var meta))
+        {
+            if (meta.NetEntity.Id <= 0)
+                continue; // client-side entities
+            var (pos, rot) = xformSys.GetWorldPositionRotation(xform);
+            ulong h = 0;
+            h = Mix(h, (ulong)BitConverter.SingleToInt32Bits(pos.X));
+            h = Mix(h, (ulong)BitConverter.SingleToInt32Bits(pos.Y));
+            h = Mix(h, (ulong)BitConverter.DoubleToInt64Bits(rot.Theta));
+            h = Mix(h, (ulong)xform.ParentUid.Id);
+            if (ents.TryGetComponent(uid, out SimBenchDataComponent? data))
+            {
+                h = Mix(h, (ulong)data.Value);
+                h = Mix(h, (ulong)BitConverter.SingleToInt32Bits(data.Phase));
+                map = xform.MapID;
+            }
+            h = Mix(h, ents.HasComponent<SimBenchChurnComponent>(uid) ? 1UL : 2UL);
+            rows.Add((meta.NetEntity.Id, h));
+        }
+
+        rows.Sort((a, b) => a.Net.CompareTo(b.Net));
+        ulong state = 0;
+        foreach (var (net, h) in rows)
+            state = Mix(Mix(state, (ulong)net), h);
+
+        ulong lk = 0;
+        if (map != MapId.Nullspace)
+        {
+            var area = SimBenchConfig.Current.Area;
+            var found = new HashSet<EntityUid>();
+            var nets = new List<int>();
+            for (var i = 0; i < 256; i++)
+            {
+                var x = (i * 37 % 97) / 97f * area - area / 2;
+                var y = (i * 53 % 89) / 89f * area - area / 2;
+                var size = 1f + i % 7;
+                found.Clear();
+                lookup.GetEntitiesIntersecting(map, new Box2(x, y, x + size, y + size), found);
+                nets.Clear();
+                foreach (var e in found)
+                    nets.Add(ents.GetNetEntity(e).Id);
+                nets.Sort();
+                lk = Mix(lk, (ulong)nets.Count);
+                foreach (var n in nets)
+                    lk = Mix(lk, (ulong)n);
+            }
+        }
+
+        return (state, lk);
     }
 
     /// <summary>
