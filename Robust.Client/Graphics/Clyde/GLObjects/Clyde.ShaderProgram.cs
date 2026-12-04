@@ -105,6 +105,7 @@ namespace Robust.Client.Graphics.Clyde
                 DebugTools.Assert(Handle != 0);
 
                 _clyde._currentProgram = this;
+                _clyde.PerfStats.ShaderSwitches += 1;
                 GL.UseProgram(Handle);
                 _clyde.CheckGlError();
             }
