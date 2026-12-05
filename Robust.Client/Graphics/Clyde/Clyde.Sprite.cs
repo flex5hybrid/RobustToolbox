@@ -82,6 +82,7 @@ internal partial class Clyde
             Sys = _entityManager.EntitySysManager.GetEntitySystem<TransformSystem>(),
             ViewRotation = eye.Rotation,
             CachedViewRotation = cacheTransforms ? new SpriteViewRotation(eye.Rotation) : null,
+            ProjectSortTop = _cfg.GetCVar(RtCoaCVars.ProjectSpriteSortTop),
             ViewScale = viewScale,
             PreScaleViewOffset = view.Size / 2f / viewScale,
             ViewPosition = eye.Position.Position + eye.Offset
@@ -254,12 +255,30 @@ internal partial class Clyde
             ? cached.Rotate(relativeToEye)
             : batch.ViewRotation.RotateVec(relativeToEye);
 
-        var screen = TransformCenteredBox(
-            _spriteSystem.GetLocalBounds((uid, sprite)),
-            finalRotation,
-            pos + batch.PreScaleViewOffset,
-            batch.ViewScale);
-        return new RenderSprite(uid, screen.Top, worldPos, rot, sprite);
+        var bounds = _spriteSystem.GetLocalBounds((uid, sprite));
+        var offset = pos + batch.PreScaleViewOffset;
+        var sortTop = batch.ProjectSortTop
+            ? TransformCenteredBoxTop(bounds, finalRotation, offset, batch.ViewScale)
+            : TransformCenteredBox(bounds, finalRotation, offset, batch.ViewScale).Top;
+        return new RenderSprite(uid, sortTop, worldPos, rot, sprite);
+    }
+
+    internal static float TransformCenteredBoxTop(in Box2 box, float angle, in Vector2 offset, in Vector2 scale)
+    {
+        if (!float.IsFinite(box.Left) || !float.IsFinite(box.Right)
+            || !float.IsFinite(box.Bottom) || !float.IsFinite(box.Top)
+            || !float.IsFinite(angle) || !float.IsFinite(offset.Y) || !float.IsFinite(scale.Y)
+            || box.Left > box.Right || box.Bottom > box.Top || scale.Y >= 0)
+        {
+            return TransformCenteredBox(box, angle, offset, scale).Top;
+        }
+
+        // Screen-space Y is inverted. Minimize the unscaled Y projection before adding the offset.
+        var sin = MathF.Sin(angle);
+        var cos = MathF.Cos(angle);
+        var x = sin < 0 ? box.Right : box.Left;
+        var y = cos < 0 ? box.Top : box.Bottom;
+        return (x * sin + y * cos + offset.Y) * scale.Y;
     }
 
     /// <summary>
@@ -311,6 +330,7 @@ internal partial class Clyde
         public int TreeStartIndex { get; init; }
         public Angle ViewRotation { get; init; }
         public SpriteViewRotation? CachedViewRotation { get; init; }
+        public bool ProjectSortTop { get; init; }
         public Vector2 ViewScale { get; init; }
         public Vector2 PreScaleViewOffset { get; init; }
         public Vector2 ViewPosition { get; init; }
