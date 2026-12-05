@@ -16,6 +16,7 @@ import sys
 SCENARIOS = (
     "clyde", "clyde-rotated", "clyde-lights", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
     "resync", "rollback-lookup", "churn", "camera", "session",
+    "state-history",
 )
 STORAGE_SCENARIOS = tuple(f"storage-{layout}" for layout in (
     "dictionary", "sparse", "paged", "dense", "soa", "aosoa", "archetype",

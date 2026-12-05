@@ -34,8 +34,26 @@ internal sealed class NetworkWorkload
         "network" => Update,
         "resync" => Resync,
         "rollback-lookup" => RollbackLookup,
+        "state-history" => PrepareHistory(),
         _ => throw new ArgumentOutOfRangeException(nameof(scenario))
     };
+
+    private Func<int, (long Work, long Checksum)> PrepareHistory()
+    {
+        var timing = new ClientGameTiming { LastRealTick = new GameTick(1) };
+        var processor = new GameStateProcessor(null!, timing, new DummySawmill())
+        {
+            SkipCoveredStateTicks = Environment.GetEnvironmentVariable("RTCOA_BENCH_STATE_RANGES") == "true"
+        };
+        var count = Math.Min(_entities, 512);
+        for (var i = 0; i < count; i++)
+        {
+            var from = 1 + i * 17 % count;
+            var to = from + 32 + i % 7;
+            processor.TryAdd(new GameState(new GameTick((uint) from), new GameTick((uint) to), 0, default, default, default));
+        }
+        return _ => (processor.StateCount, processor.GetApplicableStateCount());
+    }
 
     private GameState MakeState(uint from, uint to, bool full)
     {

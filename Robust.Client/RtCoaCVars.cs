@@ -20,4 +20,8 @@ internal static class RtCoaCVars
     /// <summary>Prepare shadow rows and expand occluder query bounds in one light traversal.</summary>
     public static readonly CVarDef<bool> FuseLightPreparation =
         CVarDef.Create("rtcoa.fuse_light_preparation", false, CVar.CLIENTONLY);
+
+    /// <summary>Skip already covered ticks when finding the end of applicable state history.</summary>
+    public static readonly CVarDef<bool> SkipCoveredStateTicks =
+        CVarDef.Create("rtcoa.skip_covered_state_ticks", false, CVar.CLIENTONLY);
 }

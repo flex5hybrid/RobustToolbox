@@ -29,6 +29,7 @@ internal static class ClientCacheBench
             case "network":
             case "resync":
             case "rollback-lookup":
+            case "state-history":
                 results = Measure(new NetworkWorkload(entities).GetStep(scenario), warmup, samples);
                 break;
             case "clyde":

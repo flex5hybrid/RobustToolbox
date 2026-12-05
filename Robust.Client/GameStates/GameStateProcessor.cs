@@ -65,6 +65,8 @@ namespace Robust.Client.GameStates
         /// <inheritdoc />
         public bool Logging { get; set; }
 
+        internal bool SkipCoveredStateTicks { get; set; }
+
         /// <summary>
         ///     Constructs a new instance of <see cref="GameStateProcessor"/>.
         /// </summary>
@@ -563,7 +565,9 @@ Had full state: {LastFullState != null}"
                     if (state.ToSequence > nextTick && state.FromSequence <= nextTick)
                     {
                         foundState = true;
-                        nextTick += 1;
+                        // This packet covers every tick through ToSequence. Jumping to its endpoint keeps
+                        // the same contiguous prefix, including when buffered packets arrived out of order.
+                        nextTick = SkipCoveredStateTicks ? state.ToSequence : nextTick + 1;
                     }
                 }
 

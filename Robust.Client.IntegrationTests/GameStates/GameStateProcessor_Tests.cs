@@ -1,3 +1,4 @@
+using System;
 using Moq;
 using NUnit.Framework;
 using Robust.Client.GameStates;
@@ -162,6 +163,30 @@ namespace Robust.UnitTesting.Client.GameStates
 
             Assert.That(result, Is.True);
             Assert.That(curState, Is.Not.Null);
+        }
+
+        [Test]
+        public void SkippingCoveredTicksMatchesTickWalkForOutOfOrderHistory()
+        {
+            var (timing, processor) = SetupEmptyProcessor();
+            var random = new Random(9304);
+            for (var sample = 0; sample < 96; sample++)
+            {
+                processor.Reset();
+                var start = sample < 48 ? 0u : uint.MaxValue - 800u;
+                timing.LastRealTick = new GameTick(start + (uint) random.Next(40));
+                for (var i = 0; i < 64; i++)
+                {
+                    var from = start + (uint) random.Next(320);
+                    var to = from + (uint) random.Next(1, 60);
+                    processor.TryAdd(GameStateFactory(from, to));
+                }
+
+                processor.SkipCoveredStateTicks = false;
+                var reference = processor.GetApplicableStateCount();
+                processor.SkipCoveredStateTicks = true;
+                Assert.That(processor.GetApplicableStateCount(), Is.EqualTo(reference), $"History {sample}");
+            }
         }
 
         [Test]
