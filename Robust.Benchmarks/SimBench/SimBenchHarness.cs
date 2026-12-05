@@ -247,6 +247,9 @@ public sealed class SimBenchHarness : RobustIntegrationTest
 
         var warmup = I(o, "warmup", 150);
         var ticks = I(o, "ticks", 900);
+        var measureSeconds = I(o, "measure_seconds", 0);
+        if (measureSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(measureSeconds));
         var tickrate = I(o, "tickrate", 30);
         var lag = F(o, "lag", 0f);
         var pvs = B(o, "pvs", false);
@@ -350,7 +353,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         // client is stalled, so the client must apply multiple states in one tick.
         var total = warmup + ticks;
         var cEntityCount = 0;
-        for (var i = 0; i < total; i++)
+        for (var i = 0; measureSeconds > 0 ? i <= warmup || sw.Elapsed.TotalSeconds < measureSeconds : i < total; i++)
         {
             if (i == warmup)
             {

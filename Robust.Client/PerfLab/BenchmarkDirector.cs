@@ -406,6 +406,7 @@ internal sealed class BenchmarkDirector
                 name.StartsWith("light.", StringComparison.Ordinal) ||
                 name.StartsWith("viewport.", StringComparison.Ordinal) ||
                 name.StartsWith("clyde.", StringComparison.Ordinal) ||
+                name.StartsWith("sim.", StringComparison.Ordinal) ||
                 name.StartsWith("render.", StringComparison.Ordinal) ||
                 name is "net.predict" or "net.interp" or "net.interp_ratio" or "net.buffer_size" or "prof.enabled")
             {
