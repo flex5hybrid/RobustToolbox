@@ -92,12 +92,12 @@ internal sealed class NetComponentDeltaStateSerializer : IDynamicTypeSerializer
 
         var changedFields = il.DeclareLocal(typeof(ulong));
 
-        if (type == typeof(TransformComponentDeltaState))
+        if (typeof(SimulationEnhanced.IPooledDeltaState).IsAssignableFrom(type))
         {
             // RuCM Simulation Enhanced (B3): pooled instance, all-zero like GetUninitializedObject. Same wire format.
             il.Emit(OpCodes.Ldarg_2);
-            il.Emit(OpCodes.Call, typeof(SimulationEnhanced.TransformDeltaStatePool)
-                .GetMethod(nameof(SimulationEnhanced.TransformDeltaStatePool.Rent), BindingFlags.Public | BindingFlags.Static)!);
+            il.Emit(OpCodes.Call, typeof(SimulationEnhanced.DeltaStatePool<>).MakeGenericType(type)
+                .GetMethod("Rent", BindingFlags.Public | BindingFlags.Static)!);
             il.Emit(OpCodes.Stind_Ref);
         }
         else

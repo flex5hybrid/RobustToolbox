@@ -19,7 +19,7 @@ internal static class SimulationEnhancedSetup
         {
             SimOptions.StateDeltaPooling = v;
             if (!v)
-                TransformDeltaStatePool.Clear();
+                DeltaStatePools.Clear();
         }, true);
 
         // Event bus tables are built with the comparer chosen here; changing it later has no effect.

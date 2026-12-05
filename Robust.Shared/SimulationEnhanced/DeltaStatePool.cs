@@ -1,12 +1,31 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Robust.Shared.GameObjects;
 
 namespace Robust.Shared.SimulationEnhanced;
 
 /// <summary>
-/// RuCM Simulation Enhanced (B3): reuses <see cref="TransformComponentDeltaState"/> objects received in game states.
+/// RuCM Simulation Enhanced (B3): a component delta state that <see cref="DeltaStatePool{T}"/> may reuse.
+/// </summary>
+/// <remarks>
+/// Only engine delta states whose every consumer copies values out of them qualify: their game state handler,
+/// the client's full-state representation (applies deltas in place and never stores them) and replay recording
+/// (serializes synchronously). Content delta states are not pooled.
+/// </remarks>
+internal interface IPooledDeltaState
+{
+    /// <summary>Set while the object is in its pool. Not a networked field: never serialized.</summary>
+    bool Pooled { get; set; }
+
+    /// <summary>Back to the all-zero state of a freshly deserialized object; every data field must be cleared.</summary>
+    void ResetForPool();
+
+    /// <summary>Returns this object to <see cref="DeltaStatePool{T}"/> of its own type.</summary>
+    bool ReturnToPool();
+}
+
+/// <summary>
+/// RuCM Simulation Enhanced (B3): reuses delta state objects received in game states.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,17 +51,17 @@ namespace Robust.Shared.SimulationEnhanced;
 /// A returned object is cleared to the all-zero state of a freshly created one, so wire format, serializer hash and
 /// behaviour are unchanged; only where the object's memory comes from differs.
 /// </remarks>
-internal static class TransformDeltaStatePool
+internal static class DeltaStatePool<T> where T : class, IPooledDeltaState
 {
-    /// <summary>Upper bound of pooled objects per thread (≈ 0.9 MB); the rest are left to the GC.</summary>
+    /// <summary>Upper bound of pooled objects per type and thread; the rest are left to the GC.</summary>
     public const int MaxPooled = 16384;
 
-    [ThreadStatic] private static Stack<TransformComponentDeltaState>? _free;
+    [ThreadStatic] private static Stack<T>? _free;
 
     /// <summary>Pooled objects on the calling thread.</summary>
     public static int Count => _free?.Count ?? 0;
 
-    public static TransformComponentDeltaState Rent()
+    public static T Rent()
     {
         if (SimOptions.StateDeltaPooling && _free is { Count: > 0 } free)
         {
@@ -51,7 +70,7 @@ internal static class TransformDeltaStatePool
             return state;
         }
 
-        return (TransformComponentDeltaState) RuntimeHelpers.GetUninitializedObject(typeof(TransformComponentDeltaState));
+        return (T) RuntimeHelpers.GetUninitializedObject(typeof(T));
     }
 
     /// <summary>
@@ -59,9 +78,9 @@ internal static class TransformDeltaStatePool
     /// full, or the object is already pooled (a double return, which is ignored instead of handing the same object to
     /// two game states).
     /// </summary>
-    public static bool Return(TransformComponentDeltaState state)
+    public static bool Return(T state)
     {
-        var free = _free ??= new Stack<TransformComponentDeltaState>();
+        var free = _free ??= new Stack<T>();
 
         if (state.Pooled || free.Count >= MaxPooled)
             return false;
@@ -84,5 +103,16 @@ internal static class TransformDeltaStatePool
         }
 
         _free.Clear();
+    }
+}
+
+/// <summary>RuCM Simulation Enhanced (B3): operations over every pooled delta state type.</summary>
+internal static class DeltaStatePools
+{
+    /// <summary>Drops the calling thread's pools.</summary>
+    public static void Clear()
+    {
+        DeltaStatePool<GameObjects.TransformComponentDeltaState>.Clear();
+        DeltaStatePool<Physics.Components.PhysicsComponentDeltaState>.Clear();
     }
 }

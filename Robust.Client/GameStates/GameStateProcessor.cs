@@ -467,8 +467,8 @@ Had full state: {LastFullState != null}"
 
         /// <summary>
         /// RuCM Simulation Enhanced (B3): states that left the buffer during the previous processing call. Their
-        /// transform delta states go back to <see cref="TransformDeltaStatePool"/> at the start of the next call, so
-        /// they are never handed out while the state manager's per-tick collections of the tick that applied them
+        /// pooled delta states (<see cref="IPooledDeltaState"/>) go back to <see cref="DeltaStatePool{T}"/> at the
+        /// start of the next call, so they are never handed out while the state manager's per-tick collections of the tick that applied them
         /// (<c>_toApply</c>, <c>_resolvedEntityStates</c>) may still reference them.
         /// </summary>
         private readonly List<GameState> _retired = new();
@@ -486,7 +486,7 @@ Had full state: {LastFullState != null}"
         }
 
         /// <summary>
-        /// RuCM Simulation Enhanced (B3): returns the transform delta states of states retired in earlier calls.
+        /// RuCM Simulation Enhanced (B3): returns the pooled delta states of states retired in earlier calls.
         /// </summary>
         private void ReleaseRetired()
         {
@@ -502,8 +502,8 @@ Had full state: {LastFullState != null}"
                 {
                     foreach (ref readonly var change in entityState.ComponentChanges.Span)
                     {
-                        if (change.State is TransformComponentDeltaState delta)
-                            TransformDeltaStatePool.Return(delta);
+                        if (change.State is IPooledDeltaState delta)
+                            delta.ReturnToPool();
                     }
                 }
             }
