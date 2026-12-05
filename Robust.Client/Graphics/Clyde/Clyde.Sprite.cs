@@ -7,6 +7,7 @@ using System.Runtime.Intrinsics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Robust.Client.GameObjects;
+using Robust.Client.Infrastructure;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Graphics;
 using Robust.Shared.Map;
@@ -22,34 +23,38 @@ namespace Robust.Client.Graphics.Clyde;
 internal partial class Clyde
 {
     [Shared.IoC.Dependency] private IParallelManager _parMan = default!;
-    private readonly RefList<SpriteData> _drawingSpriteList = new();
-    private readonly List<RenderSprite> _spriteRenderWorld = new();
-    private readonly List<ComponentTreeEntry<SpriteComponent>> _spriteCandidates = new();
+    private readonly ClientScratchPool<SpriteFrame> _spriteFrames = new(2, 2 * 1024 * 1024);
+    private SpriteFrame _spriteFrame = new();
     private const int FixedSpriteBatchSize = 25;
     private const int MinAdaptiveSpriteBatchSize = 96;
-    private bool _denseSpriteFrame;
 
-    private int PreparedSpriteCount => _denseSpriteFrame ? _spriteRenderWorld.Count : _drawingSpriteList.Count;
+    private int PreparedSpriteCount => _spriteFrame.Dense ? _spriteFrame.Draws.Count : _spriteFrame.Legacy.Count;
 
     private RenderSprite GetPreparedSprite(int index)
     {
-        return _denseSpriteFrame ? _spriteRenderWorld[index] : _drawingSpriteList[index].Render;
+        return _spriteFrame.Dense ? _spriteFrame.Draws[index] : _spriteFrame.Legacy[index].Render;
     }
 
-    private void ClearPreparedSprites()
+    private void ClearPreparedSprites(int[]? indices)
     {
-        _drawingSpriteList.Clear();
-        _spriteRenderWorld.Clear();
-        _spriteCandidates.Clear();
+        ReturnSpriteIndices(indices);
+        _spriteFrame.Clear();
+    }
+
+    private void ReturnSpriteIndices(int[]? indices)
+    {
+        if (indices != null && !ReferenceEquals(indices, _spriteFrame.Indices))
+            ArrayPool<int>.Shared.Return(indices);
     }
 
     private void GetSprites(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, out int[] indexList)
     {
-        _denseSpriteFrame = _cfg.GetCVar(RtCoaCVars.SpriteRenderWorld);
+        _spriteFrame.Dense = _cfg.GetCVar(RtCoaCVars.SpriteRenderWorld);
+        _spriteFrame.RetainArrays = _cfg.GetCVar(RtInfraCVars.FrameArena);
         ProcessSpriteEntities(map, view, eye, worldBounds);
 
         var count = PreparedSpriteCount;
-        var sortItems = ArrayPool<SpriteSortItem>.Shared.Rent(count);
+        var sortItems = _spriteFrame.GetArray(ref _spriteFrame.SortItems, count);
         try
         {
             for (var i = 0; i < count; i++)
@@ -60,13 +65,58 @@ internal partial class Clyde
             }
 
             Array.Sort(sortItems, 0, count);
-            indexList = ArrayPool<int>.Shared.Rent(count);
+            indexList = _spriteFrame.GetArray(ref _spriteFrame.Indices, count);
             for (var i = 0; i < count; i++)
                 indexList[i] = sortItems[i].Index;
         }
         finally
         {
-            ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
+            if (!ReferenceEquals(sortItems, _spriteFrame.SortItems))
+                ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
+        }
+    }
+
+    private sealed class SpriteFrame : IClientScratch
+    {
+        private const int MaxRetainedEntries = 32768;
+        public readonly RefList<SpriteData> Legacy = new();
+        public readonly List<RenderSprite> Draws = new();
+        public readonly List<ComponentTreeEntry<SpriteComponent>> Candidates = new();
+        public SpriteSortItem[] SortItems = [];
+        public int[] Indices = [];
+        public bool Dense;
+        public bool RetainArrays;
+
+        public T[] GetArray<T>(ref T[] storage, int count)
+        {
+            if (!RetainArrays || count > MaxRetainedEntries)
+                return ArrayPool<T>.Shared.Rent(count);
+
+            if (count > storage.Length)
+                storage = new T[Math.Min(MaxRetainedEntries, Math.Max(count, storage.Length * 2))];
+            return storage;
+        }
+
+        public void Clear()
+        {
+            Legacy.Clear();
+            Draws.Clear();
+            Candidates.Clear();
+            if (!RetainArrays)
+            {
+                SortItems = [];
+                Indices = [];
+            }
+        }
+
+        public long Reset()
+        {
+            Clear();
+            return (long) Legacy.Capacity * Unsafe.SizeOf<SpriteData>()
+                + (long) Draws.Capacity * Unsafe.SizeOf<RenderSprite>()
+                + (long) Candidates.Capacity * Unsafe.SizeOf<ComponentTreeEntry<SpriteComponent>>()
+                + (long) SortItems.Length * Unsafe.SizeOf<SpriteSortItem>()
+                + (long) Indices.Length * sizeof(int);
         }
     }
 
@@ -120,9 +170,9 @@ internal partial class Clyde
             };
 
             var start = PreparedSpriteCount;
-            if (_denseSpriteFrame)
+            if (_spriteFrame.Dense)
             {
-                var candidates = _spriteCandidates;
+                var candidates = _spriteFrame.Candidates;
                 comp.Tree.QueryAabb(ref candidates,
                     static (ref List<ComponentTreeEntry<SpriteComponent>> state, in ComponentTreeEntry<SpriteComponent> value) =>
                     {
@@ -130,11 +180,11 @@ internal partial class Clyde
                         return true;
                     }, bounds, true);
 
-                CollectionsMarshal.SetCount(_spriteRenderWorld, start + candidates.Count);
+                CollectionsMarshal.SetCount(_spriteFrame.Draws, start + candidates.Count);
             }
             else
             {
-                var list = _drawingSpriteList;
+                var list = _spriteFrame.Legacy;
                 comp.Tree.QueryAabb(ref list,
                     static (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
                     {
@@ -148,7 +198,7 @@ internal partial class Clyde
 
             treeData = treeData with { TreeStartIndex = start };
             PrepareSpriteTree(start, PreparedSpriteCount - start, treeData, mode);
-            _spriteCandidates.Clear();
+            _spriteFrame.Candidates.Clear();
         }
     }
 
@@ -209,10 +259,10 @@ internal partial class Clyde
 
     private void ProcessSprites(int start, int count, in BatchData batch)
     {
-        if (_denseSpriteFrame)
+        if (_spriteFrame.Dense)
         {
-            var output = CollectionsMarshal.AsSpan(_spriteRenderWorld).Slice(start, count);
-            var input = CollectionsMarshal.AsSpan(_spriteCandidates).Slice(start - batch.TreeStartIndex, count);
+            var output = CollectionsMarshal.AsSpan(_spriteFrame.Draws).Slice(start, count);
+            var input = CollectionsMarshal.AsSpan(_spriteFrame.Candidates).Slice(start - batch.TreeStartIndex, count);
             for (var i = 0; i < output.Length; i++)
             {
                 ref readonly var candidate = ref input[i];
@@ -223,7 +273,7 @@ internal partial class Clyde
 
         for (var i = start; i < start + count; i++)
         {
-            ref var data = ref _drawingSpriteList[i];
+            ref var data = ref _spriteFrame.Legacy[i];
             data.Render = PrepareSprite(data.Uid, data.Sprite, data.Xform, batch);
         }
     }

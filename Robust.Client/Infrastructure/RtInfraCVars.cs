@@ -7,4 +7,7 @@ internal static class RtInfraCVars
 {
     public static readonly CVarDef<bool> SpritePoseIndex =
         CVarDef.Create("rtinfra.sprite_pose_index", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> FrameArena =
+        CVarDef.Create("rtinfra.frame_arena", false, CVar.CLIENTONLY);
 }

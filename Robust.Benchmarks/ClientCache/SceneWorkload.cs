@@ -130,7 +130,8 @@ internal sealed class SceneWorkload
                 [RtCoaCVars.SpriteBatchMode.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SPRITE_BATCH") ?? "0",
                 [RtCoaCVars.FuseLightPreparation.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_LIGHT_FUSION") ?? "false",
                 [RtCoaCVars.ProjectSpriteSortTop.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SORT_TOP") ?? "false",
-                [RtInfraCVars.SpritePoseIndex.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_POSE_INDEX") ?? "false"
+                [RtInfraCVars.SpritePoseIndex.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_POSE_INDEX") ?? "false",
+                [RtInfraCVars.FrameArena.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_FRAME_ARENA") ?? "false"
             }
         });
         ClientCacheBench.Sample[] results = null!;

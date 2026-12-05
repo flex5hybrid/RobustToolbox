@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Reflection;
 using Robust.Client;
 using Robust.Client.Graphics;
@@ -30,7 +29,7 @@ internal sealed class ClydeSpriteWorkload
     private readonly FieldInfo _preparedLights = typeof(Clyde).GetField("_lightsToRenderList", PrivateInstance)!;
     private readonly IConfigurationManager _config;
     private readonly Func<int> _count;
-    private readonly Action _clear;
+    private readonly Action<int[]?> _clear;
     private readonly Eye _eye = new();
     private readonly MapId _map;
     private readonly object?[] _arguments;
@@ -51,7 +50,7 @@ internal sealed class ClydeSpriteWorkload
         _count = typeof(Clyde).GetProperty("PreparedSpriteCount", PrivateInstance)!
             .GetMethod!.CreateDelegate<Func<int>>(_clyde);
         _clear = typeof(Clyde).GetMethod("ClearPreparedSprites", PrivateInstance)!
-            .CreateDelegate<Action>(_clyde);
+            .CreateDelegate<Action<int[]?>>(_clyde);
 
         var viewportType = typeof(Clyde).GetNestedType("Viewport", BindingFlags.NonPublic)!;
         var viewport = Activator.CreateInstance(viewportType, 0L, default(ClydeHandle), "RT-COA", _clyde)!;
@@ -187,10 +186,9 @@ internal sealed class ClydeSpriteWorkload
 
     private void EndGather()
     {
-        if (_arguments[4] is int[] sorted)
-            ArrayPool<int>.Shared.Return(sorted);
+        var indices = (int[]?) _arguments[4];
         _arguments[4] = null;
-        _clear();
+        _clear(indices);
     }
 
     private void SetField(string name, object value)

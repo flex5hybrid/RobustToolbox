@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
@@ -118,6 +117,8 @@ namespace Robust.Client.Graphics.Clyde
                 _prof.WriteValue("Lights", ProfData.Int32(_debugStats.TotalLights));
                 _prof.WriteValue("Shadow Lights", ProfData.Int32(_debugStats.ShadowLights));
                 _prof.WriteValue("Occluders", ProfData.Int32(_debugStats.Occluders));
+                _prof.WriteValue("Sprite scratch retained bytes", ProfData.Int64(_spriteFrames.RetainedBytes));
+                _prof.WriteValue("Sprite scratch discarded scopes", ProfData.Int64(_spriteFrames.DiscardedScopes));
             }
         }
 
@@ -318,6 +319,9 @@ namespace Robust.Client.Graphics.Clyde
             var worldOverlays = GetOverlaysForSpace(OverlaySpace.WorldSpaceEntities);
 
             var spriteSystem = _entityManager.System<SpriteSystem>();
+            var previous = _spriteFrame;
+            var frame = _spriteFrames.Rent();
+            _spriteFrame = frame;
             int[]? indexList = null;
             try
             {
@@ -380,9 +384,15 @@ namespace Robust.Client.Graphics.Clyde
             }
             finally
             {
-                if (indexList != null)
-                    ArrayPool<int>.Shared.Return(indexList);
-                ClearPreparedSprites();
+                try
+                {
+                    ReturnSpriteIndices(indexList);
+                }
+                finally
+                {
+                    _spriteFrame = previous;
+                    _spriteFrames.Return(frame);
+                }
             }
             FlushRenderQueue();
         }
