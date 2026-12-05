@@ -232,7 +232,13 @@ internal partial class Clyde
     {
         DebugTools.Assert(sprite.Visible);
 
-        var (pos, rot) = batch.Sys.GetRelativePositionRotation(transform, batch.TreeOwner);
+        Vector2 pos;
+        Angle rot;
+        if (!_spriteTreeSystem.UseCachedPoses || transform.ParentUid == batch.TreeOwner ||
+            !_spriteTreeSystem.TryGetPose(uid, sprite, batch.TreeOwner, out pos, out rot))
+        {
+            (pos, rot) = batch.Sys.GetRelativePositionRotation(transform, batch.TreeOwner);
+        }
         var worldPos = new Vector2(
             batch.TreePos.X + batch.Cos * pos.X - batch.Sin * pos.Y,
             batch.TreePos.Y + batch.Sin * pos.X + batch.Cos * pos.Y);

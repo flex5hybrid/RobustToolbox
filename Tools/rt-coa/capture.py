@@ -16,7 +16,7 @@ import sys
 SCENARIOS = (
     "clyde", "clyde-rotated", "clyde-lights", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
     "resync", "rollback-lookup", "churn", "camera", "session",
-    "state-history",
+    "state-history", "clyde-nested", "clyde-nested-moving",
 )
 STORAGE_SCENARIOS = tuple(f"storage-{layout}" for layout in (
     "dictionary", "sparse", "paged", "dense", "soa", "aosoa", "archetype",
@@ -64,7 +64,8 @@ def main():
         "samples": args.samples,
         "warmup": args.warmup,
         "repeats": args.repeats,
-        "experiments": {key: value for key, value in os.environ.items() if key.startswith("RTCOA_BENCH_")},
+        "experiments": {key: value for key, value in os.environ.items()
+                        if key.startswith(("RTCOA_BENCH_", "RTINFRA_BENCH_"))},
         "runtime_settings": {key: os.environ[key] for key in (
             "DOTNET_TieredCompilation", "DOTNET_TieredPGO", "DOTNET_ReadyToRun",
             "DOTNET_gcServer", "DOTNET_PROCESSOR_COUNT",

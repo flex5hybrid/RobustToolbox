@@ -34,6 +34,8 @@ internal static class ClientCacheBench
                 break;
             case "clyde":
             case "clyde-rotated":
+            case "clyde-nested":
+            case "clyde-nested-moving":
             case "clyde-parity":
             case "clyde-lights":
             case "clyde-light-parity":

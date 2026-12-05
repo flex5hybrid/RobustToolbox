@@ -6,6 +6,7 @@ using Robust.Client;
 using Robust.Client.ComponentTrees;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics.Clyde;
+using Robust.Client.Infrastructure;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -41,6 +42,7 @@ internal sealed class SceneWorkload
     private readonly EntityUid _mapEntity;
     private readonly int _width;
     private readonly ClydeSpriteWorkload? _clyde;
+    private readonly List<EntityUid> _spriteParents = new();
 
     private SceneWorkload(RobustIntegrationTest.ClientIntegrationInstance client, string scenario, int entities)
     {
@@ -58,6 +60,7 @@ internal sealed class SceneWorkload
         var all = scenario is "battle" or "session";
         var verify = scenario == "clyde-parity";
         var clydeLights = scenario is "clyde-lights" or "clyde-light-parity";
+        var nested = verify || scenario is "clyde-nested" or "clyde-nested-moving";
         EntityUid gridUid = default;
         if (verify)
         {
@@ -71,8 +74,14 @@ internal sealed class SceneWorkload
 
         for (var i = 0; i < entities; i++)
         {
-            var prototype = all || verify || scenario is "clyde" or "clyde-rotated" or "sprites" or "camera" ? SpritePrototype : null;
-            var parent = verify && (i & 1) != 0 ? gridUid : _mapEntity;
+            var prototype = all || nested || scenario is "clyde" or "clyde-rotated" or "sprites" or "camera" ? SpritePrototype : null;
+            var tree = verify && (i / 16 & 1) != 0 ? gridUid : _mapEntity;
+            if (nested && i % 16 == 0)
+            {
+                var firstParent = _entities.SpawnAttachedTo(null, new EntityCoordinates(tree, Vector2.Zero));
+                _spriteParents.Add(_entities.SpawnAttachedTo(null, new EntityCoordinates(firstParent, Vector2.Zero)));
+            }
+            var parent = nested ? _spriteParents[^1] : tree;
             var uid = _entities.SpawnAttachedTo(prototype, new EntityCoordinates(parent, Position(i)));
             _actors[i] = (uid, _entities.GetComponent<TransformComponent>(uid));
             if (verify)
@@ -103,7 +112,7 @@ internal sealed class SceneWorkload
         }
 
         UpdateTrees();
-        if (verify || clydeLights || scenario is "clyde" or "clyde-rotated")
+        if (nested || clydeLights || scenario is "clyde" or "clyde-rotated")
             _clyde = new ClydeSpriteWorkload(client, _map, Angle.FromDegrees(scenario == "clyde" ? 0 : 27));
     }
 
@@ -120,7 +129,8 @@ internal sealed class SceneWorkload
                 [RtCoaCVars.SpriteRenderWorld.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_RENDER_WORLD") ?? "false",
                 [RtCoaCVars.SpriteBatchMode.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SPRITE_BATCH") ?? "0",
                 [RtCoaCVars.FuseLightPreparation.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_LIGHT_FUSION") ?? "false",
-                [RtCoaCVars.ProjectSpriteSortTop.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SORT_TOP") ?? "false"
+                [RtCoaCVars.ProjectSpriteSortTop.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SORT_TOP") ?? "false",
+                [RtInfraCVars.SpritePoseIndex.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_POSE_INDEX") ?? "false"
             }
         });
         ClientCacheBench.Sample[] results = null!;
@@ -135,7 +145,8 @@ internal sealed class SceneWorkload
 
     private Func<int, (long Work, long Checksum)> GetStep(string scenario) => scenario switch
     {
-        "clyde" or "clyde-rotated" => _ => _clyde!.Gather(SceneBounds()),
+        "clyde" or "clyde-rotated" or "clyde-nested" => _ => _clyde!.Gather(SceneBounds()),
+        "clyde-nested-moving" => GatherMoving,
         "clyde-parity" => _ => _clyde!.VerifyParity(SceneBounds()),
         "clyde-lights" => _ => _clyde!.GatherLights(SceneBounds()),
         "clyde-light-parity" => _ => _clyde!.VerifyLightParity(SceneBounds()),
@@ -150,6 +161,16 @@ internal sealed class SceneWorkload
         "session" => Session,
         _ => throw new ArgumentOutOfRangeException(nameof(scenario))
     };
+
+    private (long, long) GatherMoving(int frame)
+    {
+        // Include producer cost by moving one group and processing the queued tree updates.
+        var parent = _spriteParents[frame % _spriteParents.Count];
+        var position = _entities.GetComponent<TransformComponent>(parent).LocalPosition;
+        _transform.SetLocalPosition(parent, position.X == 0 ? new Vector2(0.25f, 0) : Vector2.Zero);
+        _sprites.FrameUpdate(0);
+        return _clyde!.Gather(SceneBounds());
+    }
 
     private Vector2 Position(int i) => new(i % _width, i / _width);
 
