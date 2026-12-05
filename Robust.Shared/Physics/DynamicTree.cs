@@ -19,6 +19,7 @@
  */
 
 using System;
+using Robust.Shared.SimulationEnhanced;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -206,7 +207,8 @@ namespace Robust.Shared.Physics
                 return true;
             }
 
-            _b2Tree.MoveProxy(proxy, newBox.Value);
+            if (!SimOptions.LookupInPlaceRefit || !_b2Tree.TryMoveProxyInPlace(proxy, newBox.Value))
+                _b2Tree.MoveProxy(proxy, newBox.Value);
             return true;
         }
 
@@ -356,7 +358,7 @@ namespace Robust.Shared.Physics
 
             if (proxy == DynamicTree.Proxy.Free)
                 proxy = _b2Tree.CreateProxy(aabb.Value, uint.MaxValue, item);
-            else
+            else if (!SimOptions.LookupInPlaceRefit || !_b2Tree.TryMoveProxyInPlace(proxy, aabb.Value))
                 _b2Tree.MoveProxy(proxy, aabb.Value);
         }
 

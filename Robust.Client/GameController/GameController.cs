@@ -438,6 +438,7 @@ namespace Robust.Client
             ProfileOptSetup.Setup(_configurationManager);
 
             _prof.Initialize();
+            SimulationEnhanced.SimulationEnhancedSetup.Apply(_configurationManager, _prof);
 
             _resManager.Initialize(Options.LoadConfigAndUserData ? userDataDir : null, hideUserDataDir: true);
 
