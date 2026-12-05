@@ -16,4 +16,8 @@ internal static class RtCoaCVars
     /// <summary>Sprite preparation schedule. 0 uses fixed batches, 1 is sequential, and 2 adapts to load.</summary>
     public static readonly CVarDef<int> SpriteBatchMode =
         CVarDef.Create("rtcoa.sprite_batch_mode", 0, CVar.CLIENTONLY);
+
+    /// <summary>Prepare shadow rows and expand occluder query bounds in one light traversal.</summary>
+    public static readonly CVarDef<bool> FuseLightPreparation =
+        CVarDef.Create("rtcoa.fuse_light_preparation", false, CVar.CLIENTONLY);
 }

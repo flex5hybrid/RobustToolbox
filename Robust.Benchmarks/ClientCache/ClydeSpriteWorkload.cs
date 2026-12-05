@@ -4,6 +4,7 @@ using System.Reflection;
 using Robust.Client;
 using Robust.Client.Graphics;
 using Robust.Client.Graphics.Clyde;
+using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Graphics;
@@ -24,6 +25,8 @@ internal sealed class ClydeSpriteWorkload
     private readonly Clyde _clyde = new();
     private readonly MethodInfo _gather = typeof(Clyde).GetMethod("GetSprites", PrivateInstance)!;
     private readonly MethodInfo _prepared = typeof(Clyde).GetMethod("GetPreparedSprite", PrivateInstance)!;
+    private readonly MethodInfo _gatherLights = typeof(Clyde).GetMethod("GetLightsToRender", PrivateInstance)!;
+    private readonly FieldInfo _preparedLights = typeof(Clyde).GetField("_lightsToRenderList", PrivateInstance)!;
     private readonly IConfigurationManager _config;
     private readonly Func<int> _count;
     private readonly Action _clear;
@@ -41,6 +44,8 @@ internal sealed class ClydeSpriteWorkload
         SetField("_entitySystemManager", client.Resolve<IEntitySystemManager>());
         SetField("_parMan", client.Resolve<IParallelManager>());
         typeof(Clyde).GetMethod("EntityManagerOnAfterStartup", PrivateInstance)!.Invoke(_clyde, null);
+        SetField("_maxLightRadius", _config.GetCVar(CVars.MaxLightRadius));
+        typeof(Clyde).GetMethod("MaxLightsChanged", PrivateInstance)!.Invoke(_clyde, [2048]);
 
         _count = typeof(Clyde).GetProperty("PreparedSpriteCount", PrivateInstance)!
             .GetMethod!.CreateDelegate<Func<int>>(_clyde);
@@ -120,6 +125,47 @@ internal sealed class ClydeSpriteWorkload
         {
             EndGather();
         }
+    }
+
+    public (long Work, long Checksum) GatherLights(Box2 bounds)
+    {
+        var (count, expanded) = PrepareLights(bounds);
+        return (count, (long) BitConverter.SingleToInt32Bits(expanded.Left)
+            + BitConverter.SingleToInt32Bits(expanded.Bottom)
+            + BitConverter.SingleToInt32Bits(expanded.Right)
+            + BitConverter.SingleToInt32Bits(expanded.Top));
+    }
+
+    public (long Work, long Checksum) VerifyLightParity(Box2 bounds)
+    {
+        var saved = _config.GetCVar(RtCoaCVars.FuseLightPreparation);
+        try
+        {
+            _config.SetCVar(RtCoaCVars.FuseLightPreparation, false);
+            var baseline = PrepareLights(bounds);
+            var before = (Array) ((Array) _preparedLights.GetValue(_clyde)!).Clone();
+            _config.SetCVar(RtCoaCVars.FuseLightPreparation, true);
+            var candidate = PrepareLights(bounds);
+            var after = (Array) _preparedLights.GetValue(_clyde)!;
+            if (baseline != candidate)
+                throw new InvalidOperationException("Light fusion changed the count or occluder query bounds.");
+            for (var i = 0; i < baseline.Count; i++)
+            {
+                if (!Equals(before.GetValue(i), after.GetValue(i)))
+                    throw new InvalidOperationException($"Light fusion changed draw record {i}.");
+            }
+            return (baseline.Count, baseline.Count);
+        }
+        finally
+        {
+            _config.SetCVar(RtCoaCVars.FuseLightPreparation, saved);
+        }
+    }
+
+    private (int Count, Box2 Bounds) PrepareLights(Box2 bounds)
+    {
+        return ((int, Box2)) _gatherLights.Invoke(
+            _clyde, [_map, new Box2Rotated(bounds, default, default), bounds])!;
     }
 
     private int[] GatherIndices(Box2 bounds)

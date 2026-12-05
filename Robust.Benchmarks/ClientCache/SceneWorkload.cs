@@ -57,6 +57,7 @@ internal sealed class SceneWorkload
 
         var all = scenario is "battle" or "session";
         var verify = scenario == "clyde-parity";
+        var clydeLights = scenario is "clyde-lights" or "clyde-light-parity";
         EntityUid gridUid = default;
         if (verify)
         {
@@ -81,10 +82,15 @@ internal sealed class SceneWorkload
                     _sprite.SetOffset(uid, new Vector2(0.25f, -0.125f));
             }
 
-            if (scenario == "lights" || (all && i % 8 == 0))
-                _entities.System<SharedPointLightSystem>().EnsureLight(uid);
+            if (clydeLights || scenario == "lights" || (all && i % 8 == 0))
+            {
+                var lightSystem = _entities.System<SharedPointLightSystem>();
+                var light = lightSystem.EnsureLight(uid);
+                if (clydeLights)
+                    lightSystem.SetCastShadows(uid, (i % 4) == 0, light);
+            }
 
-            if (scenario == "occluders" || (all && i % 4 == 0))
+            if (scenario == "occluders" || (clydeLights && i % 31 == 0) || (all && i % 4 == 0))
             {
                 var polygon = new Vector2[]
                 {
@@ -97,7 +103,7 @@ internal sealed class SceneWorkload
         }
 
         UpdateTrees();
-        if (verify || scenario is "clyde" or "clyde-rotated")
+        if (verify || clydeLights || scenario is "clyde" or "clyde-rotated")
             _clyde = new ClydeSpriteWorkload(client, _map, Angle.FromDegrees(scenario == "clyde" ? 0 : 27));
     }
 
@@ -112,7 +118,8 @@ internal sealed class SceneWorkload
                 [CVars.ThreadParallelCount.Name] = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture),
                 [RtCoaCVars.SpriteTransformCache.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_TRANSFORM_CACHE") ?? "false",
                 [RtCoaCVars.SpriteRenderWorld.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_RENDER_WORLD") ?? "false",
-                [RtCoaCVars.SpriteBatchMode.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SPRITE_BATCH") ?? "0"
+                [RtCoaCVars.SpriteBatchMode.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SPRITE_BATCH") ?? "0",
+                [RtCoaCVars.FuseLightPreparation.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_LIGHT_FUSION") ?? "false"
             }
         });
         ClientCacheBench.Sample[] results = null!;
@@ -129,6 +136,8 @@ internal sealed class SceneWorkload
     {
         "clyde" or "clyde-rotated" => _ => _clyde!.Gather(SceneBounds()),
         "clyde-parity" => _ => _clyde!.VerifyParity(SceneBounds()),
+        "clyde-lights" => _ => _clyde!.GatherLights(SceneBounds()),
+        "clyde-light-parity" => _ => _clyde!.VerifyLightParity(SceneBounds()),
         "ecs" => QueryEcs,
         "sprites" => _ => PrepareSpriteBounds(SceneBounds()),
         "movement" => Move,

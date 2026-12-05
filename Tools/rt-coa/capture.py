@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 SCENARIOS = (
-    "clyde", "clyde-rotated", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
+    "clyde", "clyde-rotated", "clyde-lights", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
     "resync", "rollback-lookup", "churn", "camera", "session",
 )
 STORAGE_SCENARIOS = tuple(f"storage-{layout}" for layout in (

@@ -34,6 +34,8 @@ internal static class ClientCacheBench
             case "clyde":
             case "clyde-rotated":
             case "clyde-parity":
+            case "clyde-lights":
+            case "clyde-light-parity":
             case "ecs":
             case "sprites":
             case "movement":

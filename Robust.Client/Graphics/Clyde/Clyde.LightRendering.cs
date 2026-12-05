@@ -719,13 +719,18 @@ namespace Robust.Client.Graphics.Clyde
             // This should make it so no culled occluder can make a difference.
             // (if the occluder is in the current lights at all, it's still not between the light and the world bounds).
             var expandedBounds = worldAABB;
-
-            for (var i = 0; i < state.count; i++)
+            var lights = _lightsToRenderList.AsSpan(0, state.count);
+            int renderedShadowCastingCount;
+            if (_cfg.GetCVar(RtCoaCVars.FuseLightPreparation))
             {
-                expandedBounds = expandedBounds.ExtendToContain(_lightsToRenderList[i].Position);
+                renderedShadowCastingCount = FinalizeLightPreparation(lights, _maxShadowcastingLights, ref expandedBounds);
             }
-
-            var renderedShadowCastingCount = AssignShadowMapRows(_lightsToRenderList.AsSpan(0, state.count), _maxShadowcastingLights);
+            else
+            {
+                foreach (ref readonly var light in lights)
+                    expandedBounds = expandedBounds.ExtendToContain(light.Position);
+                renderedShadowCastingCount = AssignShadowMapRows(lights, _maxShadowcastingLights);
+            }
 
             _debugStats.TotalLights += state.count;
             _debugStats.ShadowLights += renderedShadowCastingCount;
@@ -733,23 +738,30 @@ namespace Robust.Client.Graphics.Clyde
             return (state.count, expandedBounds);
         }
 
+        private static int FinalizeLightPreparation(Span<LightRenderData> lights, int maxShadowcastingLights, ref Box2 bounds)
+        {
+            var shadowMapIndex = 0;
+            foreach (ref var light in lights)
+            {
+                bounds = bounds.ExtendToContain(light.Position);
+                AssignShadowMapRow(ref light, ref shadowMapIndex, maxShadowcastingLights);
+            }
+            return shadowMapIndex;
+        }
+
         private static int AssignShadowMapRows(Span<LightRenderData> lights, int maxShadowcastingLights)
         {
             var shadowMapIndex = 0;
-
-            for (var i = 0; i < lights.Length; i++)
-            {
-                ref var lightData = ref lights[i];
-                lightData.ShadowMapIndex = -1;
-
-                if (!lightData.CastShadows || shadowMapIndex >= maxShadowcastingLights)
-                    continue;
-
-                lightData.ShadowMapIndex = shadowMapIndex;
-                shadowMapIndex++;
-            }
-
+            foreach (ref var light in lights)
+                AssignShadowMapRow(ref light, ref shadowMapIndex, maxShadowcastingLights);
             return shadowMapIndex;
+        }
+
+        private static void AssignShadowMapRow(ref LightRenderData light, ref int shadowMapIndex, int maxShadowcastingLights)
+        {
+            light.ShadowMapIndex = light.CastShadows && shadowMapIndex < maxShadowcastingLights
+                ? shadowMapIndex++
+                : -1;
         }
 
         private bool IsLightEmbeddedInOccluder(
