@@ -48,10 +48,13 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     with args.assembly.open("rb") as assembly:
         bench_sha = hashlib.file_digest(assembly, "sha256").hexdigest()
+    with args.assembly.with_name("Robust.Client.dll").open("rb") as engine:
+        client_sha = hashlib.file_digest(engine, "sha256").hexdigest()
     metadata = {
         "revision": output(["git", "-C", root, "rev-parse", "HEAD"]),
         "dirty": bool(output(["git", "-C", root, "status", "--porcelain"])),
         "benchmark_sha256": bench_sha,
+        "client_sha256": client_sha,
         "sdk": output([args.dotnet, "--version"]),
         "platform": platform.platform(),
         "cpu_model": (output(["lscpu", "--json"]) if shutil.which("lscpu") else platform.processor()),

@@ -38,7 +38,7 @@ def main():
     args = parser.parse_args()
     before_meta = json.loads((args.before / "metadata.json").read_text())
     after_meta = json.loads((args.after / "metadata.json").read_text())
-    for key in before_meta.keys() - {"revision", "dirty", "benchmark_sha256", "experiments"}:
+    for key in before_meta.keys() - {"revision", "dirty", "benchmark_sha256", "client_sha256", "experiments"}:
         if before_meta[key] != after_meta.get(key):
             parser.error(f"Capture setting differs: {key}")
     before_files = {path.name for path in args.before.glob("*.*.csv") if not path.name.endswith(".perf.csv")}
