@@ -200,7 +200,8 @@ public partial class EntitySystem
     /// <inheritdoc cref="EntityManager.DirtyFields{T}(EntityUid, T, MetaDataComponent?, ReadOnlySpan{string})"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [ProxyFor(typeof(EntityManager))]
-    protected void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
+    // Keep expanded span arguments inside the engine. The content IL verifier rejects the generated inline-array helper.
+    private protected void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
         where T : IComponentDelta
     {
         EntityManager.DirtyFields(uid, comp, meta, fields);
@@ -208,7 +209,7 @@ public partial class EntitySystem
 
     /// <inheritdoc cref="EntityManager.DirtyFields{T}(EntityUid, T, MetaDataComponent?, ReadOnlySpan{string})"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    protected void DirtyFields<T>(Entity<T?> ent, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
+    private protected void DirtyFields<T>(Entity<T?> ent, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
         where T : IComponentDelta
     {
         if (!Resolve(ent, ref ent.Comp))

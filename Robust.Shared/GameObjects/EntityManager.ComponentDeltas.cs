@@ -65,8 +65,7 @@ public abstract partial class EntityManager
     }
 
     /// <remarks>
-    /// Kept for binary compatibility; forwards to the span overload. New call sites with inline field names bind to the
-    /// <see cref="ReadOnlySpan{T}"/> overload, which does not allocate the params array.
+    /// Keeps the array ABI and the existing overload selection for content assemblies.
     /// </remarks>
     public virtual void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params string[] fields)
         where T : IComponentDelta
@@ -78,11 +77,9 @@ public abstract partial class EntityManager
     /// Marks several delta fields of a component as modified this tick.
     /// </summary>
     /// <remarks>
-    /// RuCM Simulation Enhanced: <c>params ReadOnlySpan</c> avoids a heap-allocated string[] per call. Transform and
-    /// physics call this for every moved entity, including on the client where the call is a no-op outside of
-    /// prediction.
+    /// Transform and physics call this through the engine-only span proxy to avoid allocating an array per move.
     /// </remarks>
-    public virtual void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
+    public virtual void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, ReadOnlySpan<string> fields)
         where T : IComponentDelta
     {
         var compReg = ComponentFactory.GetRegistration(CompIdx.Index<T>());
