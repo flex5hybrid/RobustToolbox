@@ -79,6 +79,8 @@ namespace Robust.Client.Graphics.Clyde
                 CheckGLCap(ref _hasGLMapBufferRange, "map_buffer_range", (3, 0));
                 CheckGLCap(ref _hasGLPixelBufferObjects, "pixel_buffer_object", (2, 1));
                 CheckGLCap(ref _hasGLStandardDerivatives, "standard_derivatives", (2, 1));
+                // RuCM PerfLab: async GPU timestamps (measurement only).
+                CheckGLCap(ref _hasGLTimerQuery, "timer_query", (3, 3), "GL_ARB_timer_query");
 
                 _hasGLSrgb = true;
                 _hasGLReadFramebuffer = true;
@@ -189,6 +191,7 @@ namespace Robust.Client.Graphics.Clyde
                 "uniform_buffers",
                 "float_framebuffers",
                 "gles3_shaders",
+                "timer_query",
             };
 
             foreach (var cvar in cvars)
