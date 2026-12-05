@@ -1,8 +1,10 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Robust.Client.GameObjects;
 using Robust.Shared.GameObjects;
@@ -21,41 +23,55 @@ internal partial class Clyde
 {
     [Shared.IoC.Dependency] private IParallelManager _parMan = default!;
     private readonly RefList<SpriteData> _drawingSpriteList = new();
-    private const int _spriteProcessingBatchSize = 25;
+    private readonly List<RenderSprite> _spriteRenderWorld = new();
+    private readonly List<ComponentTreeEntry<SpriteComponent>> _spriteCandidates = new();
+    private const int FixedSpriteBatchSize = 25;
+    private const int MinAdaptiveSpriteBatchSize = 96;
+    private bool _denseSpriteFrame;
+
+    private int PreparedSpriteCount => _denseSpriteFrame ? _spriteRenderWorld.Count : _drawingSpriteList.Count;
+
+    private RenderSprite GetPreparedSprite(int index)
+    {
+        return _denseSpriteFrame ? _spriteRenderWorld[index] : _drawingSpriteList[index].Render;
+    }
+
+    private void ClearPreparedSprites()
+    {
+        _drawingSpriteList.Clear();
+        _spriteRenderWorld.Clear();
+        _spriteCandidates.Clear();
+    }
 
     private void GetSprites(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, out int[] indexList)
     {
-        ProcessSpriteEntities(map, view, eye, worldBounds, _drawingSpriteList);
+        _denseSpriteFrame = _cfg.GetCVar(RtCoaCVars.SpriteRenderWorld);
+        ProcessSpriteEntities(map, view, eye, worldBounds);
 
-        var count = _drawingSpriteList.Count;
-
-        indexList = ArrayPool<int>.Shared.Rent(count);
+        var count = PreparedSpriteCount;
         var sortItems = ArrayPool<SpriteSortItem>.Shared.Rent(count);
-
-        for (var i = 0; i < count; i++)
+        try
         {
-            ref var data = ref _drawingSpriteList[i];
-            sortItems[i] = new SpriteSortItem(
-                i,
-                data.Sprite.DrawDepth,
-                data.Sprite.RenderOrder,
-                data.SpriteScreenBB.Top,
-                data.Uid);
+            for (var i = 0; i < count; i++)
+            {
+                var data = GetPreparedSprite(i);
+                sortItems[i] = new SpriteSortItem(
+                    i, data.Sprite.DrawDepth, data.Sprite.RenderOrder, data.SortTop, data.Uid);
+            }
+
+            Array.Sort(sortItems, 0, count);
+            indexList = ArrayPool<int>.Shared.Rent(count);
+            for (var i = 0; i < count; i++)
+                indexList[i] = sortItems[i].Index;
         }
-
-        // TODO better sorting? parallel merge sort?
-        Array.Sort(sortItems, 0, count);
-
-        for (var i = 0; i < count; i++)
+        finally
         {
-            indexList[i] = sortItems[i].Index;
+            ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
         }
-
-        ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ProcessSpriteEntities(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, RefList<SpriteData> list)
+    private void ProcessSpriteEntities(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds)
     {
         var query = _entityManager.GetEntityQuery<TransformComponent>();
         var gridQuery = _entityManager.GetEntityQuery<MapGridComponent>();
@@ -64,7 +80,6 @@ internal partial class Clyde
         var treeData = new BatchData()
         {
             Sys = _entityManager.EntitySysManager.GetEntitySystem<TransformSystem>(),
-            Query = query,
             ViewRotation = eye.Rotation,
             CachedViewRotation = cacheTransforms ? new SpriteViewRotation(eye.Rotation) : null,
             ViewScale = viewScale,
@@ -72,11 +87,7 @@ internal partial class Clyde
             ViewPosition = eye.Position.Position + eye.Offset
         };
 
-        // We need to batch the actual tree query, or alternatively we need just get the list of sprites and then
-        // parallelize the rotation & bounding box calculations.
-        var index = 0;
-        var added = 0;
-        var opts = new ParallelOptions { MaxDegreeOfParallelism = _parMan.ParallelProcessCount };
+        var mode = _cfg.GetCVar(RtCoaCVars.SpriteBatchMode);
 
         foreach (var (treeOwner, comp) in _spriteTreeSystem.GetIntersectingTrees(map, worldBounds))
         {
@@ -107,32 +118,78 @@ internal partial class Clyde
                 Cos = MathF.Cos((float)treeXform.LocalRotation),
             };
 
-            comp.Tree.QueryAabb(ref list,
-                static (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
-                {
-                    ref var entry = ref state.AllocAdd();
-                    entry.Uid = value.Uid;
-                    entry.Sprite = value.Component;
-                    entry.Xform = value.Transform;
-                    return true;
-                }, bounds, true);
+            var start = PreparedSpriteCount;
+            if (_denseSpriteFrame)
+            {
+                var candidates = _spriteCandidates;
+                comp.Tree.QueryAabb(ref candidates,
+                    static (ref List<ComponentTreeEntry<SpriteComponent>> state, in ComponentTreeEntry<SpriteComponent> value) =>
+                    {
+                        state.Add(value);
+                        return true;
+                    }, bounds, true);
 
-            // Get bounding boxes & world positions
-            added = list.Count - index;
-            var batches = added/_spriteProcessingBatchSize;
-
-            // TODO also do sorting here & use a merge sort later on for y-sorting?
-            if (batches > 1)
-                Parallel.For(0, batches, opts, (i) => ProcessSprites(list, index + i * _spriteProcessingBatchSize, _spriteProcessingBatchSize, treeData));
+                CollectionsMarshal.SetCount(_spriteRenderWorld, start + candidates.Count);
+            }
             else
-                batches = 0;
+            {
+                var list = _drawingSpriteList;
+                comp.Tree.QueryAabb(ref list,
+                    static (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
+                    {
+                        ref var entry = ref state.AllocAdd();
+                        entry.Uid = value.Uid;
+                        entry.Sprite = value.Component;
+                        entry.Xform = value.Transform;
+                        return true;
+                    }, bounds, true);
+            }
 
-            var remainder = added - _spriteProcessingBatchSize * batches;
-            if (remainder > 0)
-                ProcessSprites(list, index + batches * _spriteProcessingBatchSize, remainder, treeData);
-
-            index += batches * _spriteProcessingBatchSize + remainder;
+            treeData = treeData with { TreeStartIndex = start };
+            PrepareSpriteTree(start, PreparedSpriteCount - start, treeData, mode);
+            _spriteCandidates.Clear();
         }
+    }
+
+    private void PrepareSpriteTree(int start, int count, BatchData batch, int mode)
+    {
+        var workers = _parMan.ParallelProcessCount;
+        if (mode == 1 || count < FixedSpriteBatchSize * 2)
+        {
+            ProcessSprites(start, count, batch);
+            return;
+        }
+
+        if (mode == 2)
+        {
+            workers = Math.Min(workers, Environment.ProcessorCount);
+            var batches = Math.Min(workers * 2, count / MinAdaptiveSpriteBatchSize);
+            if (workers <= 1 || batches <= 1)
+            {
+                ProcessSprites(start, count, batch);
+                return;
+            }
+
+            Parallel.For(0, batches, new ParallelOptions { MaxDegreeOfParallelism = workers }, i =>
+            {
+                var (offset, size) = GetBalancedSpriteRange(count, batches, i);
+                ProcessSprites(start + offset, size, batch);
+            });
+            return;
+        }
+
+        var fixedBatches = count / FixedSpriteBatchSize;
+        Parallel.For(0, fixedBatches, new ParallelOptions { MaxDegreeOfParallelism = workers },
+            i => ProcessSprites(start + i * FixedSpriteBatchSize, FixedSpriteBatchSize, batch));
+        var processed = fixedBatches * FixedSpriteBatchSize;
+        ProcessSprites(start + processed, count - processed, batch);
+    }
+
+    internal static (int Offset, int Size) GetBalancedSpriteRange(int count, int batches, int index)
+    {
+        var size = count / batches;
+        var extra = count % batches;
+        return (index * size + Math.Min(index, extra), size + (index < extra ? 1 : 0));
     }
 
     internal static Vector2 GetPixelSnapOffset(
@@ -149,62 +206,60 @@ internal partial class Clyde
         return (-viewRotation).RotateVec(viewOffset);
     }
 
-    /// <summary>
-    ///     This function computes a sprites world position, rotation, and screen-space bounding box. The position &
-    ///     rotation are required in general, but the bounding box is only really needed for y-sorting & if the
-    ///     sprite has a post processing shader.
-    /// </summary>
-    private void ProcessSprites(
-        RefList<SpriteData> list,
-        int startIndex,
-        int count,
-        in BatchData batch)
+    private void ProcessSprites(int start, int count, in BatchData batch)
     {
-        for (int i = startIndex; i < startIndex + count; i++)
+        if (_denseSpriteFrame)
         {
-            ref var data = ref list[i];
-            DebugTools.Assert(data.Sprite.Visible);
-
-            // To help explain the remainder of this function, it should be functionally equivalent to the following
-            // three lines of code, but has been expanded & simplified to speed up the calculation:
-            //
-            // (data.WorldPos, data.WorldRot) = batch.Sys.GetWorldPositionRotation(data.Xform);
-            // var spriteWorldBB = data.Sprite.CalculateRotatedBoundingBox(data.WorldPos, data.WorldRot, batch.ViewRotation);
-            // data.SpriteScreenBB = Viewport.GetWorldToLocalMatrix().TransformBox(spriteWorldBB);
-
-            var (pos, rot) = batch.Sys.GetRelativePositionRotation(data.Xform, batch.TreeOwner);
-            pos = new Vector2(
-                batch.TreePos.X + batch.Cos * pos.X - batch.Sin * pos.Y,
-                batch.TreePos.Y + batch.Sin * pos.X + batch.Cos * pos.Y);
-
-            rot += batch.TreeRot;
-            data.WorldRot = rot;
-            data.WorldPos = pos;
-
-            var finalRotation = (float) (data.Sprite.NoRotation
-                ? data.Sprite.Rotation
-                : data.Sprite.Rotation + rot + batch.ViewRotation);
-
-            // false for 99.9% of sprites
-            if (data.Sprite.Offset != Vector2.Zero)
+            var output = CollectionsMarshal.AsSpan(_spriteRenderWorld).Slice(start, count);
+            var input = CollectionsMarshal.AsSpan(_spriteCandidates).Slice(start - batch.TreeStartIndex, count);
+            for (var i = 0; i < output.Length; i++)
             {
-                pos += data.Sprite.NoRotation
-                    ? (-batch.ViewRotation).RotateVec(data.Sprite.Offset)
-                    : rot.RotateVec(data.Sprite.Offset);
+                ref readonly var candidate = ref input[i];
+                output[i] = PrepareSprite(candidate.Uid, candidate.Component, candidate.Transform, batch);
             }
-
-            var relativeToEye = pos - batch.ViewPosition;
-            pos = batch.CachedViewRotation is { } cached
-                ? cached.Rotate(relativeToEye)
-                : batch.ViewRotation.RotateVec(relativeToEye);
-
-            // special casing angle = n*pi/2 to avoid box rotation & bounding calculations doesn't seem to give significant speedups.
-            data.SpriteScreenBB = TransformCenteredBox(
-                _spriteSystem.GetLocalBounds((data.Uid, data.Sprite)),
-                finalRotation,
-                pos + batch.PreScaleViewOffset,
-                batch.ViewScale);
+            return;
         }
+
+        for (var i = start; i < start + count; i++)
+        {
+            ref var data = ref _drawingSpriteList[i];
+            data.Render = PrepareSprite(data.Uid, data.Sprite, data.Xform, batch);
+        }
+    }
+
+    private RenderSprite PrepareSprite(EntityUid uid, SpriteComponent sprite, TransformComponent transform, in BatchData batch)
+    {
+        DebugTools.Assert(sprite.Visible);
+
+        var (pos, rot) = batch.Sys.GetRelativePositionRotation(transform, batch.TreeOwner);
+        var worldPos = new Vector2(
+            batch.TreePos.X + batch.Cos * pos.X - batch.Sin * pos.Y,
+            batch.TreePos.Y + batch.Sin * pos.X + batch.Cos * pos.Y);
+
+        rot += batch.TreeRot;
+        var finalRotation = (float) (sprite.NoRotation
+            ? sprite.Rotation
+            : sprite.Rotation + rot + batch.ViewRotation);
+
+        pos = worldPos;
+        if (sprite.Offset != Vector2.Zero)
+        {
+            pos += sprite.NoRotation
+                ? (-batch.ViewRotation).RotateVec(sprite.Offset)
+                : rot.RotateVec(sprite.Offset);
+        }
+
+        var relativeToEye = pos - batch.ViewPosition;
+        pos = batch.CachedViewRotation is { } cached
+            ? cached.Rotate(relativeToEye)
+            : batch.ViewRotation.RotateVec(relativeToEye);
+
+        var screen = TransformCenteredBox(
+            _spriteSystem.GetLocalBounds((uid, sprite)),
+            finalRotation,
+            pos + batch.PreScaleViewOffset,
+            batch.ViewScale);
+        return new RenderSprite(uid, screen.Top, worldPos, rot, sprite);
     }
 
     /// <summary>
@@ -238,20 +293,22 @@ internal partial class Clyde
         return Unsafe.As<Vector128<float>, Box2>(ref lbrt);
     }
 
+    // Numeric draw data stays packed together. The sprite reference is used to render layers and shaders.
+    private readonly record struct RenderSprite(
+        EntityUid Uid, float SortTop, Vector2 WorldPos, Angle WorldRot, SpriteComponent Sprite);
+
     private struct SpriteData
     {
         public EntityUid Uid;
         public SpriteComponent Sprite;
         public TransformComponent Xform;
-        public Vector2 WorldPos;
-        public Angle WorldRot;
-        public Box2 SpriteScreenBB;
+        public RenderSprite Render;
     }
 
     private readonly struct BatchData
     {
         public TransformSystem Sys { get; init; }
-        public EntityQuery<TransformComponent> Query { get; init; }
+        public int TreeStartIndex { get; init; }
         public Angle ViewRotation { get; init; }
         public SpriteViewRotation? CachedViewRotation { get; init; }
         public Vector2 ViewScale { get; init; }

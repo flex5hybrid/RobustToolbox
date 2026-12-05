@@ -50,19 +50,36 @@ internal sealed class SceneWorkload
         _sprites = _entities.System<SpriteTreeSystem>();
         _lights = _entities.System<LightTreeSystem>();
         _occluders = _entities.System<OccluderSystem>();
-        _mapEntity = _entities.System<SharedMapSystem>().CreateMap(out _map);
+        var mapSystem = _entities.System<SharedMapSystem>();
+        _mapEntity = mapSystem.CreateMap(out _map);
         _width = (int) Math.Ceiling(Math.Sqrt(entities));
         _actors = new Entity<TransformComponent>[entities];
 
         var all = scenario is "battle" or "session";
+        var verify = scenario == "clyde-parity";
+        EntityUid gridUid = default;
+        if (verify)
+        {
+            var grid = mapSystem.CreateGridEntity(_map);
+            gridUid = grid.Owner;
+            mapSystem.SetTile(gridUid, grid, Vector2i.Zero, new Tile(1));
+            _transform.SetLocalPositionRotation(gridUid, new Vector2(2, 2), Angle.FromDegrees(15));
+        }
         if (scenario == "churn")
             return;
 
         for (var i = 0; i < entities; i++)
         {
-            var prototype = all || scenario is "clyde" or "clyde-rotated" or "sprites" or "camera" ? SpritePrototype : null;
-            var uid = _entities.SpawnAttachedTo(prototype, new EntityCoordinates(_mapEntity, Position(i)));
+            var prototype = all || verify || scenario is "clyde" or "clyde-rotated" or "sprites" or "camera" ? SpritePrototype : null;
+            var parent = verify && (i & 1) != 0 ? gridUid : _mapEntity;
+            var uid = _entities.SpawnAttachedTo(prototype, new EntityCoordinates(parent, Position(i)));
             _actors[i] = (uid, _entities.GetComponent<TransformComponent>(uid));
+            if (verify)
+            {
+                _sprite.SetDrawDepth(uid, i % 7 - 3);
+                if (i % 16 == 0)
+                    _sprite.SetOffset(uid, new Vector2(0.25f, -0.125f));
+            }
 
             if (scenario == "lights" || (all && i % 8 == 0))
                 _entities.System<SharedPointLightSystem>().EnsureLight(uid);
@@ -80,7 +97,7 @@ internal sealed class SceneWorkload
         }
 
         UpdateTrees();
-        if (scenario is "clyde" or "clyde-rotated")
+        if (verify || scenario is "clyde" or "clyde-rotated")
             _clyde = new ClydeSpriteWorkload(client, _map, Angle.FromDegrees(scenario == "clyde" ? 0 : 27));
     }
 
@@ -93,7 +110,9 @@ internal sealed class SceneWorkload
             CVarOverrides =
             {
                 [CVars.ThreadParallelCount.Name] = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture),
-                [RtCoaCVars.SpriteTransformCache.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_TRANSFORM_CACHE") ?? "false"
+                [RtCoaCVars.SpriteTransformCache.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_TRANSFORM_CACHE") ?? "false",
+                [RtCoaCVars.SpriteRenderWorld.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_RENDER_WORLD") ?? "false",
+                [RtCoaCVars.SpriteBatchMode.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_SPRITE_BATCH") ?? "0"
             }
         });
         ClientCacheBench.Sample[] results = null!;
@@ -109,6 +128,7 @@ internal sealed class SceneWorkload
     private Func<int, (long Work, long Checksum)> GetStep(string scenario) => scenario switch
     {
         "clyde" or "clyde-rotated" => _ => _clyde!.Gather(SceneBounds()),
+        "clyde-parity" => _ => _clyde!.VerifyParity(SceneBounds()),
         "ecs" => QueryEcs,
         "sprites" => _ => PrepareSpriteBounds(SceneBounds()),
         "movement" => Move,

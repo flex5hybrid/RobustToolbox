@@ -318,66 +318,72 @@ namespace Robust.Client.Graphics.Clyde
             var worldOverlays = GetOverlaysForSpace(OverlaySpace.WorldSpaceEntities);
 
             var spriteSystem = _entityManager.System<SpriteSystem>();
-            int[] indexList;
-            using (_prof.Group("Gather Sprites"))
+            int[]? indexList = null;
+            try
             {
-                GetSprites(mapId, viewport, eye, worldBounds, out indexList);
-            }
-
-            var overlayIndex = 0;
-
-            bool flushed = false;
-            using var _drawZone = _prof.Group("Draw");
-            for (var i = 0; i < _drawingSpriteList.Count; i++)
-            {
-                ref var entry = ref _drawingSpriteList[indexList[i]];
-                var postShaders = spriteSystem.GetPostShaders(entry.Sprite);
-
-                for (; overlayIndex < worldOverlays.Count; overlayIndex++)
+                using (_prof.Group("Gather Sprites"))
                 {
-                    var overlay = worldOverlays[overlayIndex];
+                    GetSprites(mapId, viewport, eye, worldBounds, out indexList);
+                }
 
-                    if (overlay.ZIndex > entry.Sprite.DrawDepth)
+                var overlayIndex = 0;
+
+                bool flushed = false;
+                using var _drawZone = _prof.Group("Draw");
+                for (var i = 0; i < PreparedSpriteCount; i++)
+                {
+                    var entry = GetPreparedSprite(indexList[i]);
+                    var postShaders = spriteSystem.GetPostShaders(entry.Sprite);
+
+                    for (; overlayIndex < worldOverlays.Count; overlayIndex++)
                     {
-                        flushed = false;
-                        break;
+                        var overlay = worldOverlays[overlayIndex];
+
+                        if (overlay.ZIndex > entry.Sprite.DrawDepth)
+                        {
+                            flushed = false;
+                            break;
+                        }
+
+                        if (!flushed)
+                        {
+                            FlushRenderQueue();
+                            flushed = true;
+                        }
+
+                        RenderSingleWorldOverlay(overlay, viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
                     }
 
+                    spriteSystem.RenderSprite(
+                        new(entry.Uid, entry.Sprite),
+                        _renderHandle.DrawingHandleWorld,
+                        eye.Rotation,
+                        entry.WorldRot,
+                        entry.WorldPos,
+                        entry.Sprite.EnableDirectionOverride ? entry.Sprite.DirectionOverride : null,
+                        postShaders);
+                }
+
+                // draw remainder of overlays
+                for (; overlayIndex < worldOverlays.Count; overlayIndex++)
+                {
                     if (!flushed)
                     {
                         FlushRenderQueue();
                         flushed = true;
                     }
 
-                    RenderSingleWorldOverlay(overlay, viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
+                    RenderSingleWorldOverlay(worldOverlays[overlayIndex], viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
                 }
 
-                spriteSystem.RenderSprite(
-                    new(entry.Uid, entry.Sprite),
-                    _renderHandle.DrawingHandleWorld,
-                    eye.Rotation,
-                    entry.WorldRot,
-                    entry.WorldPos,
-                    entry.Sprite.EnableDirectionOverride ? entry.Sprite.DirectionOverride : null,
-                    postShaders);
+                _debugStats.Entities += PreparedSpriteCount;
             }
-
-            // draw remainder of overlays
-            for (; overlayIndex < worldOverlays.Count; overlayIndex++)
+            finally
             {
-                if (!flushed)
-                {
-                    FlushRenderQueue();
-                    flushed = true;
-                }
-
-                RenderSingleWorldOverlay(worldOverlays[overlayIndex], viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
+                if (indexList != null)
+                    ArrayPool<int>.Shared.Return(indexList);
+                ClearPreparedSprites();
             }
-
-            ArrayPool<int>.Shared.Return(indexList);
-
-            _debugStats.Entities += _drawingSpriteList.Count;
-            _drawingSpriteList.Clear();
             FlushRenderQueue();
         }
 

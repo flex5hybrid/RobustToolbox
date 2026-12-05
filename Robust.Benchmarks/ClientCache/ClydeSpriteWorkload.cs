@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Reflection;
+using Robust.Client;
 using Robust.Client.Graphics;
 using Robust.Client.Graphics.Clyde;
 using Robust.Shared.Configuration;
@@ -22,6 +23,8 @@ internal sealed class ClydeSpriteWorkload
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
     private readonly Clyde _clyde = new();
     private readonly MethodInfo _gather = typeof(Clyde).GetMethod("GetSprites", PrivateInstance)!;
+    private readonly MethodInfo _prepared = typeof(Clyde).GetMethod("GetPreparedSprite", PrivateInstance)!;
+    private readonly IConfigurationManager _config;
     private readonly Func<int> _count;
     private readonly Action _clear;
     private readonly Eye _eye = new();
@@ -32,15 +35,17 @@ internal sealed class ClydeSpriteWorkload
     {
         _map = map;
         _eye.Rotation = rotation;
-        SetField("_cfg", client.Resolve<IConfigurationManager>());
+        _config = client.Resolve<IConfigurationManager>();
+        SetField("_cfg", _config);
         SetField("_entityManager", client.EntMan);
         SetField("_entitySystemManager", client.Resolve<IEntitySystemManager>());
         SetField("_parMan", client.Resolve<IParallelManager>());
         typeof(Clyde).GetMethod("EntityManagerOnAfterStartup", PrivateInstance)!.Invoke(_clyde, null);
 
-        var list = typeof(Clyde).GetField("_drawingSpriteList", PrivateInstance)!.GetValue(_clyde)!;
-        _count = list.GetType().GetProperty("Count")!.GetMethod!.CreateDelegate<Func<int>>(list);
-        _clear = list.GetType().GetMethod("Clear")!.CreateDelegate<Action>(list);
+        _count = typeof(Clyde).GetProperty("PreparedSpriteCount", PrivateInstance)!
+            .GetMethod!.CreateDelegate<Func<int>>(_clyde);
+        _clear = typeof(Clyde).GetMethod("ClearPreparedSprites", PrivateInstance)!
+            .CreateDelegate<Action>(_clyde);
 
         var viewportType = typeof(Clyde).GetNestedType("Viewport", BindingFlags.NonPublic)!;
         var viewport = Activator.CreateInstance(viewportType, 0L, default(ClydeHandle), "RT-COA", _clyde)!;
@@ -51,13 +56,10 @@ internal sealed class ClydeSpriteWorkload
 
     public (long Work, long Checksum) Gather(Box2 bounds)
     {
-        _eye.Position = new MapCoordinates(bounds.Center, _map);
-        _arguments[3] = new Box2Rotated(bounds, _eye.Rotation, bounds.Center);
         try
         {
-            _gather.Invoke(_clyde, _arguments);
+            var sorted = GatherIndices(bounds);
             var count = _count();
-            var sorted = (int[]) _arguments[4]!;
             long order = 0;
             for (var i = 0; i < count; i++)
                 order = unchecked(order * 31 + sorted[i]);
@@ -65,11 +67,75 @@ internal sealed class ClydeSpriteWorkload
         }
         finally
         {
-            if (_arguments[4] is int[] sorted)
-                ArrayPool<int>.Shared.Return(sorted);
-            _arguments[4] = null;
-            _clear();
+            EndGather();
         }
+    }
+
+    public (long Work, long Checksum) VerifyParity(Box2 bounds)
+    {
+        var savedLayout = _config.GetCVar(RtCoaCVars.SpriteRenderWorld);
+        var savedSchedule = _config.GetCVar(RtCoaCVars.SpriteBatchMode);
+        try
+        {
+            _config.SetCVar(RtCoaCVars.SpriteRenderWorld, false);
+            _config.SetCVar(RtCoaCVars.SpriteBatchMode, 0);
+            var baseline = Snapshot(bounds);
+            for (var i = 0; i < 3; i++)
+            {
+                _config.SetCVar(RtCoaCVars.SpriteRenderWorld, true);
+                _config.SetCVar(RtCoaCVars.SpriteBatchMode, i);
+                var candidate = Snapshot(bounds);
+                if (candidate.Length != baseline.Length)
+                    throw new InvalidOperationException("Clyde layouts prepared different numbers of sprites.");
+                for (var j = 0; j < baseline.Length; j++)
+                {
+                    if (!Equals(baseline[j], candidate[j]))
+                        throw new InvalidOperationException($"Clyde layout or schedule {i} changed sorted draw record {j}.");
+                }
+            }
+            return (baseline.Length, baseline.Length);
+        }
+        finally
+        {
+            _config.SetCVar(RtCoaCVars.SpriteRenderWorld, savedLayout);
+            _config.SetCVar(RtCoaCVars.SpriteBatchMode, savedSchedule);
+        }
+    }
+
+    private object?[] Snapshot(Box2 bounds)
+    {
+        try
+        {
+            var sorted = GatherIndices(bounds);
+            var result = new object?[_count()];
+            var index = new object?[1];
+            for (var i = 0; i < result.Length; i++)
+            {
+                index[0] = sorted[i];
+                result[i] = _prepared.Invoke(_clyde, index);
+            }
+            return result;
+        }
+        finally
+        {
+            EndGather();
+        }
+    }
+
+    private int[] GatherIndices(Box2 bounds)
+    {
+        _eye.Position = new MapCoordinates(bounds.Center, _map);
+        _arguments[3] = new Box2Rotated(bounds, _eye.Rotation, bounds.Center);
+        _gather.Invoke(_clyde, _arguments);
+        return (int[]) _arguments[4]!;
+    }
+
+    private void EndGather()
+    {
+        if (_arguments[4] is int[] sorted)
+            ArrayPool<int>.Shared.Return(sorted);
+        _arguments[4] = null;
+        _clear();
     }
 
     private void SetField(string name, object value)

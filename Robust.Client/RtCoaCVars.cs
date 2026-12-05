@@ -8,4 +8,12 @@ internal static class RtCoaCVars
     /// <summary>Reuse viewport rotation and the resolved tree transform during sprite preparation.</summary>
     public static readonly CVarDef<bool> SpriteTransformCache =
         CVarDef.Create("rtcoa.sprite_transform_cache", false, CVar.CLIENTONLY);
+
+    /// <summary>Gather into dense draw records with tree-local transform candidates.</summary>
+    public static readonly CVarDef<bool> SpriteRenderWorld =
+        CVarDef.Create("rtcoa.sprite_render_world", false, CVar.CLIENTONLY);
+
+    /// <summary>Sprite preparation schedule. 0 uses fixed batches, 1 is sequential, and 2 adapts to load.</summary>
+    public static readonly CVarDef<int> SpriteBatchMode =
+        CVarDef.Create("rtcoa.sprite_batch_mode", 0, CVar.CLIENTONLY);
 }
