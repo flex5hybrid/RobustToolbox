@@ -14,6 +14,10 @@ public sealed class PerfCVars : CVars
     public static readonly CVarDef<bool> OcclusionGeometryCache =
         CVarDef.Create("clyde.occlusion_geometry_cache", false, CVar.CLIENTONLY);
 
+    /// <summary>Experimental sprite preparation scheduling in Clyde.</summary>
+    public static readonly CVarDef<bool> SpritePreparation =
+        CVarDef.Create("clyde.sprite_preparation", false, CVar.CLIENTONLY);
+
     /// <summary>Master switch. When false nothing is recorded and no observer is attached to the game loop.</summary>
     public static readonly CVarDef<bool> Enabled = CVarDef.Create("perf.enabled", false, CVar.CLIENTONLY);
 

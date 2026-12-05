@@ -11,6 +11,7 @@ using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics;
+using Robust.Shared.PerfLab;
 using Robust.Shared.Threading;
 using Robust.Shared.Utility;
 
@@ -62,6 +63,7 @@ internal partial class Clyde
     {
         var query = _entityManager.GetEntityQuery<TransformComponent>();
         var gridQuery = _entityManager.GetEntityQuery<MapGridComponent>();
+        var fastPreparation = _cfg.GetCVar(PerfCVars.SpritePreparation);
         var viewScale = eye.Scale * view.RenderScale * new Vector2(EyeManager.PixelsPerMeter, -EyeManager.PixelsPerMeter);
         var treeData = new BatchData()
         {
@@ -70,14 +72,16 @@ internal partial class Clyde
             ViewRotation = eye.Rotation,
             ViewScale = viewScale,
             PreScaleViewOffset = view.Size / 2f / viewScale,
-            ViewPosition = eye.Position.Position + eye.Offset
+            ViewPosition = eye.Position.Position + eye.Offset,
+            FastPreparation = fastPreparation,
         };
 
         // We need to batch the actual tree query, or alternatively we need just get the list of sprites and then
         // parallelize the rotation & bounding box calculations.
         var index = 0;
         var added = 0;
-        var opts = new ParallelOptions { MaxDegreeOfParallelism = _parMan.ParallelProcessCount };
+        var workerCount = _parMan.ParallelProcessCount;
+        ParallelOptions? opts = fastPreparation ? null : new ParallelOptions { MaxDegreeOfParallelism = workerCount };
 
         foreach (var (treeOwner, comp) in _spriteTreeSystem.GetIntersectingTrees(map, worldBounds))
         {
@@ -120,13 +124,38 @@ internal partial class Clyde
 
             // Get bounding boxes & world positions
             added = list.Count - index;
+            if (fastPreparation)
+            {
+                var jobs = GetSpritePreparationJobCount(added, workerCount);
+                if (jobs == 1)
+                {
+                    ProcessSprites(list, index, added, treeData);
+                }
+                else
+                {
+                    opts ??= new ParallelOptions { MaxDegreeOfParallelism = workerCount };
+                    var parallelStart = PerfT0();
+                    Parallel.For(0, jobs, opts, job =>
+                    {
+                        var (offset, length) = GetSpritePreparationRange(added, jobs, job);
+                        ProcessSprites(list, index + offset, length, treeData);
+                    });
+                    PerfAcc(ref PerfStats.SpriteParallelTicks, parallelStart);
+                    PerfStats.SpriteParallelJobs += jobs;
+                }
+
+                index += added;
+                PerfAcc(ref PerfStats.SpriteProcessTicks, perfProcessT0);
+                continue;
+            }
+
             var batches = added/_spriteProcessingBatchSize;
 
             // TODO also do sorting here & use a merge sort later on for y-sorting?
             if (batches > 1)
             {
                 var perfParT0 = PerfT0();
-                Parallel.For(0, batches, opts, (i) => ProcessSprites(list, index + i * _spriteProcessingBatchSize, _spriteProcessingBatchSize, treeData));
+                Parallel.For(0, batches, opts!, (i) => ProcessSprites(list, index + i * _spriteProcessingBatchSize, _spriteProcessingBatchSize, treeData));
                 PerfAcc(ref PerfStats.SpriteParallelTicks, perfParT0);
                 PerfStats.SpriteParallelJobs += batches;
             }
@@ -140,6 +169,16 @@ internal partial class Clyde
             index += batches * _spriteProcessingBatchSize + remainder;
             PerfAcc(ref PerfStats.SpriteProcessTicks, perfProcessT0);
         }
+    }
+
+    internal static int GetSpritePreparationJobCount(int count, int workers) =>
+        Math.Max(1, Math.Min(workers, count / 96));
+
+    internal static (int Offset, int Length) GetSpritePreparationRange(int count, int jobs, int job)
+    {
+        var size = count / jobs;
+        var extra = count % jobs;
+        return (job * size + Math.Min(job, extra), size + (job < extra ? 1 : 0));
     }
 
     internal static Vector2 GetPixelSnapOffset(
@@ -179,7 +218,9 @@ internal partial class Clyde
             // var spriteWorldBB = data.Sprite.CalculateRotatedBoundingBox(data.WorldPos, data.WorldRot, batch.ViewRotation);
             // data.SpriteScreenBB = Viewport.GetWorldToLocalMatrix().TransformBox(spriteWorldBB);
 
-            var (pos, rot) = batch.Sys.GetRelativePositionRotation(data.Xform, batch.TreeOwner);
+            var (pos, rot) = batch.FastPreparation && data.Xform.ParentUid == batch.TreeOwner
+                ? (data.Xform.LocalPosition, data.Xform.LocalRotation)
+                : batch.Sys.GetRelativePositionRotation(data.Xform, batch.TreeOwner);
             pos = new Vector2(
                 batch.TreePos.X + batch.Cos * pos.X - batch.Sin * pos.Y,
                 batch.TreePos.Y + batch.Sin * pos.X + batch.Cos * pos.Y);
@@ -260,6 +301,7 @@ internal partial class Clyde
         public Vector2 ViewScale { get; init; }
         public Vector2 PreScaleViewOffset { get; init; }
         public Vector2 ViewPosition { get; init; }
+        public bool FastPreparation { get; init; }
         public EntityUid TreeOwner { get; init; }
         public Vector2 TreePos { get; init; }
         public Angle TreeRot { get; init; }
