@@ -1,6 +1,4 @@
-using System;
 using System.Numerics;
-using System.Security.Cryptography;
 using Robust.Client;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
@@ -14,6 +12,8 @@ using Robust.Shared.Graphics;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Timing;
+using Robust.Shared.Utility;
+using SixLabors.ImageSharp;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Content.RtInfraSmoke;
@@ -56,9 +56,8 @@ public sealed class Entry : GameClient
             Dependencies.Resolve<IClyde>().Screenshot(ScreenshotType.Final, image =>
             {
                 using var pixels = image;
-                var data = new byte[pixels.Width * pixels.Height * 3];
-                pixels.CopyPixelDataTo(data);
-                Console.WriteLine($"RT-INFRA pixel SHA-256 ({pixels.Width}x{pixels.Height}): {Convert.ToHexString(SHA256.HashData(data))}");
+                using var file = Dependencies.Resolve<IResourceManager>().UserData.OpenWrite(new ResPath("/rtinfra-smoke.png"));
+                pixels.SaveAsPng(file);
             });
             _stage = 3;
         }
