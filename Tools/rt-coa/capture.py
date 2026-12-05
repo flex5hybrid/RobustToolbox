@@ -17,6 +17,9 @@ SCENARIOS = (
     "clyde", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
     "resync", "rollback-lookup", "churn", "camera", "session",
 )
+STORAGE_SCENARIOS = tuple(f"storage-{layout}" for layout in (
+    "dictionary", "sparse", "paged", "dense", "soa", "aosoa", "archetype",
+))
 HEADER = "iteration,cpu_elapsed_ns,thread_allocated_bytes,work,checksum"
 
 
@@ -29,7 +32,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--assembly", type=Path, default=Path("bin/Benchmarks/Robust.Benchmarks.dll"))
     parser.add_argument("--dotnet", default="dotnet")
-    parser.add_argument("--scenario", choices=SCENARIOS, action="append")
+    parser.add_argument("--scenario", choices=SCENARIOS + STORAGE_SCENARIOS, action="append")
     parser.add_argument("--entities", type=int, default=1024)
     parser.add_argument("--samples", type=int, default=2000)
     parser.add_argument("--warmup", type=int, default=400)

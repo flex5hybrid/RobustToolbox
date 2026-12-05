@@ -16,6 +16,7 @@ internal static class ClientCacheBench
         {
             Console.Error.WriteLine("RT-COA Bench: --rt-coa SCENARIO ENTITIES SAMPLES [WARMUP=200]");
             Console.Error.WriteLine("Scenarios: clyde, ecs, sprites, movement, lights, occluders, battle, network, resync, rollback-lookup, churn, camera, session");
+            Console.Error.WriteLine("Storage layouts: storage-{dictionary,sparse,paged,dense,soa,aosoa,archetype}");
             return 2;
         }
 
@@ -41,6 +42,15 @@ internal static class ClientCacheBench
             case "camera":
             case "session":
                 results = SceneWorkload.Run(scenario, entities, warmup, samples);
+                break;
+            case "storage-dictionary":
+            case "storage-sparse":
+            case "storage-paged":
+            case "storage-dense":
+            case "storage-soa":
+            case "storage-aosoa":
+            case "storage-archetype":
+                results = Measure(new StorageLayoutWorkload(entities).GetStep(scenario), warmup, samples);
                 break;
             default:
                 Console.Error.WriteLine($"RT-COA Bench: unknown scenario '{scenario}'");
