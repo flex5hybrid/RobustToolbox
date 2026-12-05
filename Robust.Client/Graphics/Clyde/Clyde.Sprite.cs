@@ -43,8 +43,17 @@ internal partial class Clyde
 
     private void ReturnSpriteIndices(int[]? indices)
     {
-        if (indices != null && !ReferenceEquals(indices, _spriteFrame.Indices))
+        if (indices is { Length: > 0 } && !ReferenceEquals(indices, _spriteFrame.Indices))
             ArrayPool<int>.Shared.Return(indices);
+
+        if (_spriteFrame.Sorted != null && !ReferenceEquals(_spriteFrame.Sorted, _spriteFrame.SortItems))
+            ArrayPool<SpriteSortItem>.Shared.Return(_spriteFrame.Sorted);
+        _spriteFrame.Sorted = null;
+    }
+
+    private int GetSpriteDrawIndex(int[] indices, int index)
+    {
+        return _spriteFrame.Sorted is { } sorted ? sorted[index].Index : indices[index];
     }
 
     private void GetSprites(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, out int[] indexList)
@@ -76,13 +85,21 @@ internal partial class Clyde
             }
 
             Array.Sort(sortItems, 0, count);
+            if (_cfg.GetCVar(RtInfraCVars.DirectSpriteOrder))
+            {
+                _spriteFrame.Sorted = sortItems;
+                indexList = [];
+                return;
+            }
+
             indexList = _spriteFrame.GetArray(ref _spriteFrame.Indices, count);
             for (var i = 0; i < count; i++)
                 indexList[i] = sortItems[i].Index;
         }
         finally
         {
-            if (!ReferenceEquals(sortItems, _spriteFrame.SortItems))
+            if (!ReferenceEquals(sortItems, _spriteFrame.SortItems) &&
+                !ReferenceEquals(sortItems, _spriteFrame.Sorted))
                 ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
         }
     }
@@ -94,6 +111,7 @@ internal partial class Clyde
         public readonly List<RenderSprite> Draws = new();
         public readonly List<ComponentTreeEntry<SpriteComponent>> Candidates = new();
         public SpriteSortItem[] SortItems = [];
+        public SpriteSortItem[]? Sorted;
         public int[] Indices = [];
         public bool Dense;
         public bool RetainArrays;

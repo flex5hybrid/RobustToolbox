@@ -19,4 +19,7 @@ internal static class RtInfraCVars
 
     public static readonly CVarDef<bool> PersistentRenderWorld =
         CVarDef.Create("rtinfra.persistent_render_world", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> DirectSpriteOrder =
+        CVarDef.Create("rtinfra.direct_sprite_order", false, CVar.CLIENTONLY);
 }

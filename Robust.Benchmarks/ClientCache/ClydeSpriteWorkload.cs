@@ -29,6 +29,7 @@ internal sealed class ClydeSpriteWorkload
     private readonly FieldInfo _preparedLights = typeof(Clyde).GetField("_lightsToRenderList", PrivateInstance)!;
     private readonly IConfigurationManager _config;
     private readonly Func<int> _count;
+    private readonly Func<int[], int, int> _drawIndex;
     private readonly Action<int[]?> _clear;
     private readonly Eye _eye = new();
     private readonly MapId _map;
@@ -49,6 +50,8 @@ internal sealed class ClydeSpriteWorkload
 
         _count = typeof(Clyde).GetProperty("PreparedSpriteCount", PrivateInstance)!
             .GetMethod!.CreateDelegate<Func<int>>(_clyde);
+        _drawIndex = typeof(Clyde).GetMethod("GetSpriteDrawIndex", PrivateInstance)!
+            .CreateDelegate<Func<int[], int, int>>(_clyde);
         _clear = typeof(Clyde).GetMethod("ClearPreparedSprites", PrivateInstance)!
             .CreateDelegate<Action<int[]?>>(_clyde);
 
@@ -67,7 +70,7 @@ internal sealed class ClydeSpriteWorkload
             var count = _count();
             long order = 0;
             for (var i = 0; i < count; i++)
-                order = unchecked(order * 31 + sorted[i]);
+                order = unchecked(order * 31 + _drawIndex(sorted, i));
             return (count, order);
         }
         finally
@@ -84,6 +87,7 @@ internal sealed class ClydeSpriteWorkload
         var savedPoseIndex = _config.GetCVar(RtInfraCVars.SpritePoseIndex);
         var savedSnapshotJobs = _config.GetCVar(RtInfraCVars.SpriteSnapshotJobs);
         var savedPersistent = _config.GetCVar(RtInfraCVars.PersistentRenderWorld);
+        var savedDirectOrder = _config.GetCVar(RtInfraCVars.DirectSpriteOrder);
         try
         {
             _config.SetCVar(RtCoaCVars.SpriteRenderWorld, false);
@@ -92,10 +96,12 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, false);
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, false);
             _config.SetCVar(RtInfraCVars.PersistentRenderWorld, false);
+            _config.SetCVar(RtInfraCVars.DirectSpriteOrder, false);
             var baseline = Snapshot(bounds);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, true);
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, true);
             _config.SetCVar(RtInfraCVars.PersistentRenderWorld, true);
+            _config.SetCVar(RtInfraCVars.DirectSpriteOrder, true);
             for (var i = 0; i < 3; i++)
             {
                 _config.SetCVar(RtCoaCVars.SpriteRenderWorld, true);
@@ -118,6 +124,7 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, savedPoseIndex);
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, savedSnapshotJobs);
             _config.SetCVar(RtInfraCVars.PersistentRenderWorld, savedPersistent);
+            _config.SetCVar(RtInfraCVars.DirectSpriteOrder, savedDirectOrder);
         }
     }
 
@@ -142,7 +149,7 @@ internal sealed class ClydeSpriteWorkload
             var index = new object?[1];
             for (var i = 0; i < result.Length; i++)
             {
-                index[0] = sorted[i];
+                index[0] = _drawIndex(sorted, i);
                 result[i] = _prepared.Invoke(_clyde, index);
             }
             return result;

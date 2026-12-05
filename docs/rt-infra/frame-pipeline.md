@@ -1,0 +1,7 @@
+# Frame pipeline and draw ordering
+
+The client retains its tick boundary and input order. Network application and prediction complete before the client frame updates transforms and visibility. Clyde captures the current visible sprite inputs, prepares the numeric output, joins its workers, builds the sort keys and submits sprite and overlay drawing in that order. The scratch scope belongs to the current viewport invocation and is restored after nested rendering. The current frame is submitted without a frame of buffering.
+
+`rtinfra.direct_sprite_order` keeps the sort records until draw submission consumes them. The existing comparator and tie breakers determine the order. The sorter skips materializing a second array of indices. The wider records stay live during rendering and may cost more cache traffic than reading the compact indirection array. Both arena-owned and borrowed storage use the same scoped lifetime, including on exception.
+
+All 62 client unit tests passed. The sorted draw-record parity fixture passed for 1,024 sprites under different scheduling modes and after scene changes. Three paired runs at 4,096 sprites showed −15.2% median paired ns/sprite in the static fixture and +9.1% in the moving fixture. Allocations stayed at 136 and 280 bytes per sample respectively. The moving scatter and higher p99.9 keep the option opt-in. The fixture measures CPU preparation and ordered traversal, with GPU and end-to-end input latency measured separately during hardware acceptance.

@@ -338,7 +338,7 @@ namespace Robust.Client.Graphics.Clyde
                 using var _drawZone = _prof.Group("Draw");
                 for (var i = 0; i < PreparedSpriteCount; i++)
                 {
-                    var entry = GetPreparedSprite(indexList[i]);
+                    var entry = GetPreparedSprite(GetSpriteDrawIndex(indexList, i));
                     var postShaders = spriteSystem.GetPostShaders(entry.Sprite);
 
                     for (; overlayIndex < worldOverlays.Count; overlayIndex++)
