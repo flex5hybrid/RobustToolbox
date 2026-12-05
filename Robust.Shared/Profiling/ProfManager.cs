@@ -27,6 +27,18 @@ public sealed partial class ProfManager
     /// </summary>
     public bool IsEnabled { get; private set; }
 
+    /// <summary>
+    /// RuCM Simulation Enhanced (<see cref="SimulationEnhanced.SimCVars.ProfilerZeroCost"/>): when set, guards created
+    /// while neither this profiler nor Tracy is enabled skip the stopwatch and allocation counter reads.
+    /// </summary>
+    public bool ZeroCostGuards { get; set; }
+
+    internal bool GuardsInactive
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => ZeroCostGuards & !IsEnabled & !IsTracyEnabled;
+    }
+
     // I don't care that this isn't a tree I will call upon the string tree just like in BYOND.
     private readonly Dictionary<string, int> _stringTreeIndices = new();
     private ValueList<string> _stringTree;
@@ -147,6 +159,9 @@ public sealed partial class ProfManager
         [CallerFilePath] string? filePath = null,
         [CallerMemberName] string? memberName = null)
     {
+        if (GuardsInactive)
+            return default;
+
         return new ValueGuard(this, text, lineNumber, filePath, memberName);
     }
 
@@ -213,6 +228,9 @@ public sealed partial class ProfManager
         [CallerFilePath] string? filePath = null,
         [CallerMemberName] string? memberName = null)
     {
+        if (GuardsInactive)
+            return default;
+
         var start = WriteGroupStart();
         return new GroupGuard(this, start, name, color ?? Color.Black, lineNumber, filePath, memberName);
     }
@@ -305,6 +323,10 @@ public sealed partial class ProfManager
 
         public void Dispose()
         {
+            // default(GroupGuard) is returned when guards are inactive.
+            if (_mgr == null)
+                return;
+
             _mgr.WriteGroupEnd(_startIndex, _groupName, _sampler);
             if (_mgr.IsTracyEnabled)
                 TracyZone?.Dispose();
@@ -357,6 +379,10 @@ public sealed partial class ProfManager
 
         public void Dispose()
         {
+            // default(ValueGuard) is returned when guards are inactive.
+            if (_mgr == null)
+                return;
+
             _mgr.WriteValue(_text, _sampler);
             if (_mgr.IsTracyEnabled)
                 _tracyZone?.Dispose();

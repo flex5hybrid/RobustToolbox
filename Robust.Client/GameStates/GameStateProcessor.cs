@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Robust.Client.Timing;
 using Robust.Shared.GameObjects;
+using Robust.Shared.SimulationEnhanced;
 using Robust.Shared.GameStates;
 using Robust.Shared.Log;
 using Robust.Shared.Timing;
@@ -292,6 +293,7 @@ Had full state: {LastFullState != null}"
                 {
                     _stateBuffer.RemoveSwap(i);
                     i--;
+                    RecycleState(state);
                 }
                 else if (Interpolation && state.ToSequence == nextTick)
                 {
@@ -453,11 +455,33 @@ Had full state: {LastFullState != null}"
                 {
                     _stateBuffer.RemoveSwap(i);
                     i--;
+                    RecycleState(state);
                 }
             }
 
             // Even if we can't find current state, maybe we have a future state?
             return curState != null || (futureStateLowestFromSeq != null && futureStateLowestFromSeq <= _timing.LastRealTick);
+        }
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (B3): a state leaving the buffer here has been applied (or was superseded) and is
+        /// referenced by nothing else: game state handlers copy delta values, the full-state representation applies
+        /// deltas in place and never stores them, and replay recording serializes synchronously. Its transform delta
+        /// states can therefore be reused by the deserializer. The last full state stays referenced and is skipped.
+        /// </summary>
+        private void RecycleState(GameState state)
+        {
+            if (!SimOptions.StateDeltaPooling || ReferenceEquals(state, LastFullState))
+                return;
+
+            foreach (var entityState in state.EntityStates.Span)
+            {
+                foreach (ref readonly var change in entityState.ComponentChanges.Span)
+                {
+                    if (change.State is TransformComponentDeltaState delta)
+                        TransformDeltaStatePool.Return(delta);
+                }
+            }
         }
 
         /// <inheritdoc />

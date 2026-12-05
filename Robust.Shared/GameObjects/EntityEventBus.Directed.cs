@@ -1,4 +1,5 @@
 using System;
+using Robust.Shared.SimulationEnhanced;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
@@ -364,14 +365,15 @@ namespace Robust.Shared.GameObjects
         internal void LockSubscriptions()
         {
             _subscriptionLock = true;
-            _eventData = _eventDataUnfrozen.ToFrozenDictionary();
+            var typeComparer = TypeHandleComparer.ForEventTables;
+            _eventData = _eventDataUnfrozen.ToFrozenDictionary(typeComparer);
 
             _eventSubs = TrimNull(_eventSubsUnfrozen)
-                .Select(dict => dict?.ToFrozenDictionary()!)
+                .Select(dict => dict?.ToFrozenDictionary(typeComparer)!)
                 .ToArray();
 
             _compEventSubs = TrimNull(_compEventSubsUnfrozen)
-                .Select(dict => dict?.ToFrozenDictionary()!)
+                .Select(dict => dict?.ToFrozenDictionary(typeComparer)!)
                 .ToArray();
 
             CalcOrdering();
@@ -454,7 +456,7 @@ namespace Robust.Shared.GameObjects
             eventTable.Version++;
             var compSubs = _eventSubs[compType.Value];
 
-            foreach (var evType in compSubs.Keys)
+            foreach (var (evType, reg) in compSubs)
             {
                 if (eventTable.Free < 0)
                     GrowEventTable(eventTable);
@@ -474,6 +476,7 @@ namespace Robust.Shared.GameObjects
                 // Set it up
                 entry.Component = compType;
                 entry.ComponentInstance = component;
+                entry.Handler = reg.Handler;
                 entry.Next = exists ? indices.Start : -1;
 
                 // Assign new list entry to EventIndices dictionary.
@@ -553,6 +556,7 @@ namespace Robust.Shared.GameObjects
 
                 // Push entry back onto free list.
                 entry.ComponentInstance = null!;
+                entry.Handler = null!;
                 entry.Next = eventTable.Free;
                 eventTable.Free = entryIdx;
             }
@@ -578,18 +582,22 @@ namespace Robust.Shared.GameObjects
             {
                 ref var entry = ref eventTable.ComponentLists[indices.Start];
                 var comp = entry.ComponentInstance;
-                var compIdx = entry.Component;
-                var compSubs = _eventSubs[compIdx.Value];
 
                 if (comp.Deleted)
                     return;
+
+                // RuCM Simulation Enhanced: the handler cached when the component was added saves a frozen dictionary
+                // lookup per dispatch. Subscriptions are locked before any component is added, so it cannot be stale.
+                var handler = SimOptions.EventCachedHandlers
+                    ? entry.Handler
+                    : _eventSubs[entry.Component.Value][eventType].Handler;
 
 #if DEBUG
                 eventTable.DirectedDispatchDepth++;
 #endif
                 try
                 {
-                    compSubs[eventType].Handler(euid, comp, ref args);
+                    handler(euid, comp, ref args);
                 }
                 finally
                 {
@@ -622,11 +630,15 @@ namespace Robust.Shared.GameObjects
                 foreach (var (compIdx, entry) in dispatchEntries)
                 {
                     IComponent comp;
+                    DirectedEventHandler? handler = null;
 
                     // If we haven't degenned then just use the indexed component.
                     if (!fallback && eventTable.Version == version)
                     {
-                        comp = eventTable.ComponentLists[entry].ComponentInstance;
+                        ref var listEntry = ref eventTable.ComponentLists[entry];
+                        comp = listEntry.ComponentInstance;
+                        if (SimOptions.EventCachedHandlers)
+                            handler = listEntry.Handler;
                     }
                     // Debug mode do NOT change components during eventbus, however still need it work in release (even if slow).
                     else
@@ -642,8 +654,8 @@ namespace Robust.Shared.GameObjects
                     if (comp.Deleted)
                         continue;
 
-                    var compSubs = _eventSubs[compIdx.Value];
-                    compSubs[eventType].Handler(euid, comp, ref args);
+                    handler ??= _eventSubs[compIdx.Value][eventType].Handler;
+                    handler(euid, comp, ref args);
                 }
             }
             finally
@@ -770,7 +782,7 @@ namespace Robust.Shared.GameObjects
             // Free contains the first free linked list node, or -1 if there is none.
             // Free nodes form their own linked list.
             // ComponentList is the actual region of memory containing linked list nodes.
-            public readonly Dictionary<Type, (int Start, int Count)> EventIndices = new();
+            public readonly Dictionary<Type, (int Start, int Count)> EventIndices = new(TypeHandleComparer.ForEventTables);
             public int Free;
             public int Version;
 #if DEBUG
@@ -790,6 +802,11 @@ namespace Robust.Shared.GameObjects
             public int Next;
             public CompIdx Component;
             public IComponent ComponentInstance;
+
+            /// <summary>
+            /// The component's handler for this list's event type (RuCM Simulation Enhanced).
+            /// </summary>
+            public DirectedEventHandler Handler;
         }
 
         /// <summary>

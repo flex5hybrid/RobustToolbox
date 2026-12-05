@@ -1147,7 +1147,8 @@ namespace Robust.Client.GameStates
                 throw new InvalidOperationException($"Server state for new entity {state.NetEntity} on tick {toTick} had wrong MetaData state change {metaChange}");
 
             // record the entity we created to the profiler
-            using var group = _prof.Group($"Create entity {metaState.PrototypeId}");
+            // The interpolated group name allocates; only build it when the profiler can record it.
+            using var group = _prof.GuardsInactive ? default : _prof.Group($"Create entity {metaState.PrototypeId}");
 
             var uid = _entities.CreateEntity(metaState.PrototypeId, out var newMeta);
             _toApply.Add(uid, new(uid, state.NetEntity, newMeta, true, false, GameTick.Zero, state, null, null));

@@ -28,6 +28,8 @@ internal partial class Clyde
         ProcessSpriteEntities(map, view, eye, worldBounds, _drawingSpriteList);
 
         var count = _drawingSpriteList.Count;
+        PerfStats.SpritesQueried += count;
+        var perfSortT0 = PerfT0();
 
         indexList = ArrayPool<int>.Shared.Rent(count);
         var sortItems = ArrayPool<SpriteSortItem>.Shared.Rent(count);
@@ -52,6 +54,7 @@ internal partial class Clyde
         }
 
         ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
+        PerfAcc(ref PerfStats.SpriteSortTicks, perfSortT0);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -102,6 +105,7 @@ internal partial class Clyde
                 Cos = MathF.Cos((float)treeXform.LocalRotation),
             };
 
+            var perfQueryT0 = PerfT0();
             comp.Tree.QueryAabb(ref list,
                 static (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
                 {
@@ -111,6 +115,8 @@ internal partial class Clyde
                     entry.Xform = value.Transform;
                     return true;
                 }, bounds, true);
+            PerfAcc(ref PerfStats.SpriteQueryTicks, perfQueryT0);
+            var perfProcessT0 = PerfT0();
 
             // Get bounding boxes & world positions
             added = list.Count - index;
@@ -118,7 +124,12 @@ internal partial class Clyde
 
             // TODO also do sorting here & use a merge sort later on for y-sorting?
             if (batches > 1)
+            {
+                var perfParT0 = PerfT0();
                 Parallel.For(0, batches, opts, (i) => ProcessSprites(list, index + i * _spriteProcessingBatchSize, _spriteProcessingBatchSize, treeData));
+                PerfAcc(ref PerfStats.SpriteParallelTicks, perfParT0);
+                PerfStats.SpriteParallelJobs += batches;
+            }
             else
                 batches = 0;
 
@@ -127,6 +138,7 @@ internal partial class Clyde
                 ProcessSprites(list, index + batches * _spriteProcessingBatchSize, remainder, treeData);
 
             index += batches * _spriteProcessingBatchSize + remainder;
+            PerfAcc(ref PerfStats.SpriteProcessTicks, perfProcessT0);
         }
     }
 
