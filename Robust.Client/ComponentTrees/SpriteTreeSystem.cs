@@ -17,11 +17,13 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
 
     private readonly PagedEntityTable<SpritePose> _poses = new(131072, 2048);
     internal bool UseCachedPoses { get; private set; }
+    private bool _directPoseRows;
 
     public override void Initialize()
     {
         base.Initialize();
         Subs.CVar(_configuration, RtInfraCVars.SpritePoseIndex, SetPoseIndexEnabled, true);
+        Subs.CVar(_configuration, RtInfraCVars.DirectPoseRows, enabled => _directPoseRows = enabled, true);
     }
 
     public override void Shutdown()
@@ -46,7 +48,7 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
                     continue;
 
                 var (position, rotation) = XformSystem.GetRelativePositionRotation(entry.Transform, owner);
-                _poses.TrySet(entry.Uid, new(entry.Component, owner, position, rotation));
+                UpdatePose(entry.Uid, entry.Component, owner, position, rotation);
             }
         }
     }
@@ -55,6 +57,7 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
     {
         if (UseCachedPoses)
             _poses.Remove(uid);
+        component.RenderPoseRow = -1;
         base.OnCompRemoved(uid, component, args);
     }
 
@@ -74,7 +77,8 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
 
     internal bool TryGetPose(EntityUid uid, SpriteComponent sprite, EntityUid tree, out Vector2 position, out Angle rotation)
     {
-        if (!sprite.TreeUpdateQueued && sprite.TreeUid == tree && _poses.TryGet(uid, out var pose)
+        if (!sprite.TreeUpdateQueued && sprite.TreeUid == tree &&
+            ((_directPoseRows && _poses.TryReadRow(uid, sprite.RenderPoseRow, out var pose)) || _poses.TryGet(uid, out pose))
             && pose.Tree == tree && ReferenceEquals(pose.Sprite, sprite))
         {
             position = pose.Position;
@@ -89,6 +93,15 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
 
     private readonly record struct SpritePose(SpriteComponent Sprite, EntityUid Tree, Vector2 Position, Angle Rotation);
 
+    private void UpdatePose(EntityUid uid, SpriteComponent sprite, EntityUid owner, Vector2 position, Angle rotation)
+    {
+        var pose = new SpritePose(sprite, owner, position, rotation);
+        if (_directPoseRows && _poses.TryWriteRow(uid, sprite.RenderPoseRow, pose))
+            return;
+
+        _poses.TrySet(uid, pose, out sprite.RenderPoseRow);
+    }
+
     #region Component Tree Overrides
     protected override bool DoFrameUpdate => true;
     protected override bool DoTickUpdate => false;
@@ -97,7 +110,7 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
     protected override Box2 ExtractAabb(in ComponentTreeEntry<SpriteComponent> entry, Vector2 pos, Angle rot)
     {
         if (UseCachedPoses && entry.Component.TreeUid is { } owner)
-            _poses.TrySet(entry.Uid, new(entry.Component, owner, pos, rot));
+            UpdatePose(entry.Uid, entry.Component, owner, pos, rot);
 
         // TODO SPRITE optimize this
         // Because the just take the BB of the rotated BB, I'm pretty sure we do a lot of unnecessary maths.

@@ -16,9 +16,10 @@ public sealed class PagedEntityTableTest
         var high = new EntityUid(int.MaxValue);
         var third = new EntityUid(4096);
         Assert.That(table.TrySet(low, 10), Is.True);
-        Assert.That(table.TrySet(high, 20), Is.True);
+        Assert.That(table.TrySet(high, 20, out var previousRow), Is.True);
         Assert.That(table.TrySet(third, 30), Is.False);
         Assert.That(table.Remove(low), Is.True);
+        Assert.That(table.TryWriteRow(high, previousRow, 99), Is.False);
         Assert.That(table.TryGet(high, out var value), Is.True);
         Assert.That(value, Is.EqualTo(20));
         Assert.That(table.TrySet(third, 30), Is.True);

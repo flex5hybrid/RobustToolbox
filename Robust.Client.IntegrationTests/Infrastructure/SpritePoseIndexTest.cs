@@ -15,12 +15,17 @@ namespace Robust.UnitTesting.Client.Infrastructure;
 
 public sealed class SpritePoseIndexTest : RobustIntegrationTest
 {
-    [Test]
-    public async Task TracksParentMovementReparentingAndComponentReplacement()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TracksParentMovementReparentingAndComponentReplacement(bool directRows)
     {
         var client = StartClient(new ClientIntegrationOptions
         {
-            CVarOverrides = { [RtInfraCVars.SpritePoseIndex.Name] = "true" }
+            CVarOverrides =
+            {
+                [RtInfraCVars.SpritePoseIndex.Name] = "true",
+                [RtInfraCVars.DirectPoseRows.Name] = directRows.ToString()
+            }
         });
         await client.WaitPost(() =>
         {

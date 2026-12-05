@@ -49,8 +49,31 @@ internal sealed class PagedEntityTable<T> where T : struct
         return false;
     }
 
+    public bool TryReadRow(EntityUid uid, int row, out T data)
+    {
+        if ((uint) row < (uint) _rows.Count && _rows[row].Uid == uid)
+        {
+            data = _rows[row].Data;
+            return true;
+        }
+
+        data = default;
+        return false;
+    }
+
+    public bool TryWriteRow(EntityUid uid, int row, T data)
+    {
+        if ((uint) row >= (uint) _rows.Count || _rows[row].Uid != uid)
+            return false;
+
+        _rows[row] = (uid, data);
+        return true;
+    }
+
     /// <summary>A full table leaves the caller's ECS path available as a fallback.</summary>
-    public bool TrySet(EntityUid uid, T data)
+    public bool TrySet(EntityUid uid, T data) => TrySet(uid, data, out _);
+
+    public bool TrySet(EntityUid uid, T data, out int row)
     {
         var pageId = uid.Id >> PageShift;
         var offset = uid.Id & PageMask;
@@ -60,10 +83,12 @@ internal sealed class PagedEntityTable<T> where T : struct
             if (previous >= 0)
             {
                 _rows[previous] = (uid, data);
+                row = previous;
                 return true;
             }
         }
 
+        row = -1;
         if (_rows.Count >= _rowLimit || (page == null && _pages.Count >= _pageLimit))
             return false;
 
@@ -79,6 +104,7 @@ internal sealed class PagedEntityTable<T> where T : struct
             _rows.Capacity = grown;
         }
 
+        row = _rows.Count;
         _rows.Add((uid, data));
         page.Rows[offset] = _rows.Count;
         page.Used++;
