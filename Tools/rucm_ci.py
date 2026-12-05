@@ -20,6 +20,29 @@ SECRET = re.compile(
     rb"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{35,}|AKIA[A-Z0-9]{16})"
 )
 KEY_EXTENSIONS = {".pem", ".key", ".pfx", ".p12", ".snk", ".kdbx", ".sig", ".zip", ".7z", ".gz"}
+# Shared engine code that may change for the client (it ships in the client archive; the server stays at BASE).
+SHARED = (
+    "Robust.Shared/GameObjects/",
+    "Robust.Shared/Physics/",
+    "Robust.Shared/Profiling/",
+    "Robust.Shared/SimulationEnhanced/",
+    "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
+)
+# Never packaged into the client archive.
+UNSHIPPED = (
+    "Robust.Benchmarks/",
+    "Robust.Client.IntegrationTests/",
+    "Robust.Client.Tests/",
+    "Robust.Server.IntegrationTests/",
+    "Robust.Shared.IntegrationTests/",
+    "Robust.Shared.Tests/",
+)
+# Network gate: wire format, serializer type set, messages and server-visible cvars pinned to BASE. Run by
+# `dotnet test`; its expected values are part of this policy, so the file itself is pinned here (git blob id).
+GATE = "Robust.Shared.IntegrationTests/RuCMNetworkCompatibilityTest.cs"
+GATE_BLOB = "bd90c5a23d98505d828b45a763ab11a6381612fd"
+NETWORK = re.compile(r"NetSerializable|\bNetMessage\b|AutoNetworkedField|AutoGenerateComponent(?:Delta)?State"
+                     r"|NetworkedComponent|NetworkedDeltaField|\bMsgGroups\b|\bINetManager\b")
 
 
 def git(*args):
@@ -34,8 +57,11 @@ def check():
     changes = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
     ops = {".github/workflows/rucm-engine.yml", "Tools/rucm_ci.py", "Tools/rucm-win-x64-dependencies.json"}
     for name in changes:
-        if not (name.startswith("Robust.Client/") and name.endswith((".cs", ".xaml")) or name in ops):
-            raise ValueError(f"Outside the client-only compatibility boundary: {name}")
+        if not (name.startswith("Robust.Client/") and name.endswith((".cs", ".xaml")) or name in ops
+                or name.startswith(SHARED) and name.endswith(".cs") or name.startswith(UNSHIPPED)
+                and name.endswith(".cs") or name == GATE):
+            raise ValueError(f"Outside the client compatibility boundary: {name}")
+    check_network(changes)
     match = re.search(r'const string RuCMBuildId = "(297\.0\.1-rucm\.[1-9][0-9]*)";',
                       CLIENT.read_text(encoding="utf-8"))
     if not match:
@@ -47,6 +73,30 @@ def check():
     if os.environ.get("GITHUB_REPOSITORY") and not ref.startswith("refs/pull/"):
         git("merge-base", "--is-ancestor", "HEAD", "origin/rucm/enhanced-engine")
     return build
+
+
+def check_network(changes):
+    """Shipped changes may not touch the network surface; new cvars must be client-only."""
+    if git("ls-tree", "--object-only", "HEAD", "--", GATE) != GATE_BLOB:
+        raise ValueError(f"Network compatibility gate changed or missing: {GATE}")
+    shipped = [n for n in changes if n.startswith(("Robust.Client/", *SHARED)) and n.endswith(".cs")]
+    if not shipped:
+        return
+    diff = git("diff", "--no-renames", "--unified=0", BASE, "HEAD", "--", *shipped)
+    name = None
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            name = line.split(" b/", 1)[1]
+            continue
+        if not line.startswith(("+", "-")) or line.startswith(("+++ ", "--- ")):
+            continue
+        code = line[1:].strip()
+        if code.startswith(("//", "///", "*", "/*")):
+            continue
+        if name.startswith(SHARED) and NETWORK.search(code):
+            raise ValueError(f"Network surface changed in {name}: {code}")
+        if "CVarDef.Create" in code and "CVar.CLIENTONLY" not in code:
+            raise ValueError(f"Only CLIENTONLY cvars may be added or changed ({name}): {code}")
 
 
 def audit(path, build):
