@@ -32,6 +32,7 @@ internal static class ClientCacheBench
                 results = Measure(new NetworkWorkload(entities).GetStep(scenario), warmup, samples);
                 break;
             case "clyde":
+            case "clyde-rotated":
             case "ecs":
             case "sprites":
             case "movement":

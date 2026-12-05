@@ -60,7 +60,7 @@ internal sealed class SceneWorkload
 
         for (var i = 0; i < entities; i++)
         {
-            var prototype = all || scenario is "clyde" or "sprites" or "camera" ? SpritePrototype : null;
+            var prototype = all || scenario is "clyde" or "clyde-rotated" or "sprites" or "camera" ? SpritePrototype : null;
             var uid = _entities.SpawnAttachedTo(prototype, new EntityCoordinates(_mapEntity, Position(i)));
             _actors[i] = (uid, _entities.GetComponent<TransformComponent>(uid));
 
@@ -80,8 +80,8 @@ internal sealed class SceneWorkload
         }
 
         UpdateTrees();
-        if (scenario == "clyde")
-            _clyde = new ClydeSpriteWorkload(client, _map);
+        if (scenario is "clyde" or "clyde-rotated")
+            _clyde = new ClydeSpriteWorkload(client, _map, Angle.FromDegrees(scenario == "clyde" ? 0 : 27));
     }
 
     public static ClientCacheBench.Sample[] Run(string scenario, int entities, int warmup, int samples)
@@ -92,7 +92,8 @@ internal sealed class SceneWorkload
             ExtraPrototypes = Prototypes,
             CVarOverrides =
             {
-                [CVars.ThreadParallelCount.Name] = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)
+                [CVars.ThreadParallelCount.Name] = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture),
+                [RtCoaCVars.SpriteTransformCache.Name] = Environment.GetEnvironmentVariable("RTCOA_BENCH_TRANSFORM_CACHE") ?? "false"
             }
         });
         ClientCacheBench.Sample[] results = null!;
@@ -107,7 +108,7 @@ internal sealed class SceneWorkload
 
     private Func<int, (long Work, long Checksum)> GetStep(string scenario) => scenario switch
     {
-        "clyde" => _ => _clyde!.Gather(SceneBounds()),
+        "clyde" or "clyde-rotated" => _ => _clyde!.Gather(SceneBounds()),
         "ecs" => QueryEcs,
         "sprites" => _ => PrepareSpriteBounds(SceneBounds()),
         "movement" => Move,

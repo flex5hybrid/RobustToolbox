@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Reflection;
 using Robust.Client.Graphics;
 using Robust.Client.Graphics.Clyde;
+using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Graphics;
 using Robust.Shared.Map;
@@ -27,9 +28,11 @@ internal sealed class ClydeSpriteWorkload
     private readonly MapId _map;
     private readonly object?[] _arguments;
 
-    public ClydeSpriteWorkload(RobustIntegrationTest.ClientIntegrationInstance client, MapId map)
+    public ClydeSpriteWorkload(RobustIntegrationTest.ClientIntegrationInstance client, MapId map, Angle rotation)
     {
         _map = map;
+        _eye.Rotation = rotation;
+        SetField("_cfg", client.Resolve<IConfigurationManager>());
         SetField("_entityManager", client.EntMan);
         SetField("_entitySystemManager", client.Resolve<IEntitySystemManager>());
         SetField("_parMan", client.Resolve<IParallelManager>());
@@ -49,7 +52,7 @@ internal sealed class ClydeSpriteWorkload
     public (long Work, long Checksum) Gather(Box2 bounds)
     {
         _eye.Position = new MapCoordinates(bounds.Center, _map);
-        _arguments[3] = new Box2Rotated(bounds, default, default);
+        _arguments[3] = new Box2Rotated(bounds, _eye.Rotation, bounds.Center);
         try
         {
             _gather.Invoke(_clyde, _arguments);

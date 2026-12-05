@@ -60,11 +60,13 @@ internal partial class Clyde
         var query = _entityManager.GetEntityQuery<TransformComponent>();
         var gridQuery = _entityManager.GetEntityQuery<MapGridComponent>();
         var viewScale = eye.Scale * view.RenderScale * new Vector2(EyeManager.PixelsPerMeter, -EyeManager.PixelsPerMeter);
+        var cacheTransforms = _cfg.GetCVar(RtCoaCVars.SpriteTransformCache);
         var treeData = new BatchData()
         {
             Sys = _entityManager.EntitySysManager.GetEntitySystem<TransformSystem>(),
             Query = query,
             ViewRotation = eye.Rotation,
+            CachedViewRotation = cacheTransforms ? new SpriteViewRotation(eye.Rotation) : null,
             ViewScale = viewScale,
             PreScaleViewOffset = view.Size / 2f / viewScale,
             ViewPosition = eye.Position.Position + eye.Offset
@@ -80,7 +82,10 @@ internal partial class Clyde
         {
             var treeXform = query.GetComponent(treeOwner);
             var treePos = treeXform.LocalPosition;
-            var bounds = _transformSystem.GetInvWorldMatrix(treeOwner).TransformBox(worldBounds);
+            var inverse = cacheTransforms
+                ? _transformSystem.GetInvWorldMatrix(treeXform, query)
+                : _transformSystem.GetInvWorldMatrix(treeOwner);
+            var bounds = inverse.TransformBox(worldBounds);
             DebugTools.Assert(treeXform.MapUid == treeXform.ParentUid || !treeXform.ParentUid.IsValid());
 
             if (gridQuery.HasComponent(treeOwner))
@@ -188,7 +193,10 @@ internal partial class Clyde
                     : rot.RotateVec(data.Sprite.Offset);
             }
 
-            pos = batch.ViewRotation.RotateVec(pos - batch.ViewPosition);
+            var relativeToEye = pos - batch.ViewPosition;
+            pos = batch.CachedViewRotation is { } cached
+                ? cached.Rotate(relativeToEye)
+                : batch.ViewRotation.RotateVec(relativeToEye);
 
             // special casing angle = n*pi/2 to avoid box rotation & bounding calculations doesn't seem to give significant speedups.
             data.SpriteScreenBB = TransformCenteredBox(
@@ -245,6 +253,7 @@ internal partial class Clyde
         public TransformSystem Sys { get; init; }
         public EntityQuery<TransformComponent> Query { get; init; }
         public Angle ViewRotation { get; init; }
+        public SpriteViewRotation? CachedViewRotation { get; init; }
         public Vector2 ViewScale { get; init; }
         public Vector2 PreScaleViewOffset { get; init; }
         public Vector2 ViewPosition { get; init; }

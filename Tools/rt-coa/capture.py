@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 SCENARIOS = (
-    "clyde", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
+    "clyde", "clyde-rotated", "ecs", "sprites", "movement", "lights", "occluders", "battle", "network",
     "resync", "rollback-lookup", "churn", "camera", "session",
 )
 STORAGE_SCENARIOS = tuple(f"storage-{layout}" for layout in (
@@ -60,6 +60,7 @@ def main():
         "samples": args.samples,
         "warmup": args.warmup,
         "repeats": args.repeats,
+        "experiments": {key: value for key, value in os.environ.items() if key.startswith("RTCOA_BENCH_")},
         "runtime_settings": {key: os.environ[key] for key in (
             "DOTNET_TieredCompilation", "DOTNET_TieredPGO", "DOTNET_ReadyToRun",
             "DOTNET_gcServer", "DOTNET_PROCESSOR_COUNT",
