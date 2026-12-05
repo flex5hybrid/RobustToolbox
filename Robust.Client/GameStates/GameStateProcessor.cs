@@ -18,7 +18,7 @@ namespace Robust.Client.GameStates
         private readonly IClientGameStateManager _state;
         private readonly ISawmill _logger;
 
-        private readonly List<GameState> _stateBuffer = new();
+        private readonly ClientStateBuffer _stateBuffer = new();
 
         private readonly List<(GameTick Tick, List<NetEntity> Entities)> _pvsDetachMessages = new();
         public GameState? LastFullState { get; private set; }
@@ -67,6 +67,12 @@ namespace Robust.Client.GameStates
 
         internal bool SkipCoveredStateTicks { get; set; }
 
+        internal bool CompactStateHistory
+        {
+            get => _stateBuffer.Compact;
+            set => _stateBuffer.Compact = value;
+        }
+
         /// <summary>
         ///     Constructs a new instance of <see cref="GameStateProcessor"/>.
         /// </summary>
@@ -92,9 +98,9 @@ namespace Robust.Client.GameStates
             }
 
             // Check for a duplicate states.
-            foreach (var bufferState in _stateBuffer)
+            for (var i = 0; i < _stateBuffer.Count; i++)
             {
-                if (state.ToSequence != bufferState.ToSequence)
+                if (state.ToSequence != _stateBuffer.GetTicks(i).To)
                     continue;
 
                 if (Logging)
@@ -288,16 +294,16 @@ Had full state: {LastFullState != null}"
             var nextTick = LastFullState.ToSequence + 1;
             for (var i = 0; i < _stateBuffer.Count; i++)
             {
-                var state = _stateBuffer[i];
+                var to = _stateBuffer.GetTicks(i).To;
 
-                if (state.ToSequence < LastFullState.ToSequence)
+                if (to < LastFullState.ToSequence)
                 {
                     _stateBuffer.RemoveSwap(i);
                     i--;
                 }
-                else if (Interpolation && state.ToSequence == nextTick)
+                else if (Interpolation && to == nextTick)
                 {
-                    nextState = state;
+                    nextState = _stateBuffer[i];
                 }
             }
 
@@ -432,26 +438,26 @@ Had full state: {LastFullState != null}"
 
             for (var i = 0; i < _stateBuffer.Count; i++)
             {
-                var state = _stateBuffer[i];
+                var (from, to) = _stateBuffer.GetTicks(i);
 
                 // remember there are no duplicate ToSequence states in the list.
-                if (state.ToSequence == targetCurTick && state.FromSequence <= _timing.LastRealTick)
+                if (to == targetCurTick && from <= _timing.LastRealTick)
                 {
-                    curState = state;
+                    curState = _stateBuffer[i];
                     continue;
                 }
 
-                if (Interpolation && state.ToSequence == targetNextTick)
-                    nextState = state;
+                if (Interpolation && to == targetNextTick)
+                    nextState = _stateBuffer[i];
 
-                if (state.ToSequence > targetCurTick && (futureStateLowestFromSeq == null || futureStateLowestFromSeq.Value > state.FromSequence))
+                if (to > targetCurTick && (futureStateLowestFromSeq == null || futureStateLowestFromSeq.Value > from))
                 {
-                    futureStateLowestFromSeq = state.FromSequence;
+                    futureStateLowestFromSeq = from;
                     continue;
                 }
 
                 // remove any old states we find to keep the buffer clean
-                if (state.ToSequence <= _timing.LastRealTick)
+                if (to <= _timing.LastRealTick)
                 {
                     _stateBuffer.RemoveSwap(i);
                     i--;
@@ -560,14 +566,15 @@ Had full state: {LastFullState != null}"
             {
                 foundState = false;
 
-                foreach (var state in _stateBuffer)
+                for (var i = 0; i < _stateBuffer.Count; i++)
                 {
-                    if (state.ToSequence > nextTick && state.FromSequence <= nextTick)
+                    var (from, to) = _stateBuffer.GetTicks(i);
+                    if (to > nextTick && from <= nextTick)
                     {
                         foundState = true;
                         // This packet covers every tick through ToSequence. Jumping to its endpoint keeps
                         // the same contiguous prefix, including when buffered packets arrived out of order.
-                        nextTick = SkipCoveredStateTicks ? state.ToSequence : nextTick + 1;
+                        nextTick = SkipCoveredStateTicks ? to : nextTick + 1;
                     }
                 }
 

@@ -22,4 +22,10 @@ internal static class RtInfraCVars
 
     public static readonly CVarDef<bool> DirectSpriteOrder =
         CVarDef.Create("rtinfra.direct_sprite_order", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> CompactStateHistory =
+        CVarDef.Create("rtinfra.compact_state_history", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> PredictionScratchArena =
+        CVarDef.Create("rtinfra.prediction_scratch", false, CVar.CLIENTONLY);
 }

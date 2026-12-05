@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
+using Robust.Client.Infrastructure;
 using Robust.Client.Input;
 using Robust.Client.Physics;
 using Robust.Client.Player;
@@ -36,6 +37,7 @@ namespace Robust.Client.GameStates
     public sealed partial class ClientGameStateManager : IClientGameStateManager
     {
         private GameStateProcessor _processor = default!;
+        private ClientScratchPool<PredictionScratch>? _predictionScratch;
 
         private uint _nextInputCmdSeq = 1;
         private readonly Queue<FullInputCmdMessage> _pendingInputs = new();
@@ -164,6 +166,12 @@ namespace Robust.Client.GameStates
 
             _config.OnValueChanged(CVars.NetInterp, b => _processor.Interpolation = b, true);
             _config.OnValueChanged(RtCoaCVars.SkipCoveredStateTicks, enabled => _processor.SkipCoveredStateTicks = enabled, true);
+            _config.OnValueChanged(RtInfraCVars.CompactStateHistory,
+                enabled => _processor.CompactStateHistory = enabled, true);
+            _config.OnValueChanged(RtInfraCVars.PredictionScratchArena, enabled =>
+            {
+                _predictionScratch = enabled ? new ClientScratchPool<PredictionScratch>(2, 128 * 1024) : null;
+            }, true);
             _config.OnValueChanged(CVars.NetBufferSize, i => _processor.BufferSize = i, true);
             _config.OnValueChanged(CVars.NetLogging, b => _processor.Logging = b, true);
             _config.OnValueChanged(CVars.NetPredict, b => IsPredictionEnabled = b, true);
@@ -628,9 +636,46 @@ namespace Robust.Client.GameStates
             if (!PredictionNeedsResetting)
                 return;
 
+            var pool = _predictionScratch;
+            if (pool == null)
+            {
+                ValueList<EntityUid> predicted = new();
+                RemQueue<IComponent> toRemove = new();
+                ResetPredictedEntities(ref predicted, ref toRemove);
+                return;
+            }
+
+            var scratch = pool.Rent();
+            try
+            {
+                ResetPredictedEntities(ref scratch.Predicted, ref scratch.ToRemove);
+            }
+            finally
+            {
+                pool.Return(scratch);
+                _prof.WriteValue("Prediction scratch retained bytes", ProfData.Int64(pool.RetainedBytes));
+                _prof.WriteValue("Prediction scratch discarded scopes", ProfData.Int64(pool.DiscardedScopes));
+            }
+        }
+
+        private sealed class PredictionScratch : IClientScratch
+        {
+            public ValueList<EntityUid> Predicted;
+            public RemQueue<IComponent> ToRemove;
+
+            public long Reset()
+            {
+                Predicted.Clear();
+                ToRemove.Clear();
+                return (long) Predicted.Capacity * sizeof(int) +
+                    (long) (ToRemove.List?.Capacity ?? 0) * IntPtr.Size;
+            }
+        }
+
+        private void ResetPredictedEntities(ref ValueList<EntityUid> predicted, ref RemQueue<IComponent> toRemove)
+        {
             // Handle predicted entity spawns before applying state-created entities. This
             // keeps predicted chunk entities from colliding with authoritative chunk entities.
-            var predicted = new ValueList<EntityUid>();
             var predictedQuery = _entities.AllEntityQueryEnumerator<PredictedSpawnComponent>();
 
             while (predictedQuery.MoveNext(out var uid, out var _))
@@ -648,7 +693,6 @@ namespace Robust.Client.GameStates
             var countReset = 0;
             var system = _entitySystemManager.GetEntitySystem<ClientDirtySystem>();
             var metaQuery = _entities.GetEntityQuery<MetaDataComponent>();
-            RemQueue<IComponent> toRemove = new();
 
             foreach (var entity in system.DirtyEntities)
             {

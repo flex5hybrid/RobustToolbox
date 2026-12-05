@@ -43,7 +43,8 @@ internal sealed class NetworkWorkload
         var timing = new ClientGameTiming { LastRealTick = new GameTick(1) };
         var processor = new GameStateProcessor(null!, timing, new DummySawmill())
         {
-            SkipCoveredStateTicks = Environment.GetEnvironmentVariable("RTCOA_BENCH_STATE_RANGES") == "true"
+            SkipCoveredStateTicks = Environment.GetEnvironmentVariable("RTCOA_BENCH_STATE_RANGES") == "true",
+            CompactStateHistory = Environment.GetEnvironmentVariable("RTINFRA_BENCH_COMPACT_HISTORY") == "true"
         };
         var count = Math.Min(_entities, 512);
         for (var i = 0; i < count; i++)
