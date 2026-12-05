@@ -120,6 +120,8 @@ internal partial class Clyde
                 output[i] = new(inputs[i].Uid, geometry.SortTop, geometry.Position, geometry.Rotation, candidates[i].Component);
             }
             _spriteProjectionCache.Record(count, 0);
+            if (PerfCountersEnabled)
+                PerfStats.SpriteProjectionsReused += count;
             return true;
         }
 
@@ -154,6 +156,11 @@ internal partial class Clyde
         chunk.Key = key;
         chunk.Count = count;
         _spriteProjectionCache.Record(count - dirty.Count, dirty.Count);
+        if (PerfCountersEnabled)
+        {
+            PerfStats.SpriteProjectionsReused += count - dirty.Count;
+            PerfStats.SpriteProjectionsUpdated += dirty.Count;
+        }
         dirty.Clear();
         _spriteFrame.ProjectDirtyRows = false;
         return true;

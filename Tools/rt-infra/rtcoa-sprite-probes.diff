@@ -1,0 +1,24 @@
+--- a/Robust.Client/Graphics/Clyde/Clyde.Sprite.cs
++++ b/Robust.Client/Graphics/Clyde/Clyde.Sprite.cs
+@@ -51,0 +52,2 @@
++        PerfStats.SpritesQueried += count;
++        var perfSortT0 = PerfT0();
+@@ -69,0 +72 @@
++            PerfAcc(ref PerfStats.SpriteSortTicks, perfSortT0);
+@@ -122,0 +126 @@
++            var perfQueryT0 = PerfT0();
+@@ -148,0 +153,2 @@
++            PerfAcc(ref PerfStats.SpriteQueryTicks, perfQueryT0);
++            var perfProcessT0 = PerfT0();
+@@ -151,0 +158 @@
++            PerfAcc(ref PerfStats.SpriteProcessTicks, perfProcessT0);
+@@ -173,0 +181 @@
++            var perfAdaptiveT0 = PerfT0();
+@@ -178,0 +187,2 @@
++            PerfAcc(ref PerfStats.SpriteParallelTicks, perfAdaptiveT0);
++            PerfStats.SpriteParallelJobs += batches;
+@@ -182,0 +193 @@
++        var perfFixedT0 = PerfT0();
+@@ -184,0 +196,2 @@
++        PerfAcc(ref PerfStats.SpriteParallelTicks, perfFixedT0);
++        PerfStats.SpriteParallelJobs += fixedBatches;

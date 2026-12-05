@@ -75,6 +75,9 @@ internal partial class Clyde
         ProcessSpriteEntities(map, view, eye, worldBounds);
 
         var count = PreparedSpriteCount;
+        if (PerfCountersEnabled)
+            PerfStats.SpritesQueried += count;
+        var perfSortT0 = PerfT0();
         var sortItems = _spriteFrame.GetArray(ref _spriteFrame.SortItems, count);
         try
         {
@@ -102,6 +105,7 @@ internal partial class Clyde
             if (!ReferenceEquals(sortItems, _spriteFrame.SortItems) &&
                 !ReferenceEquals(sortItems, _spriteFrame.Sorted))
                 ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
+            PerfAcc(ref PerfStats.SpriteSortTicks, perfSortT0);
         }
     }
 
@@ -211,6 +215,7 @@ internal partial class Clyde
             };
 
             var start = PreparedSpriteCount;
+            var perfQueryT0 = PerfT0();
             if (_spriteFrame.Dense)
             {
                 var candidates = _spriteFrame.Candidates;
@@ -237,14 +242,21 @@ internal partial class Clyde
                     }, bounds, true);
             }
 
+            PerfAcc(ref PerfStats.SpriteQueryTicks, perfQueryT0);
+            var perfProcessT0 = PerfT0();
             treeData = treeData with { TreeStartIndex = start };
             if (_spriteFrame.UseSnapshot)
+            {
+                var perfSnapshotT0 = PerfT0();
                 CaptureSpriteInputs(treeData);
+                PerfAcc(ref PerfStats.SpriteSnapshotTicks, perfSnapshotT0);
+            }
             var count = PreparedSpriteCount - start;
             if (!PreparePersistentSpriteChunk(treeData, start, count, mode))
                 PrepareSpriteTree(start, count, treeData, mode);
             _spriteFrame.Candidates.Clear();
             _spriteFrame.Inputs.Clear();
+            PerfAcc(ref PerfStats.SpriteProcessTicks, perfProcessT0);
         }
     }
 
@@ -268,11 +280,13 @@ internal partial class Clyde
                     return;
                 }
 
+                var perfParallelT0 = PerfT0();
                 Parallel.For(0, plan.Ranges, new ParallelOptions { MaxDegreeOfParallelism = plan.Workers }, i =>
                 {
                     var (offset, size) = plan.GetRange(i);
                     ProcessSprites(start + offset, size, batch);
                 });
+                RecordSpriteParallel(perfParallelT0, plan.Ranges);
                 return;
             }
 
@@ -284,19 +298,30 @@ internal partial class Clyde
                 return;
             }
 
+            var perfAdaptiveT0 = PerfT0();
             Parallel.For(0, batches, new ParallelOptions { MaxDegreeOfParallelism = workers }, i =>
             {
                 var (offset, size) = GetBalancedSpriteRange(count, batches, i);
                 ProcessSprites(start + offset, size, batch);
             });
+            RecordSpriteParallel(perfAdaptiveT0, batches);
             return;
         }
 
         var fixedBatches = count / FixedSpriteBatchSize;
+        var perfFixedT0 = PerfT0();
         Parallel.For(0, fixedBatches, new ParallelOptions { MaxDegreeOfParallelism = workers },
             i => ProcessSprites(start + i * FixedSpriteBatchSize, FixedSpriteBatchSize, batch));
+        RecordSpriteParallel(perfFixedT0, fixedBatches);
         var processed = fixedBatches * FixedSpriteBatchSize;
         ProcessSprites(start + processed, count - processed, batch);
+    }
+
+    private void RecordSpriteParallel(long start, int jobs)
+    {
+        if (PerfCountersEnabled)
+            PerfStats.SpriteParallelJobs += jobs;
+        PerfAcc(ref PerfStats.SpriteParallelTicks, start);
     }
 
     internal static (int Offset, int Size) GetBalancedSpriteRange(int count, int batches, int index)

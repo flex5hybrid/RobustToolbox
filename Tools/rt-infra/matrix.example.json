@@ -1,0 +1,80 @@
+{
+  "content_commit": "b8408327988b021ffa6124da86b048efc5b6ddc6",
+  "scenario": "scene-scaling.json",
+  "client_cvars": {
+    "net.predict": "true",
+    "net.interp": "true",
+    "perf.frame_capacity": "100000",
+    "perf.params": "sprites=1024;lights=32;occluders=64"
+  },
+  "clients": {
+    "stock": {
+      "commit": "0f34dec2069aa8a6c10530dce8061ba16646f345",
+      "cwd": "client-stock",
+      "assembly": "client-stock/Robust.Client.dll",
+      "argv": [
+        "dotnet",
+        "Robust.Client.dll",
+        "--self-contained",
+        "--connect",
+        "--connect-address",
+        "ss14://127.0.0.1:1212"
+      ]
+    },
+    "enhanced": {
+      "commit": "d671e00d3d607d6b81b9c2db04c117e8977a4344",
+      "cwd": "client-enhanced",
+      "assembly": "client-enhanced/Robust.Client.dll",
+      "argv": [
+        "dotnet",
+        "Robust.Client.dll",
+        "--self-contained",
+        "--connect",
+        "--connect-address",
+        "ss14://127.0.0.1:1212"
+      ]
+    },
+    "rtcoa": {
+      "commit": "bdabc068500ae0e01295b8574c8acb16921b88fa",
+      "cwd": "client-rtcoa",
+      "assembly": "client-rtcoa/Robust.Client.dll",
+      "argv": [
+        "dotnet",
+        "Robust.Client.dll",
+        "--self-contained",
+        "--connect",
+        "--connect-address",
+        "ss14://127.0.0.1:1212"
+      ],
+      "cvars": {
+        "rtcoa.sprite_render_world": "true",
+        "rtcoa.sprite_batch_mode": "1",
+        "rtcoa.skip_covered_state_ticks": "true"
+      }
+    },
+    "rtinfra": {
+      "commit": "REPLACE_WITH_RTINFRA_COMMIT",
+      "cwd": "client-rtinfra",
+      "assembly": "client-rtinfra/Robust.Client.dll",
+      "argv": [
+        "dotnet",
+        "Robust.Client.dll",
+        "--self-contained",
+        "--connect",
+        "--connect-address",
+        "ss14://127.0.0.1:1212"
+      ],
+      "cvars": {
+        "rtcoa.sprite_render_world": "true",
+        "rtcoa.sprite_batch_mode": "1",
+        "rtcoa.skip_covered_state_ticks": "true",
+        "rtinfra.sprite_pose_index": "true",
+        "rtinfra.direct_pose_rows": "true",
+        "rtinfra.sprite_snapshot_jobs": "true",
+        "rtinfra.persistent_render_world": "true",
+        "rtinfra.compact_state_history": "true",
+        "rtinfra.prediction_scratch": "true"
+      }
+    }
+  }
+}

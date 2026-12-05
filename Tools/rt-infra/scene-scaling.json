@@ -1,0 +1,26 @@
+{
+  "schema": "rucm.perf.scenario/1",
+  "id": "rtinfra-render-scaling",
+  "version": 1,
+  "name": "RuCM scene scaling",
+  "description": "Deterministic chairs, light emitters and walls around the origin of an isolated map.",
+  "load_type": "scene",
+  "seed": 297,
+  "warmup_s": 30,
+  "measure_s": 120,
+  "setup_timeout_s": 180,
+  "params": { "sprites": 1024, "lights": 32, "occluders": 64 },
+  "client_cvars": { "display.vsync": "false", "display.max_fps": "0", "display.width": "1920", "display.height": "1080" },
+  "setup": [
+    { "wait_attached": true, "timeout_s": 90 },
+    { "place": { "count_param": "sprites", "proto": "CMChair", "layout": "grid", "origin_x": -12, "origin_y": -7, "width": 24, "height": 14 } },
+    { "place": { "count_param": "lights", "proto": "RMCSmallFloodlight", "layout": "grid", "origin_x": -12, "origin_y": -11, "width": 24, "height": 5, "snap": true } },
+    { "place": { "count_param": "occluders", "proto": "CMWallMetal", "layout": "grid", "origin_x": -12, "origin_y": 7, "width": 24, "height": 5, "snap": true } },
+    { "wait_s": 3 }
+  ],
+  "camera": { "override": true, "loop": true, "keyframes": [
+    { "t": 0, "x": 0, "y": 0, "zoom": 1 },
+    { "t": 10, "x": 5, "y": 2, "zoom": 1 },
+    { "t": 20, "x": 0, "y": 0, "zoom": 1 }
+  ] }
+}
