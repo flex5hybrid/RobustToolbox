@@ -13,4 +13,7 @@ internal static class RtInfraCVars
 
     public static readonly CVarDef<bool> DirectPoseRows =
         CVarDef.Create("rtinfra.direct_pose_rows", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> SpriteSnapshotJobs =
+        CVarDef.Create("rtinfra.sprite_snapshot_jobs", false, CVar.CLIENTONLY);
 }

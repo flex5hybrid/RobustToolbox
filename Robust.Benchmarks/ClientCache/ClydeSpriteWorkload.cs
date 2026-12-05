@@ -82,14 +82,17 @@ internal sealed class ClydeSpriteWorkload
         var savedSchedule = _config.GetCVar(RtCoaCVars.SpriteBatchMode);
         var savedSortProjection = _config.GetCVar(RtCoaCVars.ProjectSpriteSortTop);
         var savedPoseIndex = _config.GetCVar(RtInfraCVars.SpritePoseIndex);
+        var savedSnapshotJobs = _config.GetCVar(RtInfraCVars.SpriteSnapshotJobs);
         try
         {
             _config.SetCVar(RtCoaCVars.SpriteRenderWorld, false);
             _config.SetCVar(RtCoaCVars.SpriteBatchMode, 0);
             _config.SetCVar(RtCoaCVars.ProjectSpriteSortTop, false);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, false);
+            _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, false);
             var baseline = Snapshot(bounds);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, true);
+            _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, true);
             for (var i = 0; i < 3; i++)
             {
                 _config.SetCVar(RtCoaCVars.SpriteRenderWorld, true);
@@ -112,6 +115,7 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtCoaCVars.SpriteBatchMode, savedSchedule);
             _config.SetCVar(RtCoaCVars.ProjectSpriteSortTop, savedSortProjection);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, savedPoseIndex);
+            _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, savedSnapshotJobs);
         }
     }
 

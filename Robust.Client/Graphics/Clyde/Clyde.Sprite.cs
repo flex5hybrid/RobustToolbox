@@ -51,6 +51,7 @@ internal partial class Clyde
     {
         _spriteFrame.Dense = _cfg.GetCVar(RtCoaCVars.SpriteRenderWorld);
         _spriteFrame.RetainArrays = _cfg.GetCVar(RtInfraCVars.FrameArena);
+        _spriteFrame.UseSnapshot = _spriteFrame.Dense && _cfg.GetCVar(RtInfraCVars.SpriteSnapshotJobs);
         ProcessSpriteEntities(map, view, eye, worldBounds);
 
         var count = PreparedSpriteCount;
@@ -86,6 +87,8 @@ internal partial class Clyde
         public int[] Indices = [];
         public bool Dense;
         public bool RetainArrays;
+        public bool UseSnapshot;
+        public readonly List<SpriteProjectionInput> Inputs = new();
 
         public T[] GetArray<T>(ref T[] storage, int count)
         {
@@ -102,6 +105,7 @@ internal partial class Clyde
             Legacy.Clear();
             Draws.Clear();
             Candidates.Clear();
+            Inputs.Clear();
             if (!RetainArrays)
             {
                 SortItems = [];
@@ -115,6 +119,7 @@ internal partial class Clyde
             return (long) Legacy.Capacity * Unsafe.SizeOf<SpriteData>()
                 + (long) Draws.Capacity * Unsafe.SizeOf<RenderSprite>()
                 + (long) Candidates.Capacity * Unsafe.SizeOf<ComponentTreeEntry<SpriteComponent>>()
+                + (long) Inputs.Capacity * Unsafe.SizeOf<SpriteProjectionInput>()
                 + (long) SortItems.Length * Unsafe.SizeOf<SpriteSortItem>()
                 + (long) Indices.Length * sizeof(int);
         }
@@ -197,8 +202,11 @@ internal partial class Clyde
             }
 
             treeData = treeData with { TreeStartIndex = start };
+            if (_spriteFrame.UseSnapshot)
+                CaptureSpriteInputs(treeData);
             PrepareSpriteTree(start, PreparedSpriteCount - start, treeData, mode);
             _spriteFrame.Candidates.Clear();
+            _spriteFrame.Inputs.Clear();
         }
     }
 
@@ -213,6 +221,23 @@ internal partial class Clyde
 
         if (mode == 2)
         {
+            if (_spriteFrame.UseSnapshot)
+            {
+                var plan = ClientRangePlan.Create(count, workers, 256);
+                if (plan.Ranges == 1)
+                {
+                    ProcessSprites(start, count, batch);
+                    return;
+                }
+
+                Parallel.For(0, plan.Ranges, new ParallelOptions { MaxDegreeOfParallelism = plan.Workers }, i =>
+                {
+                    var (offset, size) = plan.GetRange(i);
+                    ProcessSprites(start + offset, size, batch);
+                });
+                return;
+            }
+
             workers = Math.Min(workers, Environment.ProcessorCount);
             var batches = Math.Min(workers * 2, count / MinAdaptiveSpriteBatchSize);
             if (workers <= 1 || batches <= 1)
@@ -257,17 +282,44 @@ internal partial class Clyde
         return (-viewRotation).RotateVec(viewOffset);
     }
 
+    // Capture completes on the owner thread before any worker receives a range.
+    private void CaptureSpriteInputs(in BatchData batch)
+    {
+        var candidates = CollectionsMarshal.AsSpan(_spriteFrame.Candidates);
+        CollectionsMarshal.SetCount(_spriteFrame.Inputs, candidates.Length);
+        var inputs = CollectionsMarshal.AsSpan(_spriteFrame.Inputs);
+        for (var i = 0; i < inputs.Length; i++)
+        {
+            ref readonly var candidate = ref candidates[i];
+            inputs[i] = ReadSpriteInput(candidate.Uid, candidate.Component, candidate.Transform, batch);
+        }
+    }
+
     private void ProcessSprites(int start, int count, in BatchData batch)
     {
         if (_spriteFrame.Dense)
         {
             var output = CollectionsMarshal.AsSpan(_spriteFrame.Draws).Slice(start, count);
-            var input = CollectionsMarshal.AsSpan(_spriteFrame.Candidates).Slice(start - batch.TreeStartIndex, count);
-            for (var i = 0; i < output.Length; i++)
+            var offset = start - batch.TreeStartIndex;
+            var candidates = CollectionsMarshal.AsSpan(_spriteFrame.Candidates).Slice(offset, count);
+            if (_spriteFrame.UseSnapshot)
             {
-                ref readonly var candidate = ref input[i];
-                output[i] = PrepareSprite(candidate.Uid, candidate.Component, candidate.Transform, batch);
+                var inputs = CollectionsMarshal.AsSpan(_spriteFrame.Inputs).Slice(offset, count);
+                for (var i = 0; i < output.Length; i++)
+                {
+                    ref readonly var input = ref inputs[i];
+                    output[i] = ProjectSprite(input, candidates[i].Component, batch);
+                }
             }
+            else
+            {
+                for (var i = 0; i < output.Length; i++)
+                {
+                    ref readonly var candidate = ref candidates[i];
+                    output[i] = PrepareSprite(candidate.Uid, candidate.Component, candidate.Transform, batch);
+                }
+            }
+
             return;
         }
 
@@ -280,30 +332,43 @@ internal partial class Clyde
 
     private RenderSprite PrepareSprite(EntityUid uid, SpriteComponent sprite, TransformComponent transform, in BatchData batch)
     {
-        DebugTools.Assert(sprite.Visible);
+        var input = ReadSpriteInput(uid, sprite, transform, batch);
+        return ProjectSprite(input, sprite, batch);
+    }
 
-        Vector2 pos;
-        Angle rot;
+    private SpriteProjectionInput ReadSpriteInput(EntityUid uid, SpriteComponent sprite, TransformComponent transform, in BatchData batch)
+    {
+        DebugTools.Assert(sprite.Visible);
+        Vector2 position;
+        Angle rotation;
         if (!_spriteTreeSystem.UseCachedPoses || transform.ParentUid == batch.TreeOwner ||
-            !_spriteTreeSystem.TryGetPose(uid, sprite, batch.TreeOwner, out pos, out rot))
+            !_spriteTreeSystem.TryGetPose(uid, sprite, batch.TreeOwner, out position, out rotation))
         {
-            (pos, rot) = batch.Sys.GetRelativePositionRotation(transform, batch.TreeOwner);
+            (position, rotation) = batch.Sys.GetRelativePositionRotation(transform, batch.TreeOwner);
         }
+
+        return new SpriteProjectionInput(uid, position, rotation, sprite.Rotation, sprite.Offset,
+            _spriteSystem.GetLocalBounds((uid, sprite)), sprite.NoRotation);
+    }
+
+    private static RenderSprite ProjectSprite(in SpriteProjectionInput input, SpriteComponent sprite, in BatchData batch)
+    {
+        var pos = input.Position;
         var worldPos = new Vector2(
             batch.TreePos.X + batch.Cos * pos.X - batch.Sin * pos.Y,
             batch.TreePos.Y + batch.Sin * pos.X + batch.Cos * pos.Y);
 
-        rot += batch.TreeRot;
-        var finalRotation = (float) (sprite.NoRotation
-            ? sprite.Rotation
-            : sprite.Rotation + rot + batch.ViewRotation);
+        var rot = input.Rotation + batch.TreeRot;
+        var finalRotation = (float) (input.NoRotation
+            ? input.SpriteRotation
+            : input.SpriteRotation + rot + batch.ViewRotation);
 
         pos = worldPos;
-        if (sprite.Offset != Vector2.Zero)
+        if (input.SpriteOffset != Vector2.Zero)
         {
-            pos += sprite.NoRotation
-                ? (-batch.ViewRotation).RotateVec(sprite.Offset)
-                : rot.RotateVec(sprite.Offset);
+            pos += input.NoRotation
+                ? (-batch.ViewRotation).RotateVec(input.SpriteOffset)
+                : rot.RotateVec(input.SpriteOffset);
         }
 
         var relativeToEye = pos - batch.ViewPosition;
@@ -311,13 +376,15 @@ internal partial class Clyde
             ? cached.Rotate(relativeToEye)
             : batch.ViewRotation.RotateVec(relativeToEye);
 
-        var bounds = _spriteSystem.GetLocalBounds((uid, sprite));
         var offset = pos + batch.PreScaleViewOffset;
         var sortTop = batch.ProjectSortTop
-            ? TransformCenteredBoxTop(bounds, finalRotation, offset, batch.ViewScale)
-            : TransformCenteredBox(bounds, finalRotation, offset, batch.ViewScale).Top;
-        return new RenderSprite(uid, sortTop, worldPos, rot, sprite);
+            ? TransformCenteredBoxTop(input.Bounds, finalRotation, offset, batch.ViewScale)
+            : TransformCenteredBox(input.Bounds, finalRotation, offset, batch.ViewScale).Top;
+        return new RenderSprite(input.Uid, sortTop, worldPos, rot, sprite);
     }
+
+    private readonly record struct SpriteProjectionInput(
+        EntityUid Uid, Vector2 Position, Angle Rotation, Angle SpriteRotation, Vector2 SpriteOffset, Box2 Bounds, bool NoRotation);
 
     internal static float TransformCenteredBoxTop(in Box2 box, float angle, in Vector2 offset, in Vector2 scale)
     {
