@@ -9,6 +9,8 @@ namespace Robust.Client.Graphics
 {
     internal sealed class ParsedShader
     {
+        internal bool HasVerifiedStealthScreenFootprint { get; set; }
+
         public ParsedShader(IReadOnlyDictionary<string, ShaderUniformDefinition> uniforms,
             IReadOnlyDictionary<string, ShaderVaryingDefinition> varyings,
             IReadOnlyDictionary<string, ShaderConstantDefinition> constants, IList<ShaderFunctionDefinition> functions,

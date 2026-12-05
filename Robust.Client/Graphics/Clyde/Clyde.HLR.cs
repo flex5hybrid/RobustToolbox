@@ -298,7 +298,7 @@ namespace Robust.Client.Graphics.Clyde
         /// <summary>
         ///    Sends SCREEN_TEXTURE to all overlays in the given OverlaySpace that request it.
         /// </summary>
-        private Texture? CopyScreenTexture(RenderTexture texture)
+        private Texture? CopyScreenTexture(RenderTexture texture, Box2i? copyRegion = null)
         {
             //This currently does NOT consider viewports and just grabs the current screen framebuffer. This will need to be improved upon in the future.
 
@@ -307,7 +307,8 @@ namespace Robust.Client.Graphics.Clyde
 
             var perfCopyT0 = PerfT0();
             PerfStats.ScreenCopies += 1;
-            PerfStats.ScreenCopyPixels += (long) texture.Size.X * texture.Size.Y;
+            var copySize = copyRegion?.Size ?? texture.Size;
+            PerfStats.ScreenCopyPixels += (long) copySize.X * copySize.Y;
 
             if (lastFrameSize != texture.Size)
             {
@@ -320,7 +321,7 @@ namespace Robust.Client.Graphics.Clyde
             }
 
             lastFrameSize = texture.Size;
-            CopyRenderTextureToTexture(texture, ScreenBufferTexture);
+            CopyRenderTextureToTexture(texture, ScreenBufferTexture, copyRegion);
             PerfAcc(ref PerfStats.ScreenCopyTicks, perfCopyT0);
             return ScreenBufferTexture;
         }
@@ -440,11 +441,24 @@ namespace Robust.Client.Graphics.Clyde
             RenderTexture? entityPostRenderTarget2 = null;
             var screenSize = viewport.Size;
             var roundedPos = default(Vector2i);
+            var entityPostRenderTargetSize = GetPostShaderTargetSize(spriteScreenBounds);
+            Box2i? copyRegion = null;
+            LoadedShaderInstance? boundedShader = null;
 
             if (PostShadersNeedScreenTexture(postShaders))
             {
                 FlushRenderQueue();
-                var tex = CopyScreenTexture(viewport.RenderTarget);
+                if (_cfg.GetCVar(Robust.Shared.PerfLab.PerfCVars.BoundedScreenCopy)
+                    && postShaders.Count == 1 && postShaders[0].Id == "stealth"
+                    && postShaders[0].Shader is ClydeShaderInstance instance
+                    && _shaderInstances.TryGetValue(instance.Handle, out boundedShader)
+                    && _loadedShaders[boundedShader.ShaderHandle].HasVerifiedStealthScreenFootprint
+                    && screenSize == viewport.RenderTarget.Size && screenSize == _uniformScreenSize)
+                {
+                    copyRegion = GetStealthCopyRegion(screenSize, (Vector2i) spriteScreenBounds.Center,
+                        entityPostRenderTargetSize);
+                }
+                var tex = CopyScreenTexture(viewport.RenderTarget, copyRegion);
                 if (tex == null)
                 {
                     spriteSystem.RenderSprite(sprite, _renderHandle.DrawingHandleWorld, eyeRotation, worldRotation, worldPosition, overrideDirection);
@@ -458,7 +472,6 @@ namespace Robust.Client.Graphics.Clyde
                 }
             }
 
-            var entityPostRenderTargetSize = GetPostShaderTargetSize(spriteScreenBounds);
             entityPostRenderTarget = RentPostShaderRenderTarget(entityPostRenderTargetSize);
 
             if (entityPostRenderTarget == null)
@@ -508,6 +521,13 @@ namespace Robust.Client.Graphics.Clyde
                     _postShaderEventEntries.Clear();
                 }
 
+                // The shader event sets visibility. Until compositing, the viewport still contains the background.
+                if (copyRegion.HasValue && (boundedShader == null || !boundedShader.Parameters.TryGetValue("visibility", out var value)
+                        || value is not float visibility || !IsBoundedStealthVisibility(visibility)))
+                {
+                    CopyScreenTexture(viewport.RenderTarget);
+                }
+
                 spriteSystem.RenderSprite(sprite, _renderHandle.DrawingHandleWorld, eyeRotation, worldRotation, worldPosition, overrideDirection);
 
                 var oldProj = _currentMatrixProj;
@@ -532,6 +552,29 @@ namespace Robust.Client.Graphics.Clyde
 
                 ReturnPostShaderRenderTarget(entityPostRenderTarget);
             }
+        }
+
+        private Vector2i _uniformScreenSize;
+
+        internal static bool IsBoundedStealthVisibility(float visibility) => visibility is >= -1f and <= 1f;
+
+        internal static Box2i? GetStealthCopyRegion(Vector2i screen, Vector2i center, Vector2i size)
+        {
+            if (size.X <= 0 || size.Y <= 0)
+                return null;
+
+            // The certified shader samples at most five texels away. Round outwards with extra space.
+            const int padding = 8;
+            var left = (long) center.X - size.X / 2;
+            var top = (long) center.Y - size.Y / 2;
+            var right = left + size.X;
+            var bottom = top + size.Y;
+            if (left < padding || top < padding || right + padding > screen.X || bottom + padding > screen.Y)
+                return null; // The screen texture uses mirrored repeat at its edges.
+
+            return Box2i.FromDimensions(
+                new Vector2i((int) left - padding, screen.Y - (int) bottom - padding),
+                size + new Vector2i(2 * padding, 2 * padding));
         }
 
         private static Vector2i GetPostShaderTargetSize(Box2 spriteScreenBox)

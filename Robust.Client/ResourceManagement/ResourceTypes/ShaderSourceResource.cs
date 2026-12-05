@@ -1,4 +1,6 @@
 ﻿using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using Robust.Client.Graphics;
 using Robust.Client.Graphics.Clyde;
@@ -14,6 +16,9 @@ namespace Robust.Client.ResourceManagement
     /// </summary>
     internal sealed class ShaderSourceResource : BaseResource
     {
+        private const string StealthPath = "/Textures/Shaders/stealth.swsl";
+        private const string StealthHash = "6DE3FC96A1BB86B0E3FBFFF942859487C317B352E316756C32E9613D603D8D89";
+
         [ViewVariables]
         internal ClydeHandle ClydeHandle { get; private set; }
 
@@ -27,7 +32,7 @@ namespace Robust.Client.ResourceManagement
             using (var stream = manager.ContentFileRead(path))
             using (var reader = new StreamReader(stream, EncodingHelpers.UTF8))
             {
-                ParsedShader = ShaderParser.Parse(reader, manager);
+                ParsedShader = ParseSource(reader, manager, path);
             }
 
             ClydeHandle = dependencies.Resolve<IClydeInternal>().LoadShader(ParsedShader, path.ToString());
@@ -44,7 +49,7 @@ namespace Robust.Client.ResourceManagement
                 {
                     using var stream = manager.ContentFileRead(path);
                     using var reader = new StreamReader(stream, EncodingHelpers.UTF8);
-                    ParsedShader = ShaderParser.Parse(reader, manager);
+                    ParsedShader = ParseSource(reader, manager, path);
                     break;
                 }
                 catch (IOException ioe)
@@ -62,5 +67,21 @@ namespace Robust.Client.ResourceManagement
 
             dependencies.Resolve<IClydeInternal>().ReloadShader(ClydeHandle, ParsedShader);
         }
+
+        private static ParsedShader ParseSource(TextReader reader, IResourceManager manager, ResPath path)
+        {
+            if (path.ToString() != StealthPath)
+                return ShaderParser.Parse(reader, manager);
+
+            // Certify the exact input that is parsed, on both initial load and hot reload.
+            var source = reader.ReadToEnd();
+            using var sourceReader = new StringReader(source);
+            var parsed = ShaderParser.Parse(sourceReader, manager);
+            parsed.HasVerifiedStealthScreenFootprint = IsVerifiedStealthSource(source);
+            return parsed;
+        }
+
+        internal static bool IsVerifiedStealthSource(string source) =>
+            System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.Replace("\r\n", "\n")))) == StealthHash;
     }
 }

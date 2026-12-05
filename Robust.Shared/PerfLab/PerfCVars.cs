@@ -18,6 +18,10 @@ public sealed class PerfCVars : CVars
     public static readonly CVarDef<bool> SpritePreparation =
         CVarDef.Create("clyde.sprite_preparation", false, CVar.CLIENTONLY);
 
+    /// <summary>Experimental partial screen copies for proven bounded sprite shaders.</summary>
+    public static readonly CVarDef<bool> BoundedScreenCopy =
+        CVarDef.Create("clyde.bounded_screen_copy", false, CVar.CLIENTONLY);
+
     /// <summary>Master switch. When false nothing is recorded and no observer is attached to the game loop.</summary>
     public static readonly CVarDef<bool> Enabled = CVarDef.Create("perf.enabled", false, CVar.CLIENTONLY);
 

@@ -168,6 +168,7 @@ namespace Robust.Client.Graphics.Clyde
         /// </summary>
         private void _updateUniformConstants(in Vector2i screenSize)
         {
+            _uniformScreenSize = screenSize;
             var constants = new UniformConstants(Vector2.One / screenSize, (float) _gameTiming.RealTime.TotalSeconds);
             UniformConstantsUBO.Reallocate(constants);
         }

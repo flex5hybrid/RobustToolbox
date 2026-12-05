@@ -37,7 +37,7 @@ namespace Robust.Client.Graphics.Clyde
             GL.ActiveTexture(TextureUnit.Texture0);
         }
 
-        private void CopyRenderTextureToTexture(RenderTexture source, ClydeTexture target) {
+        private void CopyRenderTextureToTexture(RenderTexture source, ClydeTexture target, Box2i? copyRegion = null) {
             LoadedRenderTarget sourceLoaded = RtToLoaded(source);
             bool pause = sourceLoaded != _currentBoundRenderTarget;
             FullStoredRendererState? store = null;
@@ -49,7 +49,9 @@ namespace Robust.Client.Graphics.Clyde
 
             GL.BindTexture(TextureTarget.Texture2D, _loadedTextures[target.TextureId].OpenGLObject.Handle);
             CheckGlError();
-            GL.CopyTexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, 0, 0, source.Size.X, source.Size.Y);
+            var region = copyRegion ?? Box2i.FromDimensions(Vector2i.Zero, source.Size);
+            GL.CopyTexSubImage2D(TextureTarget.Texture2D, 0, region.Left, region.Bottom, region.Left, region.Bottom,
+                region.Width, region.Height);
             CheckGlError();
 
             if (pause && store != null) {

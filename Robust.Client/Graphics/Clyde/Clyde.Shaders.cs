@@ -52,6 +52,7 @@ namespace Robust.Client.Graphics.Clyde
 
             [ViewVariables]
             public string? Name;
+            public bool HasVerifiedStealthScreenFootprint;
 
             // Last instance that used this shader.
             // Used to ensure that shader uniforms get updated.
@@ -108,7 +109,8 @@ namespace Robust.Client.Graphics.Clyde
             var loaded = new LoadedShader
             {
                 Program = program,
-                Name = name
+                Name = name,
+                HasVerifiedStealthScreenFootprint = defines == null && shader.HasVerifiedStealthScreenFootprint,
             };
             var handle = AllocRid();
             _loadedShaders.Add(handle, loaded);
@@ -135,6 +137,7 @@ namespace Robust.Client.Graphics.Clyde
             loaded.Program.Delete();
 
             loaded.Program = program;
+            loaded.HasVerifiedStealthScreenFootprint = newShader.HasVerifiedStealthScreenFootprint;
 
             if (_hasGLUniformBuffers)
             {
