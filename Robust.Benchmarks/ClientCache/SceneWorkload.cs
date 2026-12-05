@@ -137,7 +137,8 @@ internal sealed class SceneWorkload
                 [RtInfraCVars.DirectPoseRows.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_DIRECT_POSE") ?? "false",
                 [RtInfraCVars.SpriteSnapshotJobs.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_SNAPSHOT_JOBS") ?? "false",
                 [RtInfraCVars.PersistentRenderWorld.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_PERSISTENT_WORLD") ?? "false",
-                [RtInfraCVars.DirectSpriteOrder.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_DIRECT_ORDER") ?? "false"
+                [RtInfraCVars.DirectSpriteOrder.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_DIRECT_ORDER") ?? "false",
+                [RtInfraCVars.BatchProjectionMatch.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_BATCH_PROJECTION") ?? "false"
             }
         });
         ClientCacheBench.Sample[] results = null!;

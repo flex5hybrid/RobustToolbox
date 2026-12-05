@@ -88,6 +88,7 @@ internal sealed class ClydeSpriteWorkload
         var savedSnapshotJobs = _config.GetCVar(RtInfraCVars.SpriteSnapshotJobs);
         var savedPersistent = _config.GetCVar(RtInfraCVars.PersistentRenderWorld);
         var savedDirectOrder = _config.GetCVar(RtInfraCVars.DirectSpriteOrder);
+        var savedBatchProjection = _config.GetCVar(RtInfraCVars.BatchProjectionMatch);
         try
         {
             _config.SetCVar(RtCoaCVars.SpriteRenderWorld, false);
@@ -102,6 +103,7 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, true);
             _config.SetCVar(RtInfraCVars.PersistentRenderWorld, true);
             _config.SetCVar(RtInfraCVars.DirectSpriteOrder, true);
+            _config.SetCVar(RtInfraCVars.BatchProjectionMatch, true);
             for (var i = 0; i < 3; i++)
             {
                 _config.SetCVar(RtCoaCVars.SpriteRenderWorld, true);
@@ -125,6 +127,7 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, savedSnapshotJobs);
             _config.SetCVar(RtInfraCVars.PersistentRenderWorld, savedPersistent);
             _config.SetCVar(RtInfraCVars.DirectSpriteOrder, savedDirectOrder);
+            _config.SetCVar(RtInfraCVars.BatchProjectionMatch, savedBatchProjection);
         }
     }
 

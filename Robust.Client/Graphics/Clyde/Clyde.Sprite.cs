@@ -62,6 +62,7 @@ internal partial class Clyde
         _spriteFrame.RetainArrays = _cfg.GetCVar(RtInfraCVars.FrameArena);
         _spriteFrame.UseSnapshot = _spriteFrame.Dense && _cfg.GetCVar(RtInfraCVars.SpriteSnapshotJobs);
         _spriteFrame.UseProjectionCache = _spriteFrame.UseSnapshot && _cfg.GetCVar(RtInfraCVars.PersistentRenderWorld);
+        _spriteFrame.BatchProjectionMatch = _spriteFrame.UseProjectionCache && _cfg.GetCVar(RtInfraCVars.BatchProjectionMatch);
         if (_spriteFrame.UseProjectionCache)
         {
             _spriteProjectionCache ??= new SpriteProjectionCache();
@@ -117,6 +118,7 @@ internal partial class Clyde
         public bool RetainArrays;
         public bool UseSnapshot;
         public bool UseProjectionCache;
+        public bool BatchProjectionMatch;
         public bool ProjectDirtyRows;
         public readonly List<int> DirtyRows = new();
         public readonly List<SpriteProjectionInput> Inputs = new();

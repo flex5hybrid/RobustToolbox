@@ -28,4 +28,7 @@ internal static class RtInfraCVars
 
     public static readonly CVarDef<bool> PredictionScratchArena =
         CVarDef.Create("rtinfra.prediction_scratch", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> BatchProjectionMatch =
+        CVarDef.Create("rtinfra.batch_projection_match", false, CVar.CLIENTONLY);
 }

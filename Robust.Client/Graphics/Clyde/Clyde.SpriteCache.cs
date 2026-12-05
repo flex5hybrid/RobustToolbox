@@ -109,6 +109,20 @@ internal partial class Clyde
         var candidates = CollectionsMarshal.AsSpan(_spriteFrame.Candidates);
         var output = CollectionsMarshal.AsSpan(_spriteFrame.Draws).Slice(start, count);
         var dirty = _spriteFrame.DirtyRows;
+        // Compare a contiguous region so the runtime can select a portable SIMD implementation.
+        // Partial updates retain the per-row path and its exact invalidation rules.
+        if (_spriteFrame.BatchProjectionMatch && match && count == chunk.Count &&
+            MemoryMarshal.AsBytes(inputs).SequenceEqual(MemoryMarshal.AsBytes(chunk.Inputs.AsSpan(0, count))))
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var geometry = chunk.Geometry[i];
+                output[i] = new(inputs[i].Uid, geometry.SortTop, geometry.Position, geometry.Rotation, candidates[i].Component);
+            }
+            _spriteProjectionCache.Record(count, 0);
+            return true;
+        }
+
         for (var i = 0; i < count; i++)
         {
             ref readonly var input = ref inputs[i];
