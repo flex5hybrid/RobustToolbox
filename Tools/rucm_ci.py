@@ -12,6 +12,8 @@ from zipfile import ZipFile
 COMPAT = "297.0.1"
 STOCK = "0f34dec2069aa8a6c10530dce8061ba16646f345"
 BASE = "818cb39a9dbc4566723a94397d02deb48849584c"
+COMBINED_BASE = "74a11c6e83ad0dda4a860c3d8780ff07bff5b380"
+COMBINED_REF = "refs/tags/rucm-297.0.1-rucm.4"
 CLIENT = Path("Robust.Client/GameController/GameController.cs")
 ARCHIVE = "Robust.Client_win-x64.zip"
 MAX_SIZE = 256 * 1024 * 1024
@@ -31,20 +33,35 @@ def check():
         raise ValueError("Unexpected upstream compatibility commit")
     for revision in (STOCK, BASE):
         git("merge-base", "--is-ancestor", revision, "HEAD")
-    changes = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
+    ref = os.environ.get("GITHUB_REF", "")
     ops = {".github/workflows/rucm-engine.yml", "Tools/rucm_ci.py", "Tools/rucm-win-x64-dependencies.json"}
-    for name in changes:
-        if not (name.startswith("Robust.Client/") and name.endswith((".cs", ".xaml")) or name in ops):
-            raise ValueError(f"Outside the client-only compatibility boundary: {name}")
+    if ref == COMBINED_REF:
+        git("merge-base", "--is-ancestor", COMBINED_BASE, "HEAD")
+        changes = set(git("diff", "--no-renames", "--name-only", COMBINED_BASE, "HEAD").splitlines())
+        release_files = {CLIENT.as_posix(), "Robust.Shared/PerfLab/PerfCVars.cs", "Tools/rucm_ci.py"}
+        if changes != release_files:
+            raise ValueError("Combined release must match the reviewed source plus its release configuration")
+        client_source = git("show", f"{COMBINED_BASE}:{CLIENT.as_posix()}")
+        expected_client = client_source.replace('RuCMBuildId = "297.0.1-rucm.3"', 'RuCMBuildId = "297.0.1-rucm.4"')
+        cvars = "Robust.Shared/PerfLab/PerfCVars.cs"
+        expected_cvars = git("show", f"{COMBINED_BASE}:{cvars}")
+        for switch in ("occlusion_geometry_cache", "sprite_preparation", "bounded_screen_copy"):
+            expected_cvars = expected_cvars.replace(f'"clyde.{switch}", false,', f'"clyde.{switch}", true,')
+        if git("show", f"HEAD:{CLIENT.as_posix()}") != expected_client or git("show", f"HEAD:{cvars}") != expected_cvars:
+            raise ValueError("Combined client changes must be limited to the build marker and Clyde defaults")
+    else:
+        changes = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
+        for name in changes:
+            if not (name.startswith("Robust.Client/") and name.endswith((".cs", ".xaml")) or name in ops):
+                raise ValueError(f"Outside the client-only compatibility boundary: {name}")
     match = re.search(r'const string RuCMBuildId = "(297\.0\.1-rucm\.[1-9][0-9]*)";',
                       CLIENT.read_text(encoding="utf-8"))
     if not match:
         raise ValueError("Update the client build marker before tagging a release")
     build = match[1]
-    ref = os.environ.get("GITHUB_REF", "")
     if ref.startswith("refs/tags/") and ref != f"refs/tags/rucm-{build}":
         raise ValueError("Release tag and compiled build marker must agree")
-    if os.environ.get("GITHUB_REPOSITORY") and not ref.startswith("refs/pull/"):
+    if os.environ.get("GITHUB_REPOSITORY") and ref != COMBINED_REF and not ref.startswith("refs/pull/"):
         git("merge-base", "--is-ancestor", "HEAD", "origin/rucm/enhanced-engine")
     return build
 

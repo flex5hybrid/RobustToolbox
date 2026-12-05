@@ -12,15 +12,15 @@ public sealed class PerfCVars : CVars
 {
     /// <summary>Experimental reuse of source-independent Clyde occlusion geometry.</summary>
     public static readonly CVarDef<bool> OcclusionGeometryCache =
-        CVarDef.Create("clyde.occlusion_geometry_cache", false, CVar.CLIENTONLY);
+        CVarDef.Create("clyde.occlusion_geometry_cache", true, CVar.CLIENTONLY);
 
     /// <summary>Experimental sprite preparation scheduling in Clyde.</summary>
     public static readonly CVarDef<bool> SpritePreparation =
-        CVarDef.Create("clyde.sprite_preparation", false, CVar.CLIENTONLY);
+        CVarDef.Create("clyde.sprite_preparation", true, CVar.CLIENTONLY);
 
     /// <summary>Experimental partial screen copies for proven bounded sprite shaders.</summary>
     public static readonly CVarDef<bool> BoundedScreenCopy =
-        CVarDef.Create("clyde.bounded_screen_copy", false, CVar.CLIENTONLY);
+        CVarDef.Create("clyde.bounded_screen_copy", true, CVar.CLIENTONLY);
 
     /// <summary>Master switch. When false nothing is recorded and no observer is attached to the game loop.</summary>
     public static readonly CVarDef<bool> Enabled = CVarDef.Create("perf.enabled", false, CVar.CLIENTONLY);
