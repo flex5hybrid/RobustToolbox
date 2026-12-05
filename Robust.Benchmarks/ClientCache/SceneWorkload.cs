@@ -43,6 +43,7 @@ internal sealed class SceneWorkload
     private readonly int _width;
     private readonly ClydeSpriteWorkload? _clyde;
     private readonly List<EntityUid> _spriteParents = new();
+    private readonly EntityUid _parityGrid;
 
     private SceneWorkload(RobustIntegrationTest.ClientIntegrationInstance client, string scenario, int entities)
     {
@@ -66,6 +67,7 @@ internal sealed class SceneWorkload
         {
             var grid = mapSystem.CreateGridEntity(_map);
             gridUid = grid.Owner;
+            _parityGrid = gridUid;
             mapSystem.SetTile(gridUid, grid, Vector2i.Zero, new Tile(1));
             _transform.SetLocalPositionRotation(gridUid, new Vector2(2, 2), Angle.FromDegrees(15));
         }
@@ -133,7 +135,8 @@ internal sealed class SceneWorkload
                 [RtInfraCVars.SpritePoseIndex.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_POSE_INDEX") ?? "false",
                 [RtInfraCVars.FrameArena.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_FRAME_ARENA") ?? "false",
                 [RtInfraCVars.DirectPoseRows.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_DIRECT_POSE") ?? "false",
-                [RtInfraCVars.SpriteSnapshotJobs.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_SNAPSHOT_JOBS") ?? "false"
+                [RtInfraCVars.SpriteSnapshotJobs.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_SNAPSHOT_JOBS") ?? "false",
+                [RtInfraCVars.PersistentRenderWorld.Name] = Environment.GetEnvironmentVariable("RTINFRA_BENCH_PERSISTENT_WORLD") ?? "false"
             }
         });
         ClientCacheBench.Sample[] results = null!;
@@ -150,7 +153,7 @@ internal sealed class SceneWorkload
     {
         "clyde" or "clyde-rotated" or "clyde-nested" => _ => _clyde!.Gather(SceneBounds()),
         "clyde-nested-moving" => GatherMoving,
-        "clyde-parity" => _ => _clyde!.VerifyParity(SceneBounds()),
+        "clyde-parity" => VerifySpriteParity,
         "clyde-lights" => _ => _clyde!.GatherLights(SceneBounds()),
         "clyde-light-parity" => _ => _clyde!.VerifyLightParity(SceneBounds()),
         "ecs" => QueryEcs,
@@ -164,6 +167,19 @@ internal sealed class SceneWorkload
         "session" => Session,
         _ => throw new ArgumentOutOfRangeException(nameof(scenario))
     };
+
+    private (long, long) VerifySpriteParity(int frame)
+    {
+        return _clyde!.VerifyParity(SceneBounds(), () =>
+        {
+            var parent = _spriteParents[0];
+            var position = _entities.GetComponent<TransformComponent>(parent).LocalPosition;
+            _transform.SetLocalPosition(parent, position.X == 0 ? new Vector2(0.5f, -0.25f) : Vector2.Zero);
+            _sprite.SetOffset(_actors[^1].Owner, (frame & 1) != 0 ? new Vector2(0.5f, 0.25f) : Vector2.Zero);
+            _transform.SetLocalRotation(_parityGrid, Angle.FromDegrees((frame & 1) != 0 ? 22 : 15));
+            _sprites.FrameUpdate(0);
+        });
+    }
 
     private (long, long) GatherMoving(int frame)
     {

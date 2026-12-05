@@ -119,6 +119,8 @@ namespace Robust.Client.Graphics.Clyde
                 _prof.WriteValue("Occluders", ProfData.Int32(_debugStats.Occluders));
                 _prof.WriteValue("Sprite scratch retained bytes", ProfData.Int64(_spriteFrames.RetainedBytes));
                 _prof.WriteValue("Sprite scratch discarded scopes", ProfData.Int64(_spriteFrames.DiscardedScopes));
+                _prof.WriteValue("Sprite projection reused rows", ProfData.Int64(_spriteProjectionCache?.ReusedRows ?? 0));
+                _prof.WriteValue("Sprite projection projected rows", ProfData.Int64(_spriteProjectionCache?.ProjectedRows ?? 0));
             }
         }
 

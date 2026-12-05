@@ -76,13 +76,14 @@ internal sealed class ClydeSpriteWorkload
         }
     }
 
-    public (long Work, long Checksum) VerifyParity(Box2 bounds)
+    public (long Work, long Checksum) VerifyParity(Box2 bounds, Action mutate)
     {
         var savedLayout = _config.GetCVar(RtCoaCVars.SpriteRenderWorld);
         var savedSchedule = _config.GetCVar(RtCoaCVars.SpriteBatchMode);
         var savedSortProjection = _config.GetCVar(RtCoaCVars.ProjectSpriteSortTop);
         var savedPoseIndex = _config.GetCVar(RtInfraCVars.SpritePoseIndex);
         var savedSnapshotJobs = _config.GetCVar(RtInfraCVars.SpriteSnapshotJobs);
+        var savedPersistent = _config.GetCVar(RtInfraCVars.PersistentRenderWorld);
         try
         {
             _config.SetCVar(RtCoaCVars.SpriteRenderWorld, false);
@@ -90,23 +91,23 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtCoaCVars.ProjectSpriteSortTop, false);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, false);
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, false);
+            _config.SetCVar(RtInfraCVars.PersistentRenderWorld, false);
             var baseline = Snapshot(bounds);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, true);
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, true);
+            _config.SetCVar(RtInfraCVars.PersistentRenderWorld, true);
             for (var i = 0; i < 3; i++)
             {
                 _config.SetCVar(RtCoaCVars.SpriteRenderWorld, true);
                 _config.SetCVar(RtCoaCVars.ProjectSpriteSortTop, true);
                 _config.SetCVar(RtCoaCVars.SpriteBatchMode, i);
-                var candidate = Snapshot(bounds);
-                if (candidate.Length != baseline.Length)
-                    throw new InvalidOperationException("Clyde layouts prepared different numbers of sprites.");
-                for (var j = 0; j < baseline.Length; j++)
-                {
-                    if (!Equals(baseline[j], candidate[j]))
-                        throw new InvalidOperationException($"Clyde layout or schedule {i} changed sorted draw record {j}.");
-                }
+                AssertSameDrawRecords(baseline, Snapshot(bounds), $"schedule {i}");
             }
+
+            mutate();
+            var updatedCache = Snapshot(bounds);
+            _config.SetCVar(RtInfraCVars.PersistentRenderWorld, false);
+            AssertSameDrawRecords(Snapshot(bounds), updatedCache, "dirty projection");
             return (baseline.Length, baseline.Length);
         }
         finally
@@ -116,6 +117,19 @@ internal sealed class ClydeSpriteWorkload
             _config.SetCVar(RtCoaCVars.ProjectSpriteSortTop, savedSortProjection);
             _config.SetCVar(RtInfraCVars.SpritePoseIndex, savedPoseIndex);
             _config.SetCVar(RtInfraCVars.SpriteSnapshotJobs, savedSnapshotJobs);
+            _config.SetCVar(RtInfraCVars.PersistentRenderWorld, savedPersistent);
+        }
+    }
+
+    private static void AssertSameDrawRecords(object?[] expected, object?[] actual, string mode)
+    {
+        if (actual.Length != expected.Length)
+            throw new InvalidOperationException($"Clyde {mode} changed the number of prepared sprites.");
+
+        for (var i = 0; i < expected.Length; i++)
+        {
+            if (!Equals(expected[i], actual[i]))
+                throw new InvalidOperationException($"Clyde {mode} changed sorted draw record {i}.");
         }
     }
 

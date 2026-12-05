@@ -16,4 +16,7 @@ internal static class RtInfraCVars
 
     public static readonly CVarDef<bool> SpriteSnapshotJobs =
         CVarDef.Create("rtinfra.sprite_snapshot_jobs", false, CVar.CLIENTONLY);
+
+    public static readonly CVarDef<bool> PersistentRenderWorld =
+        CVarDef.Create("rtinfra.persistent_render_world", false, CVar.CLIENTONLY);
 }
