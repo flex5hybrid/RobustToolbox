@@ -1237,7 +1237,10 @@ public abstract partial class SharedTransformSystem
                     xform.NoLocalRotation,
                     xform.Anchored);
 
-                return delta.CreateNewFullState(fullState);
+                // RuCM Simulation Enhanced (B3): fullState is a fresh local, so applying the delta in place gives the
+                // same result as CreateNewFullState (copy + apply) without the second allocation.
+                delta.ApplyToFullState(fullState);
+                return fullState;
             }
             default:
                 return null;

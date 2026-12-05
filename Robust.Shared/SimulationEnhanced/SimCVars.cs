@@ -40,4 +40,12 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> EventCachedHandlers =
         CVarDef.Create("sim.event_cached_handlers", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Game state graph (B3): transform delta states of applied game states are returned to a pool and reused by the
+    /// game state deserializer instead of being left to the GC. Wire format and serializer hash are unchanged.
+    /// Experimental, off by default.
+    /// </summary>
+    public static readonly CVarDef<bool> StateDeltaPooling =
+        CVarDef.Create("sim.state_delta_pooling", false, CVar.CLIENTONLY);
 }

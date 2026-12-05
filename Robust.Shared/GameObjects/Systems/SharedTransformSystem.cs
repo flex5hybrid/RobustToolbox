@@ -393,6 +393,26 @@ namespace Robust.Shared.GameObjects
         [NetworkedDeltaField(SharedTransformSystem.TransformAnchoredIndex)]
         public bool Anchored;
 
+        /// <summary>
+        /// RuCM Simulation Enhanced (B3): set while the object is in <see cref="SimulationEnhanced.TransformDeltaStatePool"/>.
+        /// Not a networked field: it is never serialized and is false on every deserialized object.
+        /// </summary>
+        internal bool Pooled;
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (B3): back to the all-zero state of a freshly deserialized object
+        /// (<see cref="SimulationEnhanced.TransformDeltaStatePool"/>). Every instance field must be cleared here.
+        /// </summary>
+        internal void ResetForPool()
+        {
+            ChangedFields = 0;
+            LocalPosition = default;
+            Rotation = default;
+            ParentID = default;
+            NoLocalRotation = false;
+            Anchored = false;
+        }
+
         public TransformComponentState CreateNewFullState(TransformComponentState fullState)
         {
             var newState = new TransformComponentState(
