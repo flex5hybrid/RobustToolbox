@@ -16,7 +16,7 @@ class ProfileTests(unittest.TestCase):
         manifest = read_json(Path(__file__).with_name("profiles.windows.json"))
         profiles = expand_profiles(manifest["profiles"])
         self.assertEqual(profiles["A"], DEFAULTS)
-        self.assertEqual(len(DEFAULTS), 15)
+        self.assertEqual(len(DEFAULTS), 16)
         self.assertEqual(sum(bool(value) for value in profiles["B"].values()), 3)
         self.assertEqual(sum(bool(value) for value in profiles["C"].values()), 6)
         self.assertFalse(profiles["C"]["rtinfra.compact_state_history"])
@@ -66,6 +66,14 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(evidence["observed_prototypes"], {"CMChair": 2})
             floor.write_text(fixture + chairs.replace("pos: 2,0", "pos: 0,0"))
             self.assertNotEqual(verify_scene(floor, scenario)["layout_sha256"], evidence["layout_sha256"])
+            # Moving prototypes: count still verified, poses excluded from the layout identity.
+            scenario["setup"][0]["place"]["moving"] = True
+            moving = verify_scene(floor, scenario)
+            floor.write_text(fixture + chairs)
+            self.assertEqual(verify_scene(floor, scenario)["layout_sha256"], moving["layout_sha256"])
+            floor.write_text(fixture + chairs.split("  - uid: 3")[0])
+            with self.assertRaisesRegex(ValueError, "prototype counts"):
+                verify_scene(floor, scenario)
 
     def test_recorder_validation(self):
         scenario = prepare_scenario(Path(__file__).with_name("scene-scaling.json"), True)

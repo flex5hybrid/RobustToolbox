@@ -86,7 +86,8 @@ def run_matrix(manifest_path, output, repeats, timeout, pilot, only_link):
             config = {"russian_cm": resolve(revision["russian_cm"]), "engine_commit": commit,
                       "content_commit": manifest["content_commit"], "scenario": str(scenario),
                       "minimum": manifest["minimum"],
-                      "profiles": {mode: manifest.get("engine_cvars", {}) for mode in modes}}
+                      "profiles": {mode: manifest.get("engine_cvars", {}) | revision.get("engine_cvars", {})
+                                   for mode in modes}}
             folder = output / link_name
             folder.mkdir(exist_ok=True)
             config_path = folder / f"{label}.json"

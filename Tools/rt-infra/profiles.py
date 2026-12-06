@@ -44,6 +44,8 @@ DEFAULTS = {
     "rtinfra.compact_state_history": False,
     "rtinfra.prediction_scratch": False,
     "rtinfra.batch_projection_match": False,
+    # Simulation Enhanced R1 measurement branch (not part of the Network Performance Lab).
+    "sim.lerp_rollback_exempt": False,
 }
 DEPENDENCIES = {
     "rtinfra.direct_pose_rows": "rtinfra.sprite_pose_index",
@@ -157,7 +159,14 @@ def verify_scene(path, scenario):
     if len(re.findall(r"(?m)^    - type: MapGrid$", scene)) != 1 or counts != expected:
         raise ValueError(f"Map 900 does not contain the expected grid and prototype counts: {path}")
     layout = {}
+    # Prototypes placed with "moving": true (e.g. random walkers) are checked by count only: their poses at
+    # the time of savemap are not reproducible between captures.
+    moving = {step["place"]["proto"] for step in scenario["setup"]
+              if step.get("place") is not None and step["place"].get("moving") is True}
     for name in expected:
+        if name in moving:
+            layout[name] = ["moving", counts[name]]
+            continue
         poses = []
         for entity in observed.get(name, []):
             transform = re.search(r"(?m)^    - type: Transform\n((?:^      [^\n]+\n)*)", entity)
