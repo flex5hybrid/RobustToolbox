@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the same Performance Lab scenario on four pinned engine configurations."""
+"""Run a pinned-build or single-binary Performance Lab matrix."""
 
 import argparse
 import csv
@@ -242,16 +242,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--repeats", type=int, default=4)
+    parser.add_argument("--mode", choices=("pinned", "profiles"), default="pinned")
+    parser.add_argument("--repeats", type=int)
+    parser.add_argument("--campaign", action="store_true", help="Use full scenario timing after a validated pilot")
+    parser.add_argument("--pilot-output", type=Path, help="Validated pilot directory for --campaign")
+    parser.add_argument("--upload-api", help="Explicit local Performance Lab base URL; key in PERFLAB_KEY")
     parser.add_argument("--cpu", help="Linux CPU affinity passed to taskset")
     parser.add_argument("--perf-events", type=Path, help="JSON mapping of metric names to validated perf selectors")
     parser.add_argument("--timeout", type=int, default=600, help="Maximum seconds per client run")
     args = parser.parse_args()
-    if args.repeats < 1 or args.timeout < 1:
+    repeats = args.repeats if args.repeats is not None else (4 if args.mode == "pinned" else 1)
+    if repeats < 1 or args.timeout < 1:
         parser.error("repeats and timeout must be positive")
     try:
-        run_matrix(args.manifest.resolve(), args.output.resolve(), args.repeats, args.cpu,
-                   args.perf_events, args.timeout)
+        if args.mode == "profiles":
+            if args.cpu or args.perf_events:
+                parser.error("profiles mode does not use taskset or perf stat")
+            if not args.campaign and (repeats != 1 or args.pilot_output):
+                parser.error("a pilot uses one repetition; use --campaign for full timing and rotation")
+            from profiles import run_profiles
+            run_profiles(args.manifest.resolve(), args.output.resolve(), repeats, args.timeout,
+                         args.campaign, args.pilot_output, args.upload_api)
+        else:
+            if args.campaign or args.pilot_output or args.upload_api:
+                parser.error("campaign and upload options apply to profiles mode")
+            run_matrix(args.manifest.resolve(), args.output.resolve(), repeats, args.cpu,
+                       args.perf_events, args.timeout)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
 

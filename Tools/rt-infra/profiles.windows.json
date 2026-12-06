@@ -1,0 +1,29 @@
+{
+  "russian_cm": "C:/Repos/RussianCM",
+  "engine_commit": "c85fed226a28d02ab94c45b298672c922521bc31",
+  "content_commit": "bcc8f8a42a4cc478a9ae7a7558c1acfcf71fbd2c",
+  "scenario": "scene-scaling.json",
+  "minimum": {
+    "gpu_coverage": 0.95,
+    "renderer_contains": "RTX 3060 Ti",
+    "sprites_drawn": 100,
+    "lights": 1,
+    "occluders": 1
+  },
+  "profiles": {
+    "A": {},
+    "B": {
+      "rtcoa.sprite_render_world": true,
+      "rtcoa.sprite_batch_mode": 1,
+      "rtcoa.skip_covered_state_ticks": true
+    },
+    "C": {
+      "rtcoa.sprite_render_world": true,
+      "rtcoa.sprite_batch_mode": 1,
+      "rtcoa.skip_covered_state_ticks": true,
+      "rtinfra.sprite_pose_index": true,
+      "rtinfra.sprite_snapshot_jobs": true,
+      "rtinfra.persistent_render_world": true
+    }
+  }
+}
