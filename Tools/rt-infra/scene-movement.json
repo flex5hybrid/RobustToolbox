@@ -13,9 +13,9 @@
   "client_cvars": { "display.vsync": "false", "display.max_fps": "0" },
   "setup": [
     { "wait_attached": true, "timeout_s": 90 },
-    { "place": { "count_param": "lights", "proto": "RMCSmallFloodlight", "layout": "grid", "origin_x": -18, "origin_y": -13, "width": 36, "height": 2, "snap": true } },
-    { "place": { "count_param": "occluders", "proto": "CMWallMetal", "layout": "grid", "origin_x": -18, "origin_y": 11, "width": 36, "height": 2, "snap": true } },
-    { "place": { "count_param": "sprites", "proto": "PlushieGhost", "layout": "random", "origin_x": -18, "origin_y": -10, "width": 36, "height": 20, "per_frame": 40, "moving": true } },
+    { "place": { "count_param": "lights", "proto": "RMCSmallFloodlight", "layout": "grid", "origin_x": -16, "origin_y": 5, "width": 32, "height": 2, "snap": true } },
+    { "place": { "count_param": "occluders", "proto": "CMWallMetal", "layout": "grid", "origin_x": -16, "origin_y": 2, "width": 32, "height": 2, "snap": true } },
+    { "place": { "count_param": "sprites", "proto": "PlushieGhost", "layout": "random", "origin_x": -18, "origin_y": -8, "width": 36, "height": 16, "per_frame": 40, "moving": true } },
     { "wait_s": 8 }
   ],
   "camera": { "override": true, "keyframes": [ { "t": 0, "x": 0, "y": 0, "zoom": 1 } ] }

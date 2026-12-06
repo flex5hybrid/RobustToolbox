@@ -387,13 +387,13 @@ def visible_load(run):
             for name in ("sprites_drawn", "lights", "occluders")}
 
 
-def verify_conditions(reference, current, reference_visible, visible, folder):
+def verify_conditions(reference, current, reference_visible, visible, folder, tolerance=None):
     changed = [key for key, value in current.items() if value != reference[key]]
     if changed:
         raise ValueError(f"Effective capture conditions changed ({', '.join(changed)}): {folder}")
     for name, values in visible.items():
         for segment, (before, after) in enumerate(zip(reference_visible[name], values), 1):
-            if abs(after - before) > max(2, before * .1):
+            if abs(after - before) > max(2, before * (tolerance or {}).get(name, .1)):
                 raise ValueError(f"Visible {name} differs in time segment {segment}: {before} vs {after}; {folder}")
 
 
@@ -640,7 +640,10 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
                 reference, reference_visible = conditions, visible
                 if campaign and conditions != pilot["conditions"]:
                     raise ValueError("Recorder, runtime, GPU or effective graphics differ from the pilot")
-            verify_conditions(reference, conditions, reference_visible, visible, folder)
+            # Random walkers drift in and out of view: visible sprites vary between captures of a moving scene.
+            moving = any(step.get("place", {}).get("moving") is True for step in scenario["setup"])
+            verify_conditions(reference, conditions, reference_visible, visible, folder,
+                              {"sprites_drawn": .25} if moving else None)
             write_json(folder / "visible-load.json", visible)
             write_json(folder / "capture-sha256.json", verify_captures(folder, run))
             rows.append({"profile": label, "repeat": repeat + 1, "run_id": run_id,
