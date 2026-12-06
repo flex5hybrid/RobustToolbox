@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Robust.Client.Timing;
 using Robust.Shared.GameObjects;
+using Robust.Shared.SimulationEnhanced;
 using Robust.Shared.GameStates;
 using Robust.Shared.Log;
 using Robust.Shared.Timing;
@@ -177,6 +178,8 @@ Had full state: {LastFullState != null}"
         /// <returns>Returns true if the states should be applied.</returns>
         public bool TryGetServerState([NotNullWhen(true)] out GameState? curState, out GameState? nextState)
         {
+            ReleaseRetired();
+
             var applyNextState = WaitingForFull
                 ? TryGetFullState(out curState, out nextState)
                 : TryGetDeltaState(out curState, out nextState);
@@ -292,6 +295,7 @@ Had full state: {LastFullState != null}"
                 {
                     _stateBuffer.RemoveSwap(i);
                     i--;
+                    RecycleState(state);
                 }
                 else if (Interpolation && state.ToSequence == nextTick)
                 {
@@ -453,6 +457,7 @@ Had full state: {LastFullState != null}"
                 {
                     _stateBuffer.RemoveSwap(i);
                     i--;
+                    RecycleState(state);
                 }
             }
 
@@ -460,10 +465,58 @@ Had full state: {LastFullState != null}"
             return curState != null || (futureStateLowestFromSeq != null && futureStateLowestFromSeq <= _timing.LastRealTick);
         }
 
+        /// <summary>
+        /// RuCM Simulation Enhanced (B3): states that left the buffer during the previous processing call. Their
+        /// pooled delta states (<see cref="IPooledDeltaState"/>) go back to <see cref="DeltaStatePool{T}"/> at the
+        /// start of the next call, so they are never handed out while the state manager's per-tick collections of the tick that applied them
+        /// (<c>_toApply</c>, <c>_resolvedEntityStates</c>) may still reference them.
+        /// </summary>
+        private readonly List<GameState> _retired = new();
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (B3): a state leaving the buffer here has been applied (or was superseded). Nothing
+        /// keeps it past the next tick: game state handlers copy delta values, the full-state representation applies
+        /// deltas in place and never stores them, and replay recording serializes synchronously. The last full state
+        /// stays referenced and is never retired.
+        /// </summary>
+        private void RecycleState(GameState state)
+        {
+            if (SimOptions.StateDeltaPooling && !ReferenceEquals(state, LastFullState))
+                _retired.Add(state);
+        }
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (B3): returns the pooled delta states of states retired in earlier calls.
+        /// </summary>
+        private void ReleaseRetired()
+        {
+            if (_retired.Count == 0)
+                return;
+
+            foreach (var state in _retired)
+            {
+                if (!SimOptions.StateDeltaPooling || ReferenceEquals(state, LastFullState))
+                    continue;
+
+                foreach (var entityState in state.EntityStates.Span)
+                {
+                    foreach (ref readonly var change in entityState.ComponentChanges.Span)
+                    {
+                        if (change.State is IPooledDeltaState delta)
+                            delta.ReturnToPool();
+                    }
+                }
+            }
+
+            _retired.Clear();
+        }
+
         /// <inheritdoc />
         public void Reset()
         {
             _stateBuffer.Clear();
+            // Reconnect or full state request: retired states are dropped, not pooled (nothing is returned twice).
+            _retired.Clear();
             LastFullState = null;
             LastFullStateRequested = (GameTick.Zero, DateTime.MaxValue);
         }

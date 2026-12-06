@@ -14,4 +14,7 @@ public static class SimOptions
 
     /// <see cref="SimCVars.EventCachedHandlers"/>
     public static bool EventCachedHandlers;
+
+    /// <see cref="SimCVars.StateDeltaPooling"/>
+    public static bool StateDeltaPooling;
 }
