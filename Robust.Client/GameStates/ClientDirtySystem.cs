@@ -21,6 +21,12 @@ public sealed partial class ClientDirtySystem : EntitySystem
 
     internal readonly HashSet<EntityUid> DirtyEntities = new(256);
 
+    /// <summary>
+    /// RuCM Simulation Enhanced (R1): entities whose transform an interpolation write changed during prediction
+    /// without marking them dirty. Rollback restores their transform from the last server state.
+    /// </summary>
+    internal readonly HashSet<EntityUid> LerpWritten = new(256);
+
     public override void Initialize()
     {
         base.Initialize();
@@ -68,6 +74,7 @@ public sealed partial class ClientDirtySystem : EntitySystem
     public void Reset()
     {
         DirtyEntities.Clear();
+        LerpWritten.Clear();
         RemovedComponents.Clear();
     }
 
