@@ -2,7 +2,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import csv
 import gzip
 import hashlib
@@ -77,7 +77,7 @@ def identity(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def expand_profiles(profiles):
+def expand_profiles(profiles, *, allow_identical=False):
     if not profiles:
         raise ValueError("At least one profile is required")
     expanded = {}
@@ -95,7 +95,7 @@ def expand_profiles(profiles):
         for option, requirement in DEPENDENCIES.items():
             if settings[option] and not settings[requirement]:
                 raise ValueError(f"{label}: {option} requires {requirement}")
-        if settings in expanded.values():
+        if not allow_identical and settings in expanded.values():
             raise ValueError(f"{label}: duplicate effective profile")
         expanded[label] = settings
     return expanded
@@ -193,13 +193,13 @@ def command(exe, args, cvars):
 
 def child_environment():
     return {key: value for key, value in os.environ.items()
-            if not key.upper().startswith(("ROBUST_", "PERFLAB_", "SS14_"))}
+            if not key.upper().startswith(("ROBUST_", "PERFLAB_", "SS14_", "RT_PERFLAB_NET_"))}
 
 
 @contextmanager
-def launch(argv, log, server=False):
+def launch(argv, log, server=False, env=None):
     with log.open("xb") as stream:
-        process = subprocess.Popen(argv, cwd=Path(argv[0]).parent, env=child_environment(),
+        process = subprocess.Popen(argv, cwd=Path(argv[0]).parent, env=child_environment() | (env or {}),
                                    stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
                                    creationflags=subprocess.CREATE_NO_WINDOW if server else 0)
         try:
@@ -465,9 +465,13 @@ def uploader(api):
     return upload
 
 
-def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output, api):
+def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output, api, *, network=None):
     manifest = read_json(manifest_path)
-    profiles = expand_profiles(manifest["profiles"])
+    if network is not None:
+        from network import LoopbackLink, network_summary
+        if api or campaign or pilot_output:
+            raise ValueError("Network measurements use a local pilot output")
+    profiles = expand_profiles(manifest["profiles"], allow_identical=network is not None)
     minimum = manifest["minimum"]
     if not (0 < minimum["gpu_coverage"] <= 1 and all(minimum[key] > 0 for key in
             ("sprites_drawn", "lights", "occluders"))):
@@ -478,7 +482,7 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
         raise ValueError("Pass --pilot-output with a successful pilot")
     root = (manifest_path.parent / manifest["russian_cm"]).resolve()
     source = (manifest_path.parent / manifest["scenario"]).resolve()
-    scenario = prepare_scenario(source, not campaign)
+    scenario = prepare_scenario(source, network["pilot"] if network else not campaign)
     upload = uploader(api) if api else None
     output.mkdir(parents=True)
     stage = output / "snapshot"
@@ -570,22 +574,48 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
             }
             client_args = ["--self-contained", "--connect", "--connect-address", f"127.0.0.1:{port}",
                            "--username", user]
-            write_json(folder / "launch.json", {"expected": expected, "client_cvars": settings,
-                                               "server_cvars": server_settings, "server_args": server_args})
+            traces = {}
+            run_network = ({**network, "seed": network["seed"] + repeat,
+                            "instrument": label == "on"} if network else None)
+            if run_network and run_network["instrument"]:
+                traces = {side: folder / f"{side}-net.csv" for side in ("client", "server")}
+
+            def trace_env(side):
+                return {"RT_PERFLAB_NET_TRACE": str(traces[side])} if side in traces else {}
+
             server_log = folder / "server.log"
-            with launch(command(server, server_args, server_settings), server_log, server=True) as server_process:
+            relay = (LoopbackLink(port, run_network["seed"], run_network["latency_ms"],
+                                  run_network["jitter_ms"], run_network["loss"])
+                     if run_network else nullcontext())
+            with launch(command(server, server_args, server_settings), server_log,
+                        server=True, env=trace_env("server")) as server_process, relay as link:
+                if link is not None:
+                    client_args[3] = f"127.0.0.1:{link.port}"
+                write_json(folder / "launch.json", {"expected": expected, "client_cvars": settings,
+                                                   "server_cvars": server_settings, "server_args": server_args,
+                                                   "client_args": client_args, "network": run_network})
                 wait_ready(server_process, server_log, timeout)
                 print(f"  Local server ready for {label}", flush=True)
-                with launch(command(client, client_args, settings), folder / "client.log") as client_process:
+                with launch(command(client, client_args, settings), folder / "client.log",
+                            env=trace_env("client")) as client_process:
                     try:
                         exit_code = client_process.wait(timeout)
                     except subprocess.TimeoutExpired:
                         raise ValueError(f"Client capture timed out; see {folder / 'client.log'}") from None
                     if exit_code or server_process.poll() is not None:
                         raise ValueError(f"Client/server exited unexpectedly; see {folder}")
+                if traces:
+                    # Permit the server's periodic writer to publish a watermark beyond the client window.
+                    time.sleep(.35)
             raw = folder / f"{run_id}.json.gz"
             with gzip.open(raw, "rt", encoding="utf-8") as stream:
                 run = json.load(stream)
+            if link is not None:
+                with gzip.open(folder / "relay.csv.gz", "wt", newline="", encoding="ascii") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(("tick_ns", "direction", "action", "bytes", "received_ns", "deadline_ns"))
+                    writer.writerows(link.events)
+                write_json(folder / "network.json", network_summary(run, link.events, traces))
             evidence = verify_scene(folder / "server-data" / SCENE_EVIDENCE, scenario)
             write_json(folder / "scene-evidence.json", evidence)
             if reference_layout is None:

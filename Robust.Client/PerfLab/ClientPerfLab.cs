@@ -261,8 +261,13 @@ internal sealed partial class ClientPerfLab
         Phase = phase;
         if (_sampler != null)
             _sampler.Phase = phase;
-        if (CurrentRun != null && phase == PerfPhase.Measure)
-            CurrentRun.MeasureStartTicks = Stopwatch.GetTimestamp();
+        if (CurrentRun is { } run)
+        {
+            if (phase == PerfPhase.Measure)
+                run.MeasureStartTicks = Stopwatch.GetTimestamp();
+            else if (phase == PerfPhase.Cooldown)
+                run.MeasureEndTicks = Stopwatch.GetTimestamp();
+        }
     }
 
     /// <summary>Stop recording and export on a background thread.</summary>
@@ -693,6 +698,7 @@ internal sealed class PerfRunInfo
     public double PlannedSeconds => WarmupSeconds + MeasureSeconds;
 
     public DateTime StartUtc;
+    public long MeasureEndTicks;
     public long StartTicks;
     public long MeasureStartTicks;
     public long EndTicks;

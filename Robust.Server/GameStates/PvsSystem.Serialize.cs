@@ -6,6 +6,7 @@ using Robust.Shared.GameStates;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
 using Robust.Shared.Player;
+using Robust.Shared.Profiling;
 using Robust.Shared.Serialization;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -77,7 +78,9 @@ internal sealed partial class PvsSystem
         // CMU14 Begin: clean up both generation and serialization failures before the send jobs run.
         try
         {
-            var state = ComputeSessionState(data);
+            GameState state;
+            using (NetworkPerf.Measure("gamestate_generate"))
+                state = ComputeSessionState(data);
             InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
             DebugTools.AssertEqual(data.StateStream, null);
 
@@ -86,6 +89,7 @@ internal sealed partial class PvsSystem
             if (data.Session.Channel is not DummyChannel)
             {
                 data.StateStream = RobustMemoryManager.GetMemoryStream();
+                using var networkPerf = NetworkPerf.Measure("gamestate_serialize");
                 _serializer.SerializeDirect(data.StateStream, state);
             }
             data.StateSerializationFailed = false;

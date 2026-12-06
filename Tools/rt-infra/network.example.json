@@ -1,0 +1,26 @@
+{
+  "schema": "rucm.perf.network-matrix/1",
+  "scenario": "scene-scaling.json",
+  "content_commit": "bcc8f8a42a4cc478a9ae7a7558c1acfcf71fbd2c",
+  "seed": 297,
+  "minimum": {
+    "gpu_coverage": 0.95,
+    "renderer_contains": "RTX 3060 Ti",
+    "sprites_drawn": 100,
+    "lights": 1,
+    "occluders": 1
+  },
+  "revisions": {
+    "baseline": {
+      "russian_cm": "C:/path/to/isolated/RussianCM",
+      "engine_commit": "0000000000000000000000000000000000000000"
+    }
+  },
+  "links": {
+    "loopback": { "latency_ms": 0, "jitter_ms": 0, "loss": 0 },
+    "latency": { "latency_ms": 40, "jitter_ms": 0, "loss": 0 },
+    "jitter": { "latency_ms": 40, "jitter_ms": 20, "loss": 0 },
+    "loss": { "latency_ms": 40, "jitter_ms": 0, "loss": 0.02 },
+    "combined": { "latency_ms": 60, "jitter_ms": 25, "loss": 0.02 }
+  }
+}

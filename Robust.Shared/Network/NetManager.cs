@@ -627,6 +627,7 @@ namespace Robust.Shared.Network
 
         public void ProcessPackets()
         {
+            using var networkPerf = Profiling.NetworkPerf.Measure("process_packets");
             var sentMessages = 0L;
             var recvMessages = 0L;
             var sentBytes = 0L;
@@ -685,6 +686,9 @@ namespace Robust.Shared.Network
 
                         case NetIncomingMessageType.StatusChanged:
                             HandleStatusChanged(peer, msg);
+                            break;
+                        case NetIncomingMessageType.ConnectionLatencyUpdated when Profiling.NetworkPerf.Enabled:
+                            Profiling.NetworkPerf.Value("rtt_raw_ms", msg.ReadFloat() * 1000.0);
                             break;
 
                         default:
@@ -772,6 +776,8 @@ namespace Robust.Shared.Network
 
             // ping the client once per second.
             netConfig.PingInterval = 1f;
+            if (Profiling.NetworkPerf.Enabled)
+                netConfig.EnableMessageType(NetIncomingMessageType.ConnectionLatencyUpdated);
 
             netConfig.SetMessageTypeEnabled(
                 NetIncomingMessageType.WarningMessage,

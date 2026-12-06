@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using System.Numerics;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
 using Robust.Client.Infrastructure;
@@ -40,6 +41,8 @@ namespace Robust.Client.GameStates
         private ClientScratchPool<PredictionScratch>? _predictionScratch;
 
         private uint _nextInputCmdSeq = 1;
+        private GameTick _perfPreviousTarget;
+        private (EntityUid Entity, EntityUid Parent, Vector2 Position)? _perfPreviousPosition;
         private readonly Queue<FullInputCmdMessage> _pendingInputs = new();
 
         private readonly Queue<(uint sequence, GameTick sourceTick, object msg, object sessionMsg)>
@@ -241,6 +244,8 @@ namespace Robust.Client.GameStates
         /// <inheritdoc />
         public void Reset()
         {
+            _perfPreviousTarget = default;
+            _perfPreviousPosition = null;
             _processor.Reset();
             _detachedDirtyComponents.Clear();
             _timing.CurTick = GameTick.Zero;
@@ -391,6 +396,7 @@ namespace Robust.Client.GameStates
             _prof.WriteValue($"State apply count", targetProcessedTick.Value - _timing.LastProcessedTick.Value);
             _prof.EmitEntities(_entities.EntityCount);
 
+            using var networkPerf = NetworkPerf.Measure("gamestate_reconcile_and_tick");
             bool processedAny = false;
 
             _timing.LastProcessedTick = _timing.LastRealTick;
@@ -438,6 +444,8 @@ namespace Robust.Client.GameStates
                 // If we were waiting for a new state, we are now applying it.
                 if (curState.FromSequence == GameTick.Zero)
                 {
+                    _perfPreviousPosition = null;
+                    _perfPreviousTarget = default;
                     _processor.OnFullStateReceived();
                     _timing.LastProcessedTick = curState.ToSequence;
                     DebugTools.Assert(curState.FromSequence == GameTick.Zero);
@@ -475,6 +483,7 @@ namespace Robust.Client.GameStates
                     try
                     {
 #endif
+                    using var applyPerf = NetworkPerf.Measure("gamestate_apply");
                     ApplyGameState(curState, nextState);
 #if EXCEPTION_TOLERANCE
                     }
@@ -549,6 +558,20 @@ namespace Robust.Client.GameStates
             {
                 _entities.TickUpdate((float)_timing.TickPeriod.TotalSeconds, noPredictions: !IsPredictionEnabled, histogram: null);
             }
+
+            if (NetworkPerf.Enabled && IsPredictionEnabled)
+            {
+                _perfPreviousTarget = _timing.CurTick;
+                _perfPreviousPosition = NetworkPerfPosition();
+            }
+        }
+
+        private (EntityUid Entity, EntityUid Parent, Vector2 Position)? NetworkPerfPosition()
+        {
+            if (_players.LocalEntity is { } entity && _entities.TryGetComponent<TransformComponent>(entity, out var transform))
+                return (entity, transform.ParentUid, transform.LocalPosition);
+
+            return null;
         }
 
         public void RequestFullState(NetEntity? missingEntity = null, GameTick? tick = null)
@@ -562,6 +585,9 @@ namespace Robust.Client.GameStates
         {
             using var _p = _prof.Group("Prediction");
             using var _ = _timing.StartPastPredictionArea();
+            using var networkPerf = NetworkPerf.Measure("prediction");
+            var measurePrediction = NetworkPerf.Enabled;
+            var replayedTicks = 0;
 
             if (_pendingInputs.Count > 0)
             {
@@ -621,7 +647,25 @@ namespace Robust.Client.GameStates
                     }
                 }
 
+                if (measurePrediction && _timing.CurTick != predictionTarget)
+                {
+                    if (_timing.CurTick <= _perfPreviousTarget)
+                        replayedTicks++;
+
+                    if (_timing.CurTick == _perfPreviousTarget && _perfPreviousPosition is { } before &&
+                        NetworkPerfPosition() is { } after && before.Entity == after.Entity && before.Parent == after.Parent)
+                    {
+                        NetworkPerf.Value("prediction_correction_units", Vector2.Distance(before.Position, after.Position));
+                    }
+                }
+
                 _prof.WriteGroupEnd(groupStart, "Prediction tick", ProfData.Int64(_timing.CurTick.Value));
+            }
+
+            if (measurePrediction)
+            {
+                NetworkPerf.Value("prediction_depth_ticks", Math.Max(0L, (long) _timing.CurTick.Value - _timing.LastRealTick.Value));
+                NetworkPerf.Value("prediction_resimulated_ticks", replayedTicks);
             }
         }
 

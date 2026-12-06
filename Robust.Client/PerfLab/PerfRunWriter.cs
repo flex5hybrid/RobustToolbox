@@ -160,6 +160,8 @@ internal static class PerfRunWriter
         w.WriteStartObject("timing");
         w.WriteNumber("warmup_s", run.WarmupSeconds);
         w.WriteNumber("measure_s", run.MeasureSeconds);
+        w.WriteNumber("measure_start_tick", run.MeasureStartTicks);
+        w.WriteNumber("measure_end_tick", run.MeasureEndTicks == 0 ? run.EndTicks : run.MeasureEndTicks);
         w.WriteNumber("actual_measure_s", ActualMeasureSeconds(s, freq));
         w.WriteNumber("setup_s", Math.Round(run.SetupSeconds, 3));
         w.WriteNumber("connect_to_ingame_ms", Math.Round(run.ConnectToInGameMs, 1));

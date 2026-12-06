@@ -3,6 +3,7 @@ using Prometheus;
 using Robust.Shared.Log;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Player;
+using Robust.Shared.Profiling;
 using Robust.Shared.Threading;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -58,6 +59,7 @@ internal sealed partial class PvsSystem
             try
             {
                 msg.CMUPrepare(compressionBuffer!);
+                using var networkPerf = NetworkPerf.Measure("gamestate_send");
                 _netMan.ServerSendMessage(msg, data.Session.Channel);
             }
             finally

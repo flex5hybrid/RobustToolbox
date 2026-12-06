@@ -42,6 +42,7 @@ namespace Robust.Shared.Network.Messages
         {
             if (scratch == null || StateStream.Length <= CompressionThreshold)
                 return;
+            using var networkPerf = Profiling.NetworkPerf.Measure("gamestate_compress");
             _cmuCompressedLength = CompressionContext.Compress2(scratch, StateStream.AsSpan());
             _cmuCompressedData = scratch;
         }
@@ -100,7 +101,8 @@ namespace Robust.Shared.Network.Messages
                 using var decompressStream = new ZStdDecompressStream(stream);
                 finalStream = RobustMemoryManager.GetMemoryStream(uncompressedLength);
                 finalStream.SetLength(uncompressedLength);
-                decompressStream.CopyTo(finalStream, uncompressedLength);
+                using (Profiling.NetworkPerf.Measure("gamestate_decompress"))
+                    decompressStream.CopyTo(finalStream, uncompressedLength);
                 finalStream.Position = 0;
             }
             // State is uncompressed.
@@ -113,6 +115,7 @@ namespace Robust.Shared.Network.Messages
 
             try
             {
+                using var networkPerf = Profiling.NetworkPerf.Measure("gamestate_deserialize");
                 serializer.DeserializeDirect(finalStream, out State);
             }
             finally
@@ -142,7 +145,9 @@ namespace Robust.Shared.Network.Messages
                 // CMU14: failed compression must not strand a rented large buffer.
                 try
                 {
-                    var length = CompressionContext.Compress2(buf, StateStream.AsSpan());
+                    int length;
+                    using (Profiling.NetworkPerf.Measure("gamestate_compress"))
+                        length = CompressionContext.Compress2(buf, StateStream.AsSpan());
                     buffer.WriteVariableInt32(length);
                     buffer.Write(buf.AsSpan(0, length));
                 }
