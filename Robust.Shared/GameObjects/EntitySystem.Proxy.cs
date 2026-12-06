@@ -197,6 +197,26 @@ public partial class EntitySystem
         EntityManager.DirtyFields(ent, ent.Comp, meta, fields);
     }
 
+    /// <inheritdoc cref="EntityManager.DirtyFields{T}(EntityUid, T, MetaDataComponent?, ReadOnlySpan{string})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [ProxyFor(typeof(EntityManager))]
+    private protected void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
+        where T : IComponentDelta
+    {
+        EntityManager.DirtyFields(uid, comp, meta, fields);
+    }
+
+    /// <inheritdoc cref="EntityManager.DirtyFields{T}(EntityUid, T, MetaDataComponent?, ReadOnlySpan{string})"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected void DirtyFields<T>(Entity<T?> ent, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
+        where T : IComponentDelta
+    {
+        if (!Resolve(ent, ref ent.Comp))
+            return;
+
+        EntityManager.DirtyFields(ent, ent.Comp, meta, fields);
+    }
+
     /// <summary>
     ///     Marks a component as dirty. This also implicitly dirties the entity this component belongs to.
     /// </summary>
