@@ -47,5 +47,5 @@ public sealed class SimCVars
     /// Experimental, off by default.
     /// </summary>
     public static readonly CVarDef<bool> StateDeltaPooling =
-        CVarDef.Create("sim.state_delta_pooling", false, CVar.CLIENTONLY);
+        CVarDef.Create("sim.state_delta_pooling", true, CVar.CLIENTONLY);
 }
