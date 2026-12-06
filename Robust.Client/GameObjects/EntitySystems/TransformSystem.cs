@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using System.Numerics;
 using JetBrains.Annotations;
+using Robust.Client.GameStates;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
+using Robust.Shared.SimulationEnhanced;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using Robust.Shared.ViewVariables;
@@ -26,9 +28,20 @@ namespace Robust.Client.GameObjects
 
         [Dependency] private IGameTiming _gameTiming = default!;
 
+        // R1 (sim.lerp_rollback_exempt). Optional: client unit-test simulations register neither.
+        private ClientEntityManager? _clientEntMan;
+        private ClientDirtySystem? _dirty;
+
         // Only keep track of transforms actively lerping.
         // Much faster than iterating 3000+ transforms every frame.
         [ViewVariables] private readonly List<Entity<TransformComponent>> _lerpingTransforms = new();
+
+        public override void Initialize()
+        {
+            base.Initialize();
+            _clientEntMan = EntityManager as ClientEntityManager;
+            EntityManager.EntitySysManager.TryGetEntitySystem(out _dirty);
+        }
 
         public void Reset()
         {
@@ -122,6 +135,10 @@ namespace Robust.Client.GameObjects
 
             var step = (float) (_gameTiming.TickRemainder.TotalSeconds / _gameTiming.TickPeriod.TotalSeconds);
 
+            // RuCM Simulation Enhanced (R1): interpolation is presentation, not a predicted modification. During
+            // prediction its writes skip their own dirty marking and are recorded for a transform-only rollback.
+            var exempt = SimOptions.LerpRollbackExempt && _clientEntMan != null && _dirty != null && _gameTiming.InPrediction;
+
             for (var i = 0; i < _lerpingTransforms.Count; i++)
             {
                 var (uid, transform) = _lerpingTransforms[i];
@@ -142,7 +159,7 @@ namespace Robust.Client.GameObjects
 
                         if (distance is > MinInterpolationDistanceSquared and < MaxInterpolationDistanceSquared)
                         {
-                            SetLocalPositionNoLerp(uid, Vector2.Lerp(lerpSource, lerpDest, step), transform);
+                            LerpPosition(uid, transform, Vector2.Lerp(lerpSource, lerpDest, step), exempt);
                             transform.NextPosition = lerpDest;
                             found = true;
                         }
@@ -152,7 +169,7 @@ namespace Robust.Client.GameObjects
                     {
                         var lerpDest = transform.NextRotation.Value;
                         var lerpSource = transform.PrevRotation;
-                        SetLocalRotationNoLerp(uid, Angle.Lerp(lerpSource, lerpDest, step), transform);
+                        LerpRotation(uid, transform, Angle.Lerp(lerpSource, lerpDest, step), exempt);
                         transform.NextRotation = lerpDest;
                         found = true;
                     }
@@ -168,6 +185,53 @@ namespace Robust.Client.GameObjects
                     i -= 1;
                 }
             }
+        }
+
+        private void LerpPosition(EntityUid uid, TransformComponent xform, Vector2 value, bool exempt)
+        {
+            if (!exempt)
+            {
+                SetLocalPositionNoLerp(uid, value, xform);
+                return;
+            }
+
+            var old = xform._localPosition;
+            _clientEntMan!.LerpWrite = xform;
+            try
+            {
+                SetLocalPositionNoLerp(uid, value, xform);
+            }
+            finally
+            {
+                // Still set if the setter returned before dirtying (no change, anchored).
+                _clientEntMan.LerpWrite = null;
+            }
+
+            if (xform._localPosition != old)
+                _dirty!.LerpWritten.Add(uid);
+        }
+
+        private void LerpRotation(EntityUid uid, TransformComponent xform, Angle value, bool exempt)
+        {
+            if (!exempt)
+            {
+                SetLocalRotationNoLerp(uid, value, xform);
+                return;
+            }
+
+            var old = xform._localRotation;
+            _clientEntMan!.LerpWrite = xform;
+            try
+            {
+                SetLocalRotationNoLerp(uid, value, xform);
+            }
+            finally
+            {
+                _clientEntMan.LerpWrite = null;
+            }
+
+            if (xform._localRotation != old)
+                _dirty!.LerpWritten.Add(uid);
         }
     }
 }

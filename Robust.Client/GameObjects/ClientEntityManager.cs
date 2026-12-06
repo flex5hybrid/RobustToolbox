@@ -133,8 +133,22 @@ namespace Robust.Client.GameObjects
                 base.Dirty(ent, meta);
         }
 
+        /// <summary>
+        /// RuCM Simulation Enhanced (R1): the transform an interpolation write is being made to. The next
+        /// <see cref="DirtyField{T}"/> call for exactly this component is that write's own and is skipped, so
+        /// interpolation does not count as a predicted modification. The marker is consumed by that call; everything
+        /// the write triggers afterwards (move event handlers) dirties as usual.
+        /// </summary>
+        internal TransformComponent? LerpWrite;
+
         public override void DirtyField<T>(EntityUid uid, T comp, string fieldName, MetaDataComponent? metadata = null)
         {
+            if (LerpWrite != null && ReferenceEquals(comp, LerpWrite))
+            {
+                LerpWrite = null;
+                return;
+            }
+
             // TODO Prediction
             // does the client actually need to dirty the field?
             // I.e., can't it just dirty the whole component to trigger a reset?

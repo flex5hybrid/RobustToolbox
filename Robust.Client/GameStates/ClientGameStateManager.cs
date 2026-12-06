@@ -28,6 +28,7 @@ using Robust.Shared.Network;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Profiling;
 using Robust.Shared.Replays;
+using Robust.Shared.SimulationEnhanced;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
@@ -855,6 +856,10 @@ namespace Robust.Client.GameStates
                 _entities.ClearPredictedDeletion(entity);
             }
 
+            // RuCM Simulation Enhanced (R1): transforms moved only by interpolation.
+            if (system.LerpWritten.Count > 0)
+                RestoreLerpWritten(system, metaQuery);
+
             _entities.System<PhysicsSystem>().ResetContacts();
 
             // TODO maybe reset more of physics?
@@ -864,6 +869,55 @@ namespace Robust.Client.GameStates
 
             _prof.WriteValue("Reset count", ProfData.Int32(countReset));
         }
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (R1): restores the transform of entities that interpolation moved during
+        /// prediction (see <see cref="SimCVars.LerpRollbackExempt"/>). Only the transform can have been changed by
+        /// those writes, so this re-applies the same last server transform state the stock rollback would, without
+        /// the pass over every networked component of the entity. Entities that prediction modified in any other way
+        /// were marked dirty as usual and went through the stock path above; re-applying an already restored
+        /// transform is a no-op.
+        /// </summary>
+        private void RestoreLerpWritten(ClientDirtySystem system, EntityQuery<MetaDataComponent> metaQuery)
+        {
+            var xformQuery = _entities.TransformQuery;
+            var xformNetId = _xformNetId ??= _compFactory.GetRegistration<TransformComponent>().NetID!.Value;
+
+            try
+            {
+                _resettingPredictedEntities = true;
+
+                foreach (var uid in system.LerpWritten)
+                {
+                    if (!metaQuery.TryGetComponent(uid, out var meta)
+                        || !xformQuery.TryGetComponent(uid, out var xform)
+                        || !_processor.TryGetLastServerStates(meta.NetEntity, out var last)
+                        || !last.TryGetValue(xformNetId, out var state))
+                    {
+                        continue;
+                    }
+
+                    // Same handling as the stock path for a component dirtied outside of PVS range.
+                    if ((meta.Flags & MetaDataFlags.Detached) != 0)
+                    {
+                        _detachedDirtyComponents.GetOrNew(meta.NetEntity).Add(xformNetId);
+                        continue;
+                    }
+
+                    if (state == null)
+                        continue;
+
+                    var handleState = new ComponentHandleState(state, null);
+                    _entities.EventBus.RaiseComponentEvent(uid, xform, ref handleState);
+                }
+            }
+            finally
+            {
+                _resettingPredictedEntities = false;
+            }
+        }
+
+        private ushort? _xformNetId;
 
         /// <summary>
         ///     Infer implicit state data for newly created entities or entities in a full state.
