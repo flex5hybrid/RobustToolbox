@@ -415,8 +415,11 @@ internal partial class Clyde
         DebugTools.Assert(sprite.Visible);
         Vector2 position;
         Angle rotation;
-        if (!_spriteTreeSystem.UseCachedPoses || transform.ParentUid == batch.TreeOwner ||
-            !_spriteTreeSystem.TryGetPose(uid, sprite, batch.TreeOwner, out position, out rotation))
+        // RT-INFRA R3: interpolated entities in the chain are drawn from their render poses.
+        if (!(batch.Sys.RenderPoseLerp &&
+              batch.Sys.TryGetRenderRelativePositionRotation(transform, batch.TreeOwner, out position, out rotation)) &&
+            (!_spriteTreeSystem.UseCachedPoses || transform.ParentUid == batch.TreeOwner ||
+            !_spriteTreeSystem.TryGetPose(uid, sprite, batch.TreeOwner, out position, out rotation)))
         {
             (position, rotation) = batch.Sys.GetRelativePositionRotation(transform, batch.TreeOwner);
         }
