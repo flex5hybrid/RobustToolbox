@@ -1,0 +1,96 @@
+{
+  "schema": "rucm.perf.scenario/1",
+  "id": "simenh-r1-movement-input",
+  "version": 1,
+  "name": "RuCM movement with predicted player input (R1 measurement)",
+  "description": "1500 free-floating randomly walking PlushieGhost entities on the isolated floor grid (server-driven, client-interpolated), plus a few anchored lamps and walls for the Lab's visible-load minimum. Static camera. The attached ghost is moved by predicted client input (incmd MoveRight/MoveLeft, 2 s each).",
+  "load_type": "movement",
+  "seed": 1337,
+  "warmup_s": 20,
+  "measure_s": 60,
+  "setup_timeout_s": 240,
+  "params": {
+    "sprites": 1500,
+    "lights": 8,
+    "occluders": 16
+  },
+  "client_cvars": {
+    "display.vsync": "false",
+    "display.max_fps": "0"
+  },
+  "setup": [
+    {
+      "wait_attached": true,
+      "timeout_s": 90
+    },
+    {
+      "place": {
+        "count_param": "lights",
+        "proto": "RMCSmallFloodlight",
+        "layout": "grid",
+        "origin_x": -16,
+        "origin_y": 5,
+        "width": 32,
+        "height": 2,
+        "snap": true
+      }
+    },
+    {
+      "place": {
+        "count_param": "occluders",
+        "proto": "CMWallMetal",
+        "layout": "grid",
+        "origin_x": -16,
+        "origin_y": 2,
+        "width": 32,
+        "height": 2,
+        "snap": true
+      }
+    },
+    {
+      "place": {
+        "count_param": "sprites",
+        "proto": "PlushieGhost",
+        "layout": "random",
+        "origin_x": -18,
+        "origin_y": -8,
+        "width": 36,
+        "height": 16,
+        "per_frame": 40,
+        "moving": true
+      }
+    },
+    {
+      "wait_s": 8
+    }
+  ],
+  "camera": {
+    "override": true,
+    "keyframes": [
+      {
+        "t": 0,
+        "x": 0,
+        "y": 0,
+        "zoom": 1
+      }
+    ]
+  },
+  "input_loop": [
+    {
+      "t": 0,
+      "client": "incmd MoveRight Down"
+    },
+    {
+      "t": 2,
+      "client": "incmd MoveRight Up"
+    },
+    {
+      "t": 2,
+      "client": "incmd MoveLeft Down"
+    },
+    {
+      "t": 4,
+      "client": "incmd MoveLeft Up"
+    }
+  ]
+}

@@ -39,6 +39,12 @@ public sealed class PerfScenario
 
     [JsonPropertyName("camera")] public PerfScenarioCamera Camera { get; set; } = new();
 
+    /// <summary>
+    /// Client console commands repeated with the period of the last entry during warmup and measurement (time
+    /// relative to warmup start), e.g. <c>incmd MoveRight Down</c> for predicted player input. Measurement branch.
+    /// </summary>
+    [JsonPropertyName("input_loop")] public List<PerfInputKeyframe> InputLoop { get; set; } = new();
+
     [JsonIgnore] public string ConfigSha256 { get; private set; } = "";
     [JsonIgnore] public string SourcePath { get; private set; } = "";
 
@@ -167,6 +173,12 @@ public sealed class PerfScenarioCamera
 
     /// <summary>When false, the camera is not overridden (follows the attached entity).</summary>
     [JsonPropertyName("override")] public bool Override { get; set; } = true;
+}
+
+public sealed class PerfInputKeyframe
+{
+    [JsonPropertyName("t")] public float T { get; set; }
+    [JsonPropertyName("client")] public string Client { get; set; } = "";
 }
 
 public sealed class PerfCameraKeyframe

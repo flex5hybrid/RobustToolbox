@@ -60,6 +60,9 @@ internal sealed class BenchmarkDirector
     private long _stepStart;
     private long _setupStart;
     private long _phaseStart;
+    private long _inputStart;
+    private int _inputIndex;
+    private long _inputCycle;
     private long _connectStart;
     private bool _stepInit;
     private List<(float X, float Y)>? _placement;
@@ -142,6 +145,7 @@ internal sealed class BenchmarkDirector
                 break;
 
             case State.Warmup:
+                RunInputLoop(now);
                 if (Seconds(_phaseStart, now) >= _scenario.WarmupSeconds)
                 {
                     _state = State.Measure;
@@ -153,6 +157,7 @@ internal sealed class BenchmarkDirector
                 break;
 
             case State.Measure:
+                RunInputLoop(now);
                 if (Seconds(_phaseStart, now) >= _scenario.MeasureSeconds)
                 {
                     _state = State.Cooldown;
@@ -346,6 +351,37 @@ internal sealed class BenchmarkDirector
         return cmd;
     }
 
+    /// <summary>
+    /// Executes the scenario's looping client commands that became due (warmup and measurement only).
+    /// </summary>
+    private void RunInputLoop(long now)
+    {
+        var loop = _scenario!.InputLoop;
+        if (loop.Count == 0)
+            return;
+
+        var period = loop[^1].T;
+        if (period <= 0)
+            return;
+
+        var t = Seconds(_inputStart, now);
+        // Run every command that became due since the last frame, in order.
+        while (true)
+        {
+            var due = _inputCycle * period + loop[_inputIndex].T;
+            if (t < due)
+                break;
+
+            _console.ExecuteCommand(Expand(loop[_inputIndex].Client));
+            _inputIndex++;
+            if (_inputIndex == loop.Count)
+            {
+                _inputIndex = 0;
+                _inputCycle++;
+            }
+        }
+    }
+
     private void SendServer(string cmd)
     {
         _commandsSent++;
@@ -382,6 +418,9 @@ internal sealed class BenchmarkDirector
         _lab.StartRecording(run);
         _state = State.Warmup;
         _phaseStart = now;
+        _inputStart = now;
+        _inputIndex = 0;
+        _inputCycle = 0;
         _sawmill.Info($"Setup done in {run.SetupSeconds:0.0}s, warmup started.");
     }
 
