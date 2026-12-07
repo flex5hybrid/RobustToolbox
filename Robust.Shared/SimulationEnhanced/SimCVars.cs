@@ -66,4 +66,12 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> LerpRestoreDeferred =
         CVarDef.Create("sim.lerp_restore_deferred", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Prediction rollback (R2): the client records which networked components prediction modified or added, and
+    /// the rollback of a dirty entity visits only those instead of every networked component of the entity. The
+    /// result is the same as the stock pass, which skips unmodified components anyway. Experimental, off by default.
+    /// </summary>
+    public static readonly CVarDef<bool> RollbackDirtyComponents =
+        CVarDef.Create("sim.rollback_dirty_components", false, CVar.CLIENTONLY);
 }
