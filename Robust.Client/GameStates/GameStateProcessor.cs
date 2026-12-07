@@ -481,7 +481,7 @@ Had full state: {LastFullState != null}"
         /// </summary>
         private void RecycleState(GameState state)
         {
-            if (SimOptions.StateDeltaPooling && !ReferenceEquals(state, LastFullState))
+            if ((SimOptions.StateDeltaPooling || SimOptions.EntityStatePooling) && !ReferenceEquals(state, LastFullState))
                 _retired.Add(state);
         }
 
@@ -495,16 +495,23 @@ Had full state: {LastFullState != null}"
 
             foreach (var state in _retired)
             {
-                if (!SimOptions.StateDeltaPooling || ReferenceEquals(state, LastFullState))
+                if (ReferenceEquals(state, LastFullState))
                     continue;
 
                 foreach (var entityState in state.EntityStates.Span)
                 {
-                    foreach (ref readonly var change in entityState.ComponentChanges.Span)
+                    if (SimOptions.StateDeltaPooling)
                     {
-                        if (change.State is IPooledDeltaState delta)
-                            delta.ReturnToPool();
+                        foreach (ref readonly var change in entityState.ComponentChanges.Span)
+                        {
+                            if (change.State is IPooledDeltaState delta)
+                                delta.ReturnToPool();
+                        }
                     }
+
+                    // RuCM Simulation Enhanced (N2): after the delta states, which the array still references.
+                    if (SimOptions.EntityStatePooling)
+                        EntityStatePool.Return(entityState);
                 }
             }
 
