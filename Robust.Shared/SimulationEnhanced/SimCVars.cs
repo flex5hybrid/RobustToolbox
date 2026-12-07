@@ -57,4 +57,13 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> LerpRollbackExempt =
         CVarDef.Create("sim.lerp_rollback_exempt", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Prediction rollback (R1(b)), requires <see cref="LerpRollbackExempt"/>: an interpolated entity whose transform
+    /// the applied server state moves anyway is not moved back to the previous server position first. Its local
+    /// position and rotation are reset to that position without a move, and the state application performs the one
+    /// real move (same old position, move event and lerp origin as the stock path). Experimental, off by default.
+    /// </summary>
+    public static readonly CVarDef<bool> LerpRestoreDeferred =
+        CVarDef.Create("sim.lerp_restore_deferred", false, CVar.CLIENTONLY);
 }

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
@@ -22,6 +23,7 @@ using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Localization;
 using Robust.Shared.Log;
+using Robust.Shared.Maths;
 using Robust.Shared.Network;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Profiling;
@@ -415,6 +417,7 @@ namespace Robust.Client.GameStates
 
                 try
                 {
+                    _resetTarget = curState;
                     ResetPredictedEntities();
                 }
                 catch (Exception e)
@@ -478,6 +481,10 @@ namespace Robust.Client.GameStates
                     }
 #endif
                 }
+
+                _resetTarget = null;
+                if (_deferredLerp.Count > 0)
+                    FinishDeferredLerpRestore();
 
                 using (_prof.Group("MergeImplicitData"))
                 {
@@ -798,12 +805,28 @@ namespace Robust.Client.GameStates
             {
                 _resettingPredictedEntities = true;
 
+                var deferred = SimOptions.LerpRestoreDeferred && _resetTarget != null
+                    ? CollectTransformChanges(_resetTarget, xformNetId)
+                    : null;
+                _deferredLerp.Clear();
+
                 foreach (var uid in system.LerpWritten)
                 {
                     if (!metaQuery.TryGetComponent(uid, out var meta)
                         || !xformQuery.TryGetComponent(uid, out var xform)
                         || !_processor.TryGetLastServerStates(meta.NetEntity, out var last)
                         || !last.TryGetValue(xformNetId, out var state))
+                    {
+                        continue;
+                    }
+
+                    if (deferred != null
+                        && state is TransformComponentState serverState
+                        && (meta.Flags & MetaDataFlags.Detached) == 0
+                        && !system.DirtyEntities.Contains(uid)
+                        && deferred.TryGetValue(meta.NetEntity, out var change)
+                        && WillApply(meta, change.CompModified, change.EntModified)
+                        && TryDeferLerpRestore(uid, xform, serverState, change.State))
                     {
                         continue;
                     }
@@ -829,6 +852,145 @@ namespace Robust.Client.GameStates
         }
 
         private ushort? _xformNetId;
+
+        /// <summary>The state about to be applied after the current rollback (R1(b)); null outside of it.</summary>
+        private GameState? _resetTarget;
+
+        private readonly Dictionary<NetEntity, (IComponentState State, GameTick CompModified, GameTick EntModified)> _xformChanges = new();
+
+        private readonly List<DeferredLerp> _deferredLerp = new();
+
+        /// <summary>
+        /// The last server transform is copied by value: <c>GameStateProcessor.UpdateFullRep</c> updates
+        /// the full-state objects in place before the new state is applied.
+        /// </summary>
+        private readonly record struct DeferredLerp(
+            EntityUid Uid,
+            TransformComponent Xform,
+            Vector2 ServerPosition,
+            Angle ServerRotation,
+            NetEntity ServerParent,
+            bool ServerNoLocalRotation,
+            Vector2 LerpPosition,
+            Angle LerpRotation);
+
+        private Dictionary<NetEntity, (IComponentState State, GameTick CompModified, GameTick EntModified)> CollectTransformChanges(
+            GameState state,
+            ushort xformNetId)
+        {
+            _xformChanges.Clear();
+            foreach (var entState in state.EntityStates.Span)
+            {
+                foreach (var change in entState.ComponentChanges.Span)
+                {
+                    if (change.NetID == xformNetId && change.State != null)
+                        _xformChanges[entState.NetEntity] = (change.State, change.LastModifiedTick, entState.EntityLastModified);
+                }
+            }
+
+            return _xformChanges;
+        }
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (R1(b), <see cref="SimCVars.LerpRestoreDeferred"/>): when the state about to be
+        /// applied moves an interpolated entity anyway, put its local position and rotation back to the last server
+        /// values without a move. The state application then performs the single real move with the same old position,
+        /// <see cref="MoveEvent"/> and lerp origin as the stock path, and updates lookups and broadphase. Only for
+        /// unanchored entities whose parent stays the same and whose new position or rotation differs from the last
+        /// server state (the same comparison <c>OnHandleState</c> uses to decide on a move).
+        /// </summary>
+        private bool TryDeferLerpRestore(
+            EntityUid uid,
+            TransformComponent xform,
+            TransformComponentState server,
+            IComponentState change)
+        {
+            if (server.Anchored || xform.Anchored)
+                return false;
+
+            Vector2 position;
+            Angle rotation;
+            NetEntity parent;
+            bool anchored;
+            switch (change)
+            {
+                case TransformComponentState full:
+                    (position, rotation, parent, anchored) = (full.LocalPosition, full.Rotation, full.ParentID, full.Anchored);
+                    break;
+                case TransformComponentDeltaState delta:
+                    position = delta.IsChanged(SharedTransformSystem.TransformLocalPositionIndex) ? delta.LocalPosition : server.LocalPosition;
+                    rotation = delta.IsChanged(SharedTransformSystem.TransformLocalRotationIndex) ? delta.Rotation : server.Rotation;
+                    parent = delta.IsChanged(SharedTransformSystem.TransformParentIndex) ? delta.ParentID : server.ParentID;
+                    anchored = delta.IsChanged(SharedTransformSystem.TransformAnchoredIndex) ? delta.Anchored : server.Anchored;
+                    break;
+                default:
+                    return false;
+            }
+
+            if (anchored
+                || parent != server.ParentID
+                || _entities.GetNetEntity(xform.ParentUid) != server.ParentID
+                || position.EqualsApprox(server.LocalPosition) && rotation.EqualsApprox(server.Rotation))
+            {
+                return false;
+            }
+
+            _deferredLerp.Add(new DeferredLerp(uid, xform, server.LocalPosition, server.Rotation, server.ParentID,
+                server.NoLocalRotation, xform._localPosition, xform._localRotation));
+            xform._localPosition = server.LocalPosition;
+            xform._localRotation = server.Rotation;
+            xform.MatricesDirty = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Whether state application will hand this transform change to the component: the same skip conditions as
+        /// <see cref="ApplyGameState(GameState, GameState?)"/> for already applied entity and component states.
+        /// </summary>
+        private static bool WillApply(MetaDataComponent meta, GameTick compModified, GameTick entModified)
+        {
+            var lastApplied = meta.LastStateApplied;
+            return lastApplied == GameTick.Zero || entModified > lastApplied && compModified > lastApplied;
+        }
+
+        /// <summary>
+        /// Safety net for R1(b): an entity whose deferred restore was not followed by a move (state not applied, or
+        /// moved back by another handler) gets the stock restore, so lookups match its transform again.
+        /// </summary>
+        private void FinishDeferredLerpRestore()
+        {
+            var fallbacks = 0;
+            try
+            {
+                _resettingPredictedEntities = true;
+                foreach (var entry in _deferredLerp)
+                {
+                    var xform = entry.Xform;
+                    if (xform.Deleted
+                        || xform._localPosition != entry.ServerPosition
+                        || xform._localRotation != entry.ServerRotation)
+                    {
+                        continue;
+                    }
+
+                    fallbacks++;
+                    xform._localPosition = entry.LerpPosition;
+                    xform._localRotation = entry.LerpRotation;
+                    xform.MatricesDirty = true;
+                    var serverState = new TransformComponentState(entry.ServerPosition, entry.ServerRotation,
+                        entry.ServerParent, entry.ServerNoLocalRotation, anchored: false);
+                    var handleState = new ComponentHandleState(serverState, null);
+                    _entities.EventBus.RaiseComponentEvent(entry.Uid, xform, ref handleState);
+                }
+            }
+            finally
+            {
+                _resettingPredictedEntities = false;
+                _prof.WriteValue("Lerp restore deferred", ProfData.Int32(_deferredLerp.Count));
+                _prof.WriteValue("Lerp restore fallbacks", ProfData.Int32(fallbacks));
+                _deferredLerp.Clear();
+            }
+        }
 
         /// <summary>
         ///     Infer implicit state data for newly created entities or entities in a full state.

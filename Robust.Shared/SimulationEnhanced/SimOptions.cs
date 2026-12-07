@@ -20,4 +20,7 @@ public static class SimOptions
 
     /// <see cref="SimCVars.LerpRollbackExempt"/>
     public static bool LerpRollbackExempt;
+
+    /// <see cref="SimCVars.LerpRestoreDeferred"/>
+    public static bool LerpRestoreDeferred;
 }

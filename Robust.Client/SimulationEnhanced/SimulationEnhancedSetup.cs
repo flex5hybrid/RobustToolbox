@@ -22,6 +22,7 @@ internal static class SimulationEnhancedSetup
                 DeltaStatePools.Clear();
         }, true);
         cfg.OnValueChanged(SimCVars.LerpRollbackExempt, v => SimOptions.LerpRollbackExempt = v, true);
+        cfg.OnValueChanged(SimCVars.LerpRestoreDeferred, v => SimOptions.LerpRestoreDeferred = v, true);
 
         // Event bus tables are built with the comparer chosen here; changing it later has no effect.
         SimOptions.EventTypeHandleKeys = cfg.GetCVar(SimCVars.EventTypeHandleKeys);
