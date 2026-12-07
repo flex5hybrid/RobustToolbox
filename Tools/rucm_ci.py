@@ -27,8 +27,6 @@ SHARED = (
     "Robust.Shared/Profiling/",
     "Robust.Shared/SimulationEnhanced/",
     "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
-    # Registers client-side type serializers (N2). The serializer type set and wire bytes stay pinned by GATE.
-    "Robust.Shared/Serialization/RobustSerializer.cs",
 )
 # Never packaged into the client archive.
 UNSHIPPED = (
