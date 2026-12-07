@@ -115,6 +115,7 @@ namespace Robust.Shared.Serialization
                     new NetMathSerializer(),
                     new NetBitArraySerializer(),
                     new NetComponentDeltaStateSerializer(),
+                    new SimulationEnhanced.EntityStatePoolingSerializer(), // RuCM N2: pooled EntityState readers, same wire format.
                     new NetFormattedStringSerializer(),
                     new NetUnsafeFloatSerializer(),
                     new NetVector2iUlongDictionarySerializer(), // CMU14: allocation-free roof dictionary writes, same wire format.

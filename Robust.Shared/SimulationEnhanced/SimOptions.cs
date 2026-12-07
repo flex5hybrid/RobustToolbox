@@ -23,4 +23,7 @@ public static class SimOptions
 
     /// <see cref="SimCVars.LerpRestoreDeferred"/>
     public static bool LerpRestoreDeferred;
+
+    /// <see cref="SimCVars.EntityStatePooling"/>
+    public static bool EntityStatePooling;
 }

@@ -34,6 +34,33 @@ internal sealed class RollbackDirtyComponentsTest : RobustIntegrationTest
         public int FirstPredictions;
         public int RecordedEntities;
         public int Predictions;
+        public int MaxPooledEntityStates;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        SimOptions.EntityStatePooling = false;
+    }
+
+    /// <summary>
+    /// N2 (<see cref="SimCVars.EntityStatePooling"/>): the same simulation with received entity states and component
+    /// change arrays reused. The client must observe exactly the same, and the pool must actually be fed.
+    /// </summary>
+    [Test]
+    public async Task PooledEntityStatesMatchStock()
+    {
+        var stock = await Run(r2: false);
+        var n2 = await Run(r2: false, n2: true);
+        var both = await Run(r2: true, n2: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stock.MaxPooledEntityStates, Is.Zero);
+            Assert.That(n2.MaxPooledEntityStates, Is.GreaterThan(0), "nothing was returned to the pool");
+            Assert.That(n2.States, Is.EqualTo(stock.States));
+            Assert.That(both.States, Is.EqualTo(stock.States));
+        });
     }
 
     [Test]
@@ -58,13 +85,19 @@ internal sealed class RollbackDirtyComponentsTest : RobustIntegrationTest
         });
     }
 
-    private async Task<Trace> Run(bool r2)
+    private async Task<Trace> Run(bool r2, bool n2 = false)
     {
         var trace = new Trace();
 
         await using var pair = await StartConnectedPair();
         var (server, client) = (pair.Server, pair.Client);
-        await client.WaitPost(() => client.CfgMan.SetCVar(SimCVars.RollbackDirtyComponents, r2));
+        await client.WaitPost(() =>
+        {
+            client.CfgMan.SetCVar(SimCVars.RollbackDirtyComponents, r2);
+            client.CfgMan.SetCVar(SimCVars.EntityStatePooling, n2);
+            SimOptions.EntityStatePooling = n2;
+            EntityStatePool.Clear();
+        });
         await server.WaitPost(() => server.CfgMan.SetCVar(CVars.NetPVS, true));
 
         EntityUid map = default;
@@ -124,6 +157,7 @@ internal sealed class RollbackDirtyComponentsTest : RobustIntegrationTest
             await client.WaitPost(() =>
             {
                 trace.RecordedEntities += dirty.ModifiedComponents.Count;
+                trace.MaxPooledEntityStates = System.Math.Max(trace.MaxPooledEntityStates, EntityStatePool.StateCount);
                 for (var i = 0; i < Entities; i++)
                 {
                     var uid = ents[i];
@@ -141,7 +175,13 @@ internal sealed class RollbackDirtyComponentsTest : RobustIntegrationTest
 
         trace.Predictions = predictor.Predictions;
         trace.FirstPredictions = predictor.FirstPredictions;
-        await client.WaitPost(() => client.CfgMan.SetCVar(SimCVars.RollbackDirtyComponents, false));
+        await client.WaitPost(() =>
+        {
+            client.CfgMan.SetCVar(SimCVars.RollbackDirtyComponents, false);
+            client.CfgMan.SetCVar(SimCVars.EntityStatePooling, false);
+            SimOptions.EntityStatePooling = false;
+            EntityStatePool.Clear();
+        });
         return trace;
     }
 

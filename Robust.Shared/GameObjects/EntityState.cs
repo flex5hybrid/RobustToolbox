@@ -26,6 +26,12 @@ namespace Robust.Shared.GameObjects
         /// </summary>
         public HashSet<ushort>? NetComponents;
 
+        /// <summary>
+        /// RuCM Simulation Enhanced (N2): set while the object is in <c>EntityStatePool</c>. Not serialized: NetSerializer
+        /// skips <see cref="NonSerializedAttribute"/> fields, so the type hash and wire format are unchanged.
+        /// </summary>
+        [NonSerialized] internal bool Pooled;
+
         public EntityState(NetEntity netEntity, NetListAsArray<ComponentChange> changedComponents, GameTick lastModified, HashSet<ushort>? netComps = null)
         {
             NetEntity = netEntity;
