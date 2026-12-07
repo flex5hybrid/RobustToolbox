@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Robust.Client.GameObjects;
 using Robust.Client.Infrastructure;
@@ -114,7 +115,23 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
 
         // TODO SPRITE optimize this
         // Because the just take the BB of the rotated BB, I'm pretty sure we do a lot of unnecessary maths.
-        return _sprite.CalculateBounds((entry.Uid, entry.Component), pos, rot, default).CalcBoundingBox();
+        var bounds = _sprite.CalculateBounds((entry.Uid, entry.Component), pos, rot, default).CalcBoundingBox();
+
+        // RT-INFRA R3: the tree holds the tick pose while the sprite is drawn at its render pose, which interpolation
+        // moves by less than TransformSystem.MaxInterpolationDistance and may rotate by any angle. The entry covers
+        // every such pose: the circle swept by the bounds around the entity origin, grown by that distance.
+        if (!entry.Transform.Anchored && XformSystem is TransformSystem { RenderPoseLerp: true })
+        {
+            var radius = 0f;
+            foreach (var corner in new[] { bounds.BottomLeft, bounds.BottomRight, bounds.TopLeft, bounds.TopRight })
+            {
+                radius = MathF.Max(radius, (corner - pos).Length());
+            }
+
+            bounds = Box2.CenteredAround(pos, new Vector2(2 * (radius + TransformSystem.RenderPoseMargin)));
+        }
+
+        return bounds;
     }
 
     #endregion

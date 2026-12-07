@@ -615,7 +615,10 @@ namespace Robust.Client.Graphics.Clyde
             if (light is not PointLightComponent pointLight)
                 return true;
 
-            var (lightPos, rot) = state.clyde._transformSystem.GetWorldPositionRotation(transform, state.xforms);
+            var xformSys = state.clyde._transformSystem;
+            var (lightPos, rot) = xformSys.RenderPoseLerp
+                ? xformSys.GetRenderWorldPositionRotation(transform)
+                : xformSys.GetWorldPositionRotation(transform, state.xforms);
             lightPos += rot.RotateVec(light.Offset);
             var circle = new Circle(lightPos, light.Radius);
 
@@ -1721,7 +1724,9 @@ namespace Robust.Client.Graphics.Clyde
                         if (polygon.Length < 3)
                             return true;
 
-                        var worldTransform = _transformSystem.GetWorldMatrix(transform, xforms);
+                        var worldTransform = _transformSystem.RenderPoseLerp
+                            ? _transformSystem.GetRenderWorldMatrix(transform)
+                            : _transformSystem.GetWorldMatrix(transform, xforms);
 
                         // Build source-dependent corner topology from the cached client-side shared edge mask.
                         AddOccluderBoundaryEdges(

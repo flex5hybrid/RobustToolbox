@@ -40,6 +40,7 @@ namespace Robust.Client.GameObjects
                 xform.LerpParent = EntityUid.Invalid;
             }
             _lerpingTransforms.Clear();
+            RenderPoses.Clear();
         }
 
         public override void ActivateLerp(EntityUid uid, TransformComponent xform)
@@ -126,6 +127,10 @@ namespace Robust.Client.GameObjects
             {
                 var (uid, transform) = _lerpingTransforms[i];
                 var found = false;
+                // RT-INFRA R3: the interpolated pose goes into the render pose row, not the transform.
+                var renderPose = UsesRenderPose(uid, transform);
+                Vector2? posePosition = null;
+                Angle? poseRotation = null;
 
                 // Only lerp if parent didn't change.
                 // E.g. entering lockers would do it.
@@ -142,7 +147,10 @@ namespace Robust.Client.GameObjects
 
                         if (distance is > MinInterpolationDistanceSquared and < MaxInterpolationDistanceSquared)
                         {
-                            SetLocalPositionNoLerp(uid, Vector2.Lerp(lerpSource, lerpDest, step), transform);
+                            if (renderPose)
+                                posePosition = Vector2.Lerp(lerpSource, lerpDest, step);
+                            else
+                                SetLocalPositionNoLerp(uid, Vector2.Lerp(lerpSource, lerpDest, step), transform);
                             transform.NextPosition = lerpDest;
                             found = true;
                         }
@@ -152,10 +160,16 @@ namespace Robust.Client.GameObjects
                     {
                         var lerpDest = transform.NextRotation.Value;
                         var lerpSource = transform.PrevRotation;
-                        SetLocalRotationNoLerp(uid, Angle.Lerp(lerpSource, lerpDest, step), transform);
+                        if (renderPose)
+                            poseRotation = Angle.Lerp(lerpSource, lerpDest, step);
+                        else
+                            SetLocalRotationNoLerp(uid, Angle.Lerp(lerpSource, lerpDest, step), transform);
                         transform.NextRotation = lerpDest;
                         found = true;
                     }
+
+                    if (renderPose && found)
+                        WriteRenderPose(uid, transform, posePosition, poseRotation);
                 }
 
                 // Transforms only get removed from the lerp list if they no longer are in here.
@@ -163,6 +177,7 @@ namespace Robust.Client.GameObjects
                 if (!found)
                 {
                     // Transform is no longer lerping, remove.
+                    RenderPoses.Remove(uid);
                     transform.ActivelyLerping = false;
                     _lerpingTransforms.RemoveSwap(i);
                     i -= 1;

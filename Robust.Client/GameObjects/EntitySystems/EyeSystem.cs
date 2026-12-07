@@ -9,6 +9,7 @@ namespace Robust.Client.GameObjects;
 public sealed partial class EyeSystem : SharedEyeSystem
 {
     [Dependency] private IEyeManager _eyeManager = default!;
+    [Dependency] private TransformSystem _clientTransform = default!;
 
     public override void Initialize()
     {
@@ -62,7 +63,10 @@ public sealed partial class EyeSystem : SharedEyeSystem
                 eyeComponent.Target = null;
             }
 
-            eyeComponent.Eye.Position = TransformSystem.GetMapCoordinates(xform);
+            // RT-INFRA R3: the eye follows the drawn pose of an interpolated entity.
+            eyeComponent.Eye.Position = _clientTransform.RenderPoseLerp
+                ? _clientTransform.GetRenderMapCoordinates(xform)
+                : TransformSystem.GetMapCoordinates(xform);
         }
     }
 }
