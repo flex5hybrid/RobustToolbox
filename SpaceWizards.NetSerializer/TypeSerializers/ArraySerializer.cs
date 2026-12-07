@@ -145,7 +145,21 @@ namespace NetSerializer
 			il.Emit(OpCodes.Ldloc_S, lenLocal);
 			il.Emit(OpCodes.Ldc_I4_1);
 			il.Emit(OpCodes.Sub);
-			il.Emit(OpCodes.Newarr, elemType);
+			if (serializer.Settings.ArrayFactories.TryGetValue(elemType, out var factory))
+			{
+				// RuCM N1: array from the factory, which must have the requested length
+				var requestedLocal = il.DeclareLocal(typeof(int));
+				il.Emit(OpCodes.Stloc_S, requestedLocal);
+				il.Emit(OpCodes.Ldloc_S, requestedLocal);
+				il.Emit(OpCodes.Call, factory);
+				il.Emit(OpCodes.Dup);
+				il.Emit(OpCodes.Ldloc_S, requestedLocal);
+				il.Emit(OpCodes.Call, typeof(Helpers).GetMethod(nameof(Helpers.CheckFactoryArrayLength))!);
+			}
+			else
+			{
+				il.Emit(OpCodes.Newarr, elemType);
+			}
 			il.Emit(OpCodes.Stloc_S, arrLocal);
 
 			// declare i

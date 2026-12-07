@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 
 namespace NetSerializer
 {
@@ -60,5 +61,25 @@ namespace NetSerializer
 		/// the total. byte[] is not counted, it is bounded by the data actually in the stream.
 		/// </remarks>
 		public int MaxCollectionBytes = 64 * 1024 * 1024;
+
+		/// <summary>
+		/// RuCM N1: static factories that the generated readers call instead of creating the object themselves.
+		/// Key: a class handled by the default class serializer. Value: a static method without parameters returning that
+		/// exact type. The reader calls it instead of <c>GetUninitializedObject</c> and then assigns every serialized
+		/// field, so the factory may return a reused instance; fields that are not serialized keep whatever the factory
+		/// left in them.
+		/// </summary>
+		/// <remarks>Factories do not change the wire format or the type hash.</remarks>
+		public Dictionary<Type, MethodInfo> ObjectFactories = new Dictionary<Type, MethodInfo>();
+
+		/// <summary>
+		/// RuCM N1: static factories that the generated array readers call instead of <c>newarr</c>. Key: the element
+		/// type. Value: a static method taking the length (<see cref="int"/>) and returning an array of the element type.
+		/// The returned array must have exactly that length (checked; a wrong length throws
+		/// <see cref="InvalidOperationException"/>). The reader assigns every element, so the factory may return a reused
+		/// array. The declared length is validated before the factory is called, as before <c>newarr</c>.
+		/// </summary>
+		/// <remarks>Factories do not change the wire format or the type hash.</remarks>
+		public Dictionary<Type, MethodInfo> ArrayFactories = new Dictionary<Type, MethodInfo>();
 	}
 }

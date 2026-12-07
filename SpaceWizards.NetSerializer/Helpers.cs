@@ -34,6 +34,13 @@ namespace NetSerializer
 		/// </summary>
 		/// <param name="elementsNeverEmpty">True if every element is guaranteed to serialize to at least one byte.</param>
 		/// <param name="elementSize">In-memory size of one element, in bytes.</param>
+		/// <summary>RuCM N1: an array factory returned an array of the wrong length.</summary>
+		public static void CheckFactoryArrayLength(Array array, int length)
+		{
+			if (array == null || array.Length != length)
+				throw new InvalidOperationException($"Array factory returned {(array == null ? "null" : $"an array of length {array.Length}")} for length {length}");
+		}
+
 		public static void ValidateCollectionLength(Serializer serializer, Stream stream, uint count, bool elementsNeverEmpty, int elementSize)
 		{
 			if (elementsNeverEmpty && stream.CanSeek)

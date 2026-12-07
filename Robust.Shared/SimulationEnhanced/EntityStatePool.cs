@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Robust.Shared.GameObjects;
 
@@ -42,6 +43,24 @@ internal static class EntityStatePool
 
     /// <summary>Pooled arrays of <paramref name="length"/> on the calling thread.</summary>
     public static int ArrayCount(int length) => _arrays?[length]?.Count ?? 0;
+
+    /// <summary>
+    /// Factories for <c>NetSerializer.Settings.ObjectFactories</c> (N1): the library's own reader for
+    /// <see cref="EntityState"/> takes the object from <see cref="RentState"/>.
+    /// </summary>
+    public static Dictionary<Type, MethodInfo> ObjectFactories() => new()
+    {
+        [typeof(EntityState)] = typeof(EntityStatePool).GetMethod(nameof(RentState))!,
+    };
+
+    /// <summary>
+    /// Factories for <c>NetSerializer.Settings.ArrayFactories</c> (N1): the library's own reader for
+    /// <c>ComponentChange[]</c> takes the array from <see cref="RentChanges"/>.
+    /// </summary>
+    public static Dictionary<Type, MethodInfo> ArrayFactories() => new()
+    {
+        [typeof(ComponentChange)] = typeof(EntityStatePool).GetMethod(nameof(RentChanges))!,
+    };
 
     /// <summary>Called by the generated reader instead of <c>GetUninitializedObject</c>.</summary>
     public static EntityState RentState()

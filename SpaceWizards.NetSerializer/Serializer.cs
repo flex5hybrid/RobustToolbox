@@ -55,6 +55,7 @@ namespace NetSerializer
 		public Serializer(IEnumerable<Type> rootTypes, Settings settings)
 		{
 			this.Settings = settings;
+			ValidateFactories(settings);
 
 			if (this.Settings.CustomTypeSerializers.All(s => s is IDynamicTypeSerializer || s is IStaticTypeSerializer) == false)
 				throw new ArgumentException("TypeSerializers have to implement IDynamicTypeSerializer or IStaticTypeSerializer");
@@ -93,6 +94,7 @@ namespace NetSerializer
 		public Serializer(Dictionary<Type, uint> typeMap, Settings settings)
 		{
 			this.Settings = settings;
+			ValidateFactories(settings);
 
 			if (this.Settings.CustomTypeSerializers.All(s => s is IDynamicTypeSerializer || s is IStaticTypeSerializer) == false)
 				throw new ArgumentException("TypeSerializers have to implement IDynamicTypeSerializer or IStaticTypeSerializer");
@@ -309,6 +311,24 @@ namespace NetSerializer
 		internal const uint ObjectTypeId = 1;
 
 		internal readonly Settings Settings = new Settings();
+
+		// RuCM N1: factory signatures are checked once, before any reader is generated.
+		static void ValidateFactories(Settings settings)
+		{
+			foreach (var (type, method) in settings.ObjectFactories)
+			{
+				if (!type.IsClass || !method.IsStatic || method.GetParameters().Length != 0 || method.ReturnType != type)
+					throw new ArgumentException($"Object factory for {type} must be a static method without parameters returning {type}: {method}");
+			}
+
+			foreach (var (elementType, method) in settings.ArrayFactories)
+			{
+				var parameters = method.GetParameters();
+				if (!method.IsStatic || parameters.Length != 1 || parameters[0].ParameterType != typeof(int)
+				    || method.ReturnType != elementType.MakeArrayType())
+					throw new ArgumentException($"Array factory for {elementType} must be a static method taking an int and returning {elementType}[]: {method}");
+			}
+		}
 
 		private readonly Dictionary<object, int> _contextMap = new();
 		private object[] _contexts = new object[4];
@@ -709,6 +729,7 @@ namespace NetSerializer
 		Serializer(IEnumerable<Type> rootTypes, Settings settings, bool debugAssembly)
 		{
 			this.Settings = settings;
+			ValidateFactories(settings);
 
 			if (this.Settings.CustomTypeSerializers.All(s => s is IDynamicTypeSerializer || s is IStaticTypeSerializer) == false)
 				throw new ArgumentException("TypeSerializers have to implement IDynamicTypeSerializer or  IStaticTypeSerializer");

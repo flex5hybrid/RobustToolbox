@@ -12,7 +12,8 @@ using Robust.Shared.Timing;
 namespace Robust.UnitTesting.Shared.GameState;
 
 /// <summary>
-/// RuCM Simulation Enhanced (N2): <see cref="EntityStatePoolingSerializer"/> against the plain library serializers.
+/// RuCM Simulation Enhanced (N1, N2): the library readers with <see cref="EntityStatePool"/> factories
+/// (<c>Settings.ObjectFactories</c>, <c>Settings.ArrayFactories</c>) against the same library without them.
 /// Same type hash, same bytes, same decoded values with pooling off and on (including objects and arrays reused from
 /// the pool with stale contents), and the same failures on corrupted input.
 /// </summary>
@@ -27,7 +28,11 @@ internal sealed class EntityStatePoolingSerializerTest
     {
         var roots = new[] { typeof(EntityState), typeof(EntityState[]), typeof(N2TestComponentState) };
         _stock = new Serializer(roots, new Settings());
-        _pooled = new Serializer(roots, new Settings { CustomTypeSerializers = [new EntityStatePoolingSerializer()] });
+        _pooled = new Serializer(roots, new Settings
+        {
+            ObjectFactories = EntityStatePool.ObjectFactories(),
+            ArrayFactories = EntityStatePool.ArrayFactories(),
+        });
     }
 
     [TearDown]
@@ -116,6 +121,31 @@ internal sealed class EntityStatePoolingSerializerTest
         }
     }
 
+    [Test]
+    public void FactorySignaturesAreChecked()
+    {
+        Assert.Throws<ArgumentException>(() => _ = new Serializer([typeof(EntityState)], new Settings
+        {
+            ObjectFactories = new() { [typeof(EntityState)] = typeof(N1Factories).GetMethod(nameof(N1Factories.WrongObject))! },
+        }));
+        Assert.Throws<ArgumentException>(() => _ = new Serializer([typeof(EntityState)], new Settings
+        {
+            ArrayFactories = new() { [typeof(ComponentChange)] = typeof(N1Factories).GetMethod(nameof(N1Factories.WrongArraySignature))! },
+        }));
+    }
+
+    [Test]
+    public void ArrayFactoryLengthIsChecked()
+    {
+        var serializer = new Serializer([typeof(EntityState), typeof(N2TestComponentState)], new Settings
+        {
+            ArrayFactories = new() { [typeof(ComponentChange)] = typeof(N1Factories).GetMethod(nameof(N1Factories.WrongLength))! },
+        });
+        var state = new EntityState(new NetEntity(1), new[] { new ComponentChange(1, null, GameTick.First) }, GameTick.First);
+        var bytes = Serialize(_stock, [state]);
+        Assert.Throws<InvalidOperationException>(() => Deserialize(serializer, bytes));
+    }
+
     private static EntityState RandomState(Random random, int maxChanges = 12)
     {
         var count = random.Next(maxChanges + 1);
@@ -174,4 +204,11 @@ internal sealed class EntityStatePoolingSerializerTest
 public sealed class N2TestComponentState : IComponentState
 {
     public int Value;
+}
+
+internal static class N1Factories
+{
+    public static object WrongObject() => new();
+    public static ComponentChange[] WrongArraySignature(long length) => new ComponentChange[length];
+    public static ComponentChange[] WrongLength(int length) => new ComponentChange[length + 1];
 }

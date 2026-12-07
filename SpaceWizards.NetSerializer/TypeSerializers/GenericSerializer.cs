@@ -137,7 +137,14 @@ namespace NetSerializer
 		{
 			// arg0: Serializer, arg1: stream, arg2: out value
 
-			if (type.IsClass)
+			if (type.IsClass && serializer.Settings.ObjectFactories.TryGetValue(type, out var factory))
+			{
+				// RuCM N1: instance from the factory
+				il.Emit(OpCodes.Ldarg_2);
+				il.Emit(OpCodes.Call, factory);
+				il.Emit(OpCodes.Stind_Ref);
+			}
+			else if (type.IsClass)
 			{
 				// instantiate empty class
 				il.Emit(OpCodes.Ldarg_2);

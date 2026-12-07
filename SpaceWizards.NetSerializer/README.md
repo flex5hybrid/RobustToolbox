@@ -12,6 +12,7 @@ The wire format and the serializer type hash must stay those of the package. `Ru
 
 ## Changes against the source commit
 
-- `Settings.ObjectFactories`, `Settings.ArrayFactories` (RuCM N1): static factories the generated readers call instead
+- `Settings.ObjectFactories`, `Settings.ArrayFactories` (RuCM N1, `Settings.cs`, `Serializer.cs`, `Helpers.cs`,
+  `TypeSerializers/GenericSerializer.cs`, `TypeSerializers/ArraySerializer.cs`): static factories the generated readers call instead
   of `RuntimeHelpers.GetUninitializedObject` (classes) and `newarr` (arrays). Without entries the generated IL is the
   source commit's.
