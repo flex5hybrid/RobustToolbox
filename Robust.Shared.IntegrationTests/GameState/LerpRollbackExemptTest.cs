@@ -1,9 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
 using Robust.Client.GameObjects;
 using Robust.Client.GameStates;
+using Robust.Client.Timing;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
@@ -31,6 +33,7 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
     public void TearDown()
     {
         SimOptions.LerpRollbackExempt = false;
+        SimOptions.LerpRestoreDeferred = false;
     }
 
     private sealed class Trace
@@ -43,6 +46,13 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
         /// </summary>
         public readonly List<string> TickMoves = new();
 
+        /// <summary>Per tick, move events by phase: rollback (state application before the new real tick), state
+        /// application of the new real tick, prediction.</summary>
+        public readonly List<string> ResetMoves = new();
+        public readonly List<string> ApplyMoves = new();
+        public readonly List<string> PredictMoves = new();
+        public int ResetMoveCount;
+
         public int PredictedMoves;
         public int LerpWrites;
         public int MoversDirtyAfterFrame;
@@ -53,8 +63,8 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
     [Test]
     public async Task ClientObservesTheSameSimulationWithAndWithoutTheSwitch()
     {
-        var stock = await Run(exempt: false);
-        var r1 = await Run(exempt: true);
+        var stock = await Run(exempt: false, deferred: false);
+        var r1 = await Run(exempt: true, deferred: false);
 
         Assert.Multiple(() =>
         {
@@ -76,6 +86,39 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
 
             Assert.That(r1.States, Is.EqualTo(stock.States));
             Assert.That(r1.TickMoves, Is.EqualTo(stock.TickMoves));
+        });
+    }
+
+    /// <summary>
+    /// R1(b) (<see cref="SimCVars.LerpRestoreDeferred"/>): interpolated entities the next state moves anyway skip the
+    /// move back to the previous server position. Everything after the rollback is identical to the stock path: final
+    /// positions, lookups, the move events of state application (same old position) and of prediction. The rollback
+    /// raises strictly fewer move events.
+    /// </summary>
+    [Test]
+    public async Task DeferredRestoreOnlyDropsTheMoveBack()
+    {
+        var stock = await Run(exempt: false, deferred: false);
+        var r1b = await Run(exempt: true, deferred: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stock.LerpWrites, Is.GreaterThan(Ticks), "interpolation did not run");
+            Assert.That(r1b.LerpWrites, Is.EqualTo(stock.LerpWrites));
+            Assert.That(r1b.PredictedMoves, Is.EqualTo(stock.PredictedMoves));
+            Assert.That(stock.PredictedMoves, Is.GreaterThan(0), "prediction did not run");
+
+            Assert.That(r1b.States, Is.EqualTo(stock.States));
+            Assert.That(r1b.ApplyMoves, Is.EqualTo(stock.ApplyMoves));
+            Assert.That(r1b.PredictMoves, Is.EqualTo(stock.PredictMoves));
+            Assert.That(r1b.ResetMoveCount, Is.LessThan(stock.ResetMoveCount), "nothing was deferred");
+
+            for (var i = 0; i < Ticks; i++)
+            {
+                var kept = r1b.ResetMoves[i].Split('|', 2)[1].Split(';', StringSplitOptions.RemoveEmptyEntries);
+                var all = stock.ResetMoves[i].Split('|', 2)[1].Split(';', StringSplitOptions.RemoveEmptyEntries);
+                Assert.That(kept, Is.SubsetOf(all), $"tick {i}: rollback raised a move the stock path does not");
+            }
         });
     }
 
@@ -138,13 +181,14 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
         Assert.That(found, Is.True, "interpolation never moved the target during prediction");
     }
 
-    private async Task<Trace> Run(bool exempt)
+    private async Task<Trace> Run(bool exempt, bool deferred)
     {
         var trace = new Trace();
 
         await using var pair = await StartConnectedPair();
         var (server, client) = (pair.Server, pair.Client);
-        await SetSwitch(client, exempt);
+        await SetSwitch(client, exempt, deferred);
+        var clientTiming = client.ResolveDependency<IClientGameTiming>();
         var (serverMovers, clientMovers) = await Setup(server, client);
 
         var xformSys = client.System<TransformSystem>();
@@ -159,10 +203,22 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
         await client.WaitPost(() => predictor.Target = clientMovers[^1]);
 
         var moves = new List<string>();
+        var resetMoves = new List<string>();
+        var applyMoves = new List<string>();
+        var predictMoves = new List<string>();
         void OnMove(ref MoveEvent ev)
         {
-            if (index.TryGetValue(ev.Sender, out var i))
-                moves.Add($"{i}:{ev.NewPosition.Position}:{ev.NewRotation.Theta}");
+            if (!index.TryGetValue(ev.Sender, out var i))
+                return;
+
+            moves.Add($"{i}:{ev.NewPosition.Position}:{ev.NewRotation.Theta}");
+            var full = $"{i}:{ev.OldPosition.Position}>{ev.NewPosition.Position}:{ev.OldRotation.Theta}>{ev.NewRotation.Theta}";
+            if (!timing.ApplyingState)
+                predictMoves.Add(full);
+            else if (timing.CurTick == clientTiming.LastRealTick)
+                applyMoves.Add(full);
+            else
+                resetMoves.Add(full);
         }
 
         for (var tick = 0; tick < Ticks; tick++)
@@ -177,7 +233,14 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
             {
                 xformSys.OnGlobalMoveEvent -= OnMove;
                 trace.TickMoves.Add($"{tick}|{string.Join(";", moves.Order())}");
+                trace.ResetMoves.Add($"{tick}|{string.Join(";", resetMoves.Order())}");
+                trace.ApplyMoves.Add($"{tick}|{string.Join(";", applyMoves.Order())}");
+                trace.PredictMoves.Add($"{tick}|{string.Join(";", predictMoves.Order())}");
+                trace.ResetMoveCount += resetMoves.Count;
                 moves.Clear();
+                resetMoves.Clear();
+                applyMoves.Clear();
+                predictMoves.Clear();
 
                 foreach (var uid in clientMovers)
                 {
@@ -221,12 +284,14 @@ internal sealed class LerpRollbackExemptTest : RobustIntegrationTest
     /// <summary>
     /// The client applies <see cref="SimCVars"/> at startup, so the switch is set through its CVar afterwards.
     /// </summary>
-    private static async Task SetSwitch(ClientIntegrationInstance client, bool value)
+    private static async Task SetSwitch(ClientIntegrationInstance client, bool value, bool deferred = false)
     {
         await client.WaitPost(() =>
         {
             client.CfgMan.SetCVar(SimCVars.LerpRollbackExempt, value);
+            client.CfgMan.SetCVar(SimCVars.LerpRestoreDeferred, deferred);
             SimOptions.LerpRollbackExempt = value;
+            SimOptions.LerpRestoreDeferred = deferred;
         });
     }
 
