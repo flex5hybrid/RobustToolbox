@@ -27,7 +27,26 @@ SHARED = (
     "Robust.Shared/Profiling/",
     "Robust.Shared/SimulationEnhanced/",
     "Robust.Shared/Serialization/NetComponentDeltaStateSerializer.cs",
+    # Registers client-side type serializers (N2). The serializer type set and wire bytes stay pinned by GATE.
+    "Robust.Shared/Serialization/RobustSerializer.cs",
+    # Vendored SpaceWizards.NetSerializer 1.1.1 (N1). Wire format and type hash stay pinned by GATE.
+    "SpaceWizards.NetSerializer/",
 )
+# Build files of the vendored serializer: its project, license, provenance, and the references that replace the
+# SpaceWizards.NetSerializer package with it (same assembly name and version).
+VENDORED = {
+    "SpaceWizards.NetSerializer/SpaceWizards.NetSerializer.csproj",
+    "SpaceWizards.NetSerializer/LICENSE",
+    "SpaceWizards.NetSerializer/README.md",
+    "Imports/Shared.props",
+    "Robust.Client/Robust.Client.csproj",
+    "Robust.Server/Robust.Server.csproj",
+    "Robust.Shared/Robust.Shared.csproj",
+    "Robust.UnitTesting/Robust.UnitTesting.csproj",
+    "Robust.Client.IntegrationTests/Robust.Client.IntegrationTests.csproj",
+    "Robust.Shared.IntegrationTests/Robust.Shared.IntegrationTests.csproj",
+    "Robust.Shared.Tests/Robust.Shared.Tests.csproj",
+}
 # Never packaged into the client archive.
 UNSHIPPED = (
     "Robust.Benchmarks/",
@@ -59,7 +78,7 @@ def check():
     for name in changes:
         if not (name.startswith("Robust.Client/") and name.endswith((".cs", ".xaml")) or name in ops
                 or name.startswith(SHARED) and name.endswith(".cs") or name.startswith(UNSHIPPED)
-                and name.endswith(".cs") or name == GATE):
+                and name.endswith(".cs") or name == GATE or name in VENDORED):
             raise ValueError(f"Outside the client compatibility boundary: {name}")
     check_network(changes)
     match = re.search(r'const string RuCMBuildId = "(297\.0\.1-rucm\.[1-9][0-9]*)";',
