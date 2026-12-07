@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  Vendored SpaceWizards.NetSerializer 1.1.1 (github.com/space-wizards/SpaceWizards.NetSerializer, commit
+  1eb828a581908f2861b7c6b00e72c37070d85c3f), MPL-2.0. See README.md for the changes against that commit.
+  Assembly name and version stay those of the package so content built against the package binds to this assembly.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SpaceWizards.NetSerializer</AssemblyName>
+    <RootNamespace>NetSerializer</RootNamespace>
+    <Version>1.1.1</Version>
+    <AssemblyVersion>1.1.1.0</AssemblyVersion>
+    <FileVersion>1.1.1.0</FileVersion>
+    <Company>Space Wizards Federation</Company>
+    <Copyright>Copyright © 2012-2019 Tomi Valkeinen; Copyright © Space Wizards Federation contributors</Copyright>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);SYSLIB0050</NoWarn> <!-- Mute warnings about BinaryFormatter. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Robust.Shared.IntegrationTests" />
+  </ItemGroup>
+</Project>
