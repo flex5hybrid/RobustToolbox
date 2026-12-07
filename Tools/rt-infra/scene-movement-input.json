@@ -3,14 +3,14 @@
   "id": "simenh-r1-movement-input",
   "version": 1,
   "name": "RuCM movement with predicted player input (R1 measurement)",
-  "description": "1500 free-floating randomly walking PlushieGhost entities on the isolated floor grid (server-driven, client-interpolated), plus a few anchored lamps and walls for the Lab's visible-load minimum. Static camera. The attached ghost is moved by predicted client input (incmd MoveRight/MoveLeft, 2 s each).",
+  "description": "600 free-floating randomly walking PlushieGhost entities on the isolated floor grid (server-driven, client-interpolated), plus a few anchored lamps and walls for the Lab's visible-load minimum. Static camera. The attached ghost is moved by predicted client input (incmd MoveRight/MoveLeft, 2 s each). 600 movers keep the state stream (~12 KiB per state) inside the Lidgren reliable window at 92 ms RTT, so the 40 ms link delivers every state.",
   "load_type": "movement",
   "seed": 1337,
   "warmup_s": 20,
   "measure_s": 60,
   "setup_timeout_s": 240,
   "params": {
-    "sprites": 1500,
+    "sprites": 600,
     "lights": 8,
     "occluders": 16
   },
