@@ -505,7 +505,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
                 if (!proxy.AABB.Equals(bounds))
                 {
                     var margin = Robust.Shared.SimulationEnhanced.SimOptions.PhysicsFatAabbMargin;
-                    if (margin > 0f && tree is DynamicTreeBroadPhase fatTree)
+                    if (margin > 0f && tree is Robust.Shared.Physics.BroadPhase.DynamicTreeBroadPhase fatTree)
                     {
                         // Fat leaves: the tree keeps an enlarged box and the leaf is reinserted only when the tight
                         // bounds leave it. Queries still test the tight proxy.AABB (DynamicTreeBroadPhase).
