@@ -258,6 +258,9 @@ namespace Robust.Client
 
             _loadscr.LoadingStep(() => _modLoader.BroadcastRunLevel(ModRunLevel.PostInit), "Content PostInit");
 
+            SimulationEnhanced.RuntimeTuning.StartJitPrewarm(_configurationManager, _modLoader.LoadedModules,
+                _logManager.GetSawmill("sim.runtime"));
+
             _loadscr.Finish();
 
             if (_commandLineArgs?.Username != null)
@@ -441,6 +444,7 @@ namespace Robust.Client
 
             _prof.Initialize();
             SimulationEnhanced.SimulationEnhancedSetup.Apply(_configurationManager, _prof);
+            SimulationEnhanced.RuntimeTuning.Apply(_configurationManager, _logManager.GetSawmill("sim.runtime"));
 
             _resManager.Initialize(Options.LoadConfigAndUserData ? userDataDir : null, hideUserDataDir: true);
 

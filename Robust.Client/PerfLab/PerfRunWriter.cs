@@ -265,6 +265,9 @@ internal static class PerfRunWriter
         {
             Col(w, "alloc_main_bytes", n, i => f[i].AllocBytes);
             Col(w, "alloc_total_bytes", n, i => f[i].AllocTotalBytes);
+            Col(w, "gc_pause_us", n, i => f[i].GcPauseUs);
+            Col(w, "jit_main_us", n, i => f[i].JitUs);
+            Col(w, "jit_main_methods", n, i => f[i].JitMethods);
         }
 
         if (s.Counters.GetValueOrDefault("gpu"))
