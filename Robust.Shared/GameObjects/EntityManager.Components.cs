@@ -13,6 +13,7 @@ using Robust.Shared.Log;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
+using Robust.Shared.SimulationEnhanced;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 #if EXCEPTION_TOLERANCE
@@ -42,6 +43,15 @@ namespace Robust.Shared.GameObjects
         private Dictionary<EntityUid, IComponent>[] _entTraitArray
             = Array.Empty<Dictionary<EntityUid, IComponent>>();
 
+        /// <summary>
+        /// Simulation Enhanced ECS storage prototype: lookup mirrors of <see cref="_entTraitArray"/> with the same
+        /// index, null for types that are not indexed. Always as long as <see cref="_entTraitArray"/>.
+        /// </summary>
+        private DenseComponentIndex?[] _entTraitDense = Array.Empty<DenseComponentIndex?>();
+
+        /// <summary><see cref="SimOptions.DenseCoreComponentIndex"/>, fixed when components are initialized.</summary>
+        private bool _denseCoreIndex;
+
         private readonly HashSet<IComponent> _deleteSet = new(TypeCapacity);
 
         private UniqueIndexHkm<EntityUid, IComponent> _entCompIndex =
@@ -58,6 +68,8 @@ namespace Robust.Shared.GameObjects
             if (Initialized)
                 throw new InvalidOperationException("Already initialized.");
 
+            // Queries capture the dense index when created, so the choice is fixed for this manager.
+            _denseCoreIndex = SimOptions.DenseCoreComponentIndex;
             FillComponentDict();
             _componentFactory.ComponentsAdded += OnComponentsAdded;
         }
@@ -74,6 +86,11 @@ namespace Robust.Shared.GameObjects
             {
                 dict.Clear();
             }
+
+            foreach (var dense in _entTraitDense)
+            {
+                dense?.Clear();
+            }
         }
 
         private void RegisterComponents(IEnumerable<ComponentRegistration> components)
@@ -84,8 +101,19 @@ namespace Robust.Shared.GameObjects
                 var dict = new Dictionary<EntityUid, IComponent>();
                 traitDict.Add(reg.Type, dict);
                 CompIdx.AssignArray(ref _entTraitArray, reg.Idx, dict);
+                // Assigned for every type so both arrays always have the same length.
+                CompIdx.AssignArray(ref _entTraitDense, reg.Idx,
+                    _denseCoreIndex && IsDenseIndexed(reg.Type) ? new DenseComponentIndex() : null);
             }
             _entTraitDict = traitDict.ToFrozenDictionary();
+        }
+
+        /// <summary>
+        /// Types that get a <see cref="DenseComponentIndex"/>: the two every entity has and nearly every system reads.
+        /// </summary>
+        private static bool IsDenseIndexed(Type type)
+        {
+            return type == typeof(MetaDataComponent) || type == typeof(TransformComponent);
         }
 
         private void OnComponentsAdded(ComponentRegistration[] components)
@@ -381,6 +409,8 @@ namespace Robust.Shared.GameObjects
                     comp = component;
                 }
             }
+
+            _entTraitDense[type.Value]?.Set(uid, component);
 
             // actually ADD the component
             _entCompIndex.Add(uid, component);
@@ -757,6 +787,7 @@ namespace Robust.Shared.GameObjects
             }
 
             _entTraitArray[idx.Value].Remove(entityUid);
+            _entTraitDense[idx.Value]?.Remove(entityUid);
 
             // TODO if terminating the entity, maybe defer this?
             // _entCompIndex.Remove(uid) gets called later on anyways.
@@ -771,9 +802,10 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public bool HasComponent<T>(EntityUid uid) where T : IComponent
         {
-            var dict = _entTraitArray[CompIdx.ArrayIndex<T>()];
+            var idx = CompIdx.ArrayIndex<T>();
+            var dict = _entTraitArray[idx];
             DebugTools.Assert(dict != null, $"Unknown component: {typeof(T).Name}");
-            return dict.TryGetValue(uid, out var comp) && !comp.Deleted;
+            return DenseComponentIndex.TryGet(dict, _entTraitDense[idx], uid, out var comp) && !comp.Deleted;
         }
 
         /// <inheritdoc />
@@ -898,9 +930,10 @@ namespace Robust.Shared.GameObjects
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T GetComponent<T>(EntityUid uid) where T : IComponent
         {
-            var dict = _entTraitArray[CompIdx.ArrayIndex<T>()];
+            var idx = CompIdx.ArrayIndex<T>();
+            var dict = _entTraitArray[idx];
             DebugTools.Assert(dict != null, $"Unknown component: {typeof(T).Name}");
-            if (dict.TryGetValue(uid, out var comp))
+            if (DenseComponentIndex.TryGet(dict, _entTraitDense[idx], uid, out var comp))
             {
                 if (!comp.Deleted)
                 {
@@ -965,9 +998,10 @@ namespace Robust.Shared.GameObjects
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool TryGetComponent<T>(EntityUid uid, [NotNullWhen(true)] out T? component) where T : IComponent?
         {
-            var dict = _entTraitArray[CompIdx.ArrayIndex<T>()];
+            var idx = CompIdx.ArrayIndex<T>();
+            var dict = _entTraitArray[idx];
             DebugTools.Assert(dict != null, $"Unknown component: {typeof(T).Name}");
-            if (dict.TryGetValue(uid, out var comp))
+            if (DenseComponentIndex.TryGet(dict, _entTraitDense[idx], uid, out var comp))
             {
                 if (!comp.Deleted)
                 {
@@ -1197,9 +1231,10 @@ namespace Robust.Shared.GameObjects
 
         public EntityQuery<TComp1> GetEntityQuery<TComp1>() where TComp1 : IComponent
         {
-            var comps = _entTraitArray[CompIdx.ArrayIndex<TComp1>()];
+            var idx = CompIdx.ArrayIndex<TComp1>();
+            var comps = _entTraitArray[idx];
             DebugTools.Assert(comps != null, $"Unknown component: {typeof(TComp1).Name}");
-            return new EntityQuery<TComp1>(this, comps);
+            return new EntityQuery<TComp1>(this, comps, _entTraitDense[idx]);
         }
 
         // this literally just exists to handle SharedLightComponent and is pretty hacky
@@ -1209,9 +1244,10 @@ namespace Robust.Shared.GameObjects
             where TCompShared : IComponent
             where TComp : TCompShared
         {
-            var comps = _entTraitArray[CompIdx.ArrayIndex<TComp>()];
+            var idx = CompIdx.ArrayIndex<TComp>();
+            var comps = _entTraitArray[idx];
             DebugTools.Assert(comps != null, $"Unknown component: {typeof(TComp).Name}");
-            return new EntityQuery<TCompShared>(this, comps);
+            return new EntityQuery<TCompShared>(this, comps, _entTraitDense[idx]);
         }
 
         public EntityQuery<IComponent> GetEntityQuery(Type type)
@@ -1750,11 +1786,32 @@ namespace Robust.Shared.GameObjects
 
         #endregion
 
+        /// <summary>
+        /// Test hook for the Simulation Enhanced ECS storage prototype: true if every dense index holds exactly the
+        /// entries of the dictionary it mirrors. Linear in the highest entity id.
+        /// </summary>
+        internal bool DenseIndexMirrorsStorage(out int indexedTypes)
+        {
+            indexedTypes = 0;
+            for (var i = 0; i < _entTraitDense.Length; i++)
+            {
+                if (_entTraitDense[i] is not { } dense)
+                    continue;
+
+                indexedTypes++;
+                if (!dense.Mirrors(_entTraitArray[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void FillComponentDict()
         {
             _entTraitDict = FrozenDictionary<Type, Dictionary<EntityUid, IComponent>>.Empty;
             Array.Fill(_entTraitArray, null);
+            Array.Fill(_entTraitDense, null);
             RegisterComponents(_componentFactory.GetAllRegistrations());
         }
     }
@@ -1824,10 +1881,17 @@ namespace Robust.Shared.GameObjects
         private readonly EntityManager _entMan;
         private readonly Dictionary<EntityUid, IComponent> _traitDict;
 
-        internal EntityQuery(EntityManager entMan, Dictionary<EntityUid, IComponent> traitDict)
+        /// <summary>Simulation Enhanced ECS storage prototype; null unless the type is indexed.</summary>
+        private readonly DenseComponentIndex? _dense;
+
+        internal EntityQuery(
+            EntityManager entMan,
+            Dictionary<EntityUid, IComponent> traitDict,
+            DenseComponentIndex? dense = null)
         {
             _entMan = entMan;
             _traitDict = traitDict;
+            _dense = dense;
         }
 
         /// <summary>
@@ -1846,7 +1910,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public TComp1 GetComponent(EntityUid uid)
         {
-            if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp) && !comp.Deleted)
                 return (TComp1) comp;
 
             throw new KeyNotFoundException($"Entity {uid} does not have a component of type {typeof(TComp1)}");
@@ -1856,7 +1920,7 @@ namespace Robust.Shared.GameObjects
         [MethodImpl(MethodImplOptions.AggressiveInlining), Pure]
         public Entity<TComp1> Get(EntityUid uid)
         {
-            if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp) && !comp.Deleted)
                 return new Entity<TComp1>(uid, (TComp1) comp);
 
             throw new KeyNotFoundException($"Entity {uid} does not have a component of type {typeof(TComp1)}");
@@ -1896,7 +1960,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public bool TryGetComponent(EntityUid uid, [NotNullWhen(true)] out TComp1? component)
         {
-            if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp) && !comp.Deleted)
             {
                 component = (TComp1) comp;
                 return true;
@@ -1944,7 +2008,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public bool HasComponent(EntityUid uid)
         {
-            return _traitDict.TryGetValue(uid, out var comp) && !comp.Deleted;
+            return DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp) && !comp.Deleted;
         }
 
         /// <inheritdoc cref="HasComp(Robust.Shared.GameObjects.EntityUid)"/>
@@ -1972,7 +2036,7 @@ namespace Robust.Shared.GameObjects
                 return true;
             }
 
-            if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp) && !comp.Deleted)
             {
                 component = (TComp1)comp;
                 return true;
@@ -2029,7 +2093,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         internal TComp1 GetComponentInternal(EntityUid uid)
         {
-            if (_traitDict.TryGetValue(uid, out var comp))
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp))
                 return (TComp1) comp;
 
             throw new KeyNotFoundException($"Entity {uid} does not have a component of type {typeof(TComp1)}");
@@ -2058,7 +2122,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         internal bool TryGetComponentInternal(EntityUid uid, [NotNullWhen(true)] out TComp1? component)
         {
-            if (_traitDict.TryGetValue(uid, out var comp))
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp))
             {
                 component = (TComp1) comp;
                 return true;
@@ -2075,7 +2139,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         internal bool HasComponentInternal(EntityUid uid)
         {
-            return _traitDict.TryGetValue(uid, out var comp) && !comp.Deleted;
+            return DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp) && !comp.Deleted;
         }
 
         /// <summary>
@@ -2091,7 +2155,7 @@ namespace Robust.Shared.GameObjects
                 return true;
             }
 
-            if (_traitDict.TryGetValue(uid, out var comp))
+            if (DenseComponentIndex.TryGet(_traitDict, _dense, uid, out var comp))
             {
                 component = (TComp1)comp;
                 return true;

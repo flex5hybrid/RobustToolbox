@@ -24,5 +24,8 @@ internal static class SimulationEnhancedSetup
 
         // Event bus tables are built with the comparer chosen here; changing it later has no effect.
         SimOptions.EventTypeHandleKeys = cfg.GetCVar(SimCVars.EventTypeHandleKeys);
+
+        // Entity queries capture the index when they are created, so this is also fixed for the process.
+        SimOptions.DenseCoreComponentIndex = cfg.GetCVar(SimCVars.DenseCoreComponentIndex);
     }
 }
