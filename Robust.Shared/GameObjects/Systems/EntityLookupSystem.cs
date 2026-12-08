@@ -504,7 +504,19 @@ public sealed partial class EntityLookupSystem : EntitySystem
                 // Only move if the fat AABB changes. Saves array lookup + change.
                 if (!proxy.AABB.Equals(bounds))
                 {
-                    tree.MoveProxy(proxy.ProxyId, bounds);
+                    var margin = Robust.Shared.SimulationEnhanced.SimOptions.PhysicsFatAabbMargin;
+                    if (margin > 0f && tree is DynamicTreeBroadPhase fatTree)
+                    {
+                        // Fat leaves: the tree keeps an enlarged box and the leaf is reinserted only when the tight
+                        // bounds leave it. Queries still test the tight proxy.AABB (DynamicTreeBroadPhase).
+                        if (fatTree.Tree.GetFatAabb(proxy.ProxyId) is not { } fat || !fat.Contains(bounds))
+                            tree.MoveProxy(proxy.ProxyId, bounds.Enlarged(margin));
+                    }
+                    else
+                    {
+                        tree.MoveProxy(proxy.ProxyId, bounds);
+                    }
+
                     proxy.AABB = bounds;
                 }
 

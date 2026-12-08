@@ -98,7 +98,7 @@ public sealed class DynamicTreeBroadPhase : IBroadPhase
             {
                 var item = tuple.tree.GetUserData(proxy)!;
 
-                if (!tuple.approx)
+                if (!tuple.approx || SimulationEnhanced.SimOptions.PhysicsFatAabbMargin > 0f)
                 {
                     var precise = tuple.extract(item);
                     if (!precise.Contains(tuple.point))
@@ -138,7 +138,8 @@ public sealed class DynamicTreeBroadPhase : IBroadPhase
     private void QueryRay<TState>(ref TState state, DynamicTree<FixtureProxy>.RayQueryCallbackDelegate<TState> callback,
         in Ray ray, float maxLength, bool approx)
     {
-        var tuple = (state, callback, _tree, approx ? null : _extractAabb, ray, maxLength);
+        var exact = !approx || SimulationEnhanced.SimOptions.PhysicsFatAabbMargin > 0f;
+        var tuple = (state, callback, _tree, exact ? _extractAabb : null, ray, maxLength);
         _tree.RayCast(ref tuple, DelegateCache<TState>.RayQueryState, ray, maxLength);
         state = tuple.state;
     }
@@ -156,7 +157,9 @@ public sealed class DynamicTreeBroadPhase : IBroadPhase
     private static bool AabbQueryStateCallback<TState>(ref (TState state, B2DynamicTree<FixtureProxy> tree, DynamicTree<FixtureProxy>.QueryCallbackDelegate<TState> callback, Box2 aabb, bool approx, DynamicTree<FixtureProxy>.ExtractAabbDelegate extract) tuple, DynamicTree.Proxy proxy)
     {
         var item = tuple.tree.GetUserData(proxy)!;
-        if (!tuple.approx)
+        // With fat leaves (experimental) the tree boxes are larger than the fixtures: always test the tight bounds so
+        // that approximate queries return the same set as with stock leaves.
+        if (!tuple.approx || SimulationEnhanced.SimOptions.PhysicsFatAabbMargin > 0f)
         {
             var precise = tuple.extract(item);
             if (!precise.Intersects(tuple.aabb))
