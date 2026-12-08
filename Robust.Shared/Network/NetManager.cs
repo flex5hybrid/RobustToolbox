@@ -930,7 +930,9 @@ namespace Robust.Shared.Network
             {
                 _awaitingStatusChange.Remove(sender);
                 resume.Item1.Dispose();
-                resume.Item2.SetResult(reason);
+                // The wait may already have been cancelled (connect timeout or user cancel) by the registration above;
+                // a status change arriving after that must not throw on the network thread.
+                resume.Item2.TrySetResult(reason);
                 return;
             }
 
