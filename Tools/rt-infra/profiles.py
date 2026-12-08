@@ -267,6 +267,24 @@ def stage_inputs(root, stage):
     return hashes
 
 
+PACKED_EMPTY = ("Resources", "Content.CMU/Resources", "Content.RUMC/Resources")
+PACKED_ZIP = "client-resources.zip"
+
+
+def stage_packed_client(stage, pack):
+    """Client root with the resource layout players load: the content resource directories the dev client always
+    mounts are empty, and the packaged content resources (pack_client_resources.py) are mounted from a zip with
+    --mount-zip. The client build and the engine resources are the same staged files as in the dev layout."""
+    root = stage / "packed"
+    shutil.copytree(stage / "bin/Content.Client", root / "bin/Content.Client")
+    shutil.copytree(stage / "RobustToolbox/Resources", root / "RobustToolbox/Resources")
+    for relative in PACKED_EMPTY:
+        (root / relative).mkdir(parents=True)
+    shutil.copyfile(pack, root / PACKED_ZIP)
+    print(f"Staged packed client resources ({pack.stat().st_size >> 20} MiB)", flush=True)
+    return root
+
+
 def verify_revisions(stage, manifest):
     for revision_name, assemblies in {
         "engine_commit": ("bin/Content.Client/Robust.Client.dll", "bin/Content.Server/Robust.Server.dll"),
@@ -493,6 +511,10 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
         raise ValueError(f"Reserved map fixture already exists in source: {map_path}")
     make_floor(stage / map_path)
     hashes[map_path] = digest(stage / map_path)
+    client_root = stage
+    if manifest.get("client_resource_zip"):
+        client_root = stage_packed_client(stage, (manifest_path.parent / manifest["client_resource_zip"]).resolve())
+        hashes[PACKED_ZIP] = digest(client_root / PACKED_ZIP)
     verify_revisions(stage, manifest)
     write_json(output / "input-sha256.json", hashes)
     input_hash = identity(hashes)
@@ -519,6 +541,7 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
         "mode": LAUNCH, "kind": "campaign" if campaign else "pilot", "session": session,
         "engine_commit": manifest["engine_commit"], "content_commit": manifest["content_commit"],
         "client_source": str(root / "bin/Content.Client/Content.Client.exe"),
+        "client_resources": "packed" if client_root != stage else "dev",
         "input_sha256": input_hash, "source_scenario_sha256": source_sha,
         "scenario_sha256": scenario_sha, "runner_sha256": runner_sha,
         "profiles": profiles, "runtime_settings": runtime,
@@ -538,10 +561,10 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
                 "build_label": f"RT-PERF {label} {identity([input_hash, profiles[label]])[:16]}",
             }
             expected = {"build": build, "run_id": run_id, "session_id": session, "repetition": repeat + 1}
-            client = stage / "bin/Content.Client/Content.Client.exe"
+            client = client_root / "bin/Content.Client/Content.Client.exe"
             server = stage / "bin/Content.Server/Content.Server.exe"
-            for exe in (client, server):
-                if digest(exe) != hashes[exe.relative_to(stage).as_posix()]:
+            for exe, base in ((client, client_root), (server, stage)):
+                if digest(exe) != hashes[exe.relative_to(base).as_posix()]:
                     raise ValueError(f"Staged executable changed: {exe.name}")
             client_profile = client.parent / "user_data"
             if client_profile.exists():
@@ -574,6 +597,8 @@ def run_profiles(manifest_path, output, repeats, timeout, campaign, pilot_output
             }
             client_args = ["--self-contained", "--connect", "--connect-address", f"127.0.0.1:{port}",
                            "--username", user]
+            if client_root != stage:
+                client_args += ["--mount-zip", str(client_root / PACKED_ZIP)]
             traces = {}
             run_network = ({**network, "seed": network["seed"] + repeat,
                             "instrument": label == "on"} if network else None)
