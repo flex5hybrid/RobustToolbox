@@ -67,7 +67,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
                 continue;
             var key = a[2..];
             var val = i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : "true";
-            if (key == "cvar" && d.TryGetValue("cvar", out var prev))
+            if (key is "cvar" or "scvar" && d.TryGetValue(key, out var prev))
                 val = prev + ";" + val;
             d[key] = val;
         }
@@ -278,6 +278,14 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         sOpts.CVarOverrides["net.pvs_entity_enter_budget"] = "100000";
         foreach (var (k, v) in clientCVars)
             cOpts.CVarOverrides[k] = v;
+        if (o.TryGetValue("scvar", out var scv))
+        {
+            foreach (var pair in scv.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = pair.IndexOf('=');
+                sOpts.CVarOverrides[pair[..eq]] = pair[(eq + 1)..];
+            }
+        }
 
         var server = StartServer(sOpts);
         var client = StartClient(cOpts);
@@ -349,6 +357,9 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         // Warmup + measurement in lockstep. In catch-up mode the server occasionally runs several ticks while the
         // client is stalled, so the client must apply multiple states in one tick.
         var total = warmup + ticks;
+        // Wall time of one server tick as seen by the harness (includes the integration instance hand-off, which is
+        // the same for every variant). In-process the server shares the process-wide SimOptions with the client.
+        var serverStep = new List<double>();
         var cEntityCount = 0;
         for (var i = 0; i < total; i++)
         {
@@ -364,7 +375,10 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             }
 
             var serverTicks = catchupEvery > 0 && i % catchupEvery == 0 ? 1 + catchupTicks : 1;
+            var serverStart = Stopwatch.GetTimestamp();
             await server.WaitRunTicks(serverTicks);
+            if (probe.Recording)
+                serverStep.Add(Stopwatch.GetElapsedTime(serverStart).TotalMilliseconds / serverTicks);
             await client.WaitRunTicks(1);
             if (serverTicks > 1)
             {
@@ -423,6 +437,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["tick_ms"] = Summary(probe.Tick),
             ["update_ms"] = Summary(probe.Update),
             ["total_ms"] = Summary(probe.Total),
+            ["server_step_ms"] = Summary(serverStep),
             ["alloc_bytes_per_tick"] = probe.Alloc.Average(),
             ["alloc_input_bytes_per_tick"] = probe.AllocInput.Average(),
             ["alloc_tick_bytes_per_tick"] = probe.AllocTickPhase.Average(),
