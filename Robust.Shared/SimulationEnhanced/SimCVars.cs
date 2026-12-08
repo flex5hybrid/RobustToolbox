@@ -48,4 +48,14 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> StateDeltaPooling =
         CVarDef.Create("sim.state_delta_pooling", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// ECS storage prototype: <see cref="GameObjects.MetaDataComponent"/> and <see cref="GameObjects.TransformComponent"/>
+    /// lookups by <see cref="GameObjects.EntityUid"/> read an array indexed by the entity id instead of hashing into
+    /// the per-type dictionary. The dictionaries stay and are still what every enumeration walks, so enumeration order
+    /// does not change. Costs 8 bytes per entity id ever allocated, per indexed type.
+    /// Read once when the entity manager initializes. Experimental, off by default, not measured.
+    /// </summary>
+    public static readonly CVarDef<bool> DenseCoreComponentIndex =
+        CVarDef.Create("sim.dense_core_component_index", false, CVar.CLIENTONLY);
 }
