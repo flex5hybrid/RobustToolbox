@@ -182,3 +182,23 @@ class ProfileTests(unittest.TestCase):
         self.assertIn(b"\x1f\x8bfixture", body)
         self.assertIn(b'name="captures"', body)
         self.assertIn(b"png-fixture", body)
+
+
+class PackedClientTests(unittest.TestCase):
+    def test_packed_client_root(self):
+        from profiles import PACKED_EMPTY, PACKED_ZIP, stage_packed_client
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory) / "snapshot"
+            for relative, name in (("bin/Content.Client", "Content.Client.exe"),
+                                   ("RobustToolbox/Resources", "engine.txt"),
+                                   ("Resources/Prototypes", "dev.yml")):
+                (stage / relative).mkdir(parents=True)
+                (stage / relative / name).write_text(name)
+            pack = Path(directory) / "pack.zip"
+            pack.write_bytes(b"zip")
+            root = stage_packed_client(stage, pack)
+            self.assertEqual((root / "bin/Content.Client/Content.Client.exe").read_text(), "Content.Client.exe")
+            self.assertEqual((root / "RobustToolbox/Resources/engine.txt").read_text(), "engine.txt")
+            for relative in PACKED_EMPTY:
+                self.assertEqual(list((root / relative).iterdir()), [])
+            self.assertEqual((root / PACKED_ZIP).read_bytes(), b"zip")
