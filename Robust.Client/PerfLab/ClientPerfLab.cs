@@ -81,6 +81,7 @@ internal sealed partial class ClientPerfLab
     private long _prevFrameStart;
     private int _gc0, _gc1, _gc2;
     private long _allocMain, _allocTotal;
+    private long _gcPauseTicks, _jitTicks, _jitMethods;
     private long _lastNetPublish;
 
     private PerfProcessSampler? _sampler;
@@ -213,6 +214,9 @@ internal sealed partial class ClientPerfLab
         _gc2 = GC.CollectionCount(2);
         _allocMain = GC.GetAllocatedBytesForCurrentThread();
         _allocTotal = GC.GetTotalAllocatedBytes(false);
+        _gcPauseTicks = GC.GetTotalPauseDuration().Ticks;
+        _jitTicks = System.Runtime.JitInfo.GetCompilationTime(currentThread: true).Ticks;
+        _jitMethods = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
         lock (_captureLock)
         {
             foreach (var (_, img) in _captures)
@@ -523,6 +527,17 @@ internal sealed partial class ClientPerfLab
                 f.AllocTotalBytes = at - _allocTotal;
                 _allocMain = am;
                 _allocTotal = at;
+
+                // Pause time of all GCs that finished during the frame, and JIT work done on the main thread.
+                var pause = GC.GetTotalPauseDuration().Ticks;
+                var jit = System.Runtime.JitInfo.GetCompilationTime(currentThread: true).Ticks;
+                var jitMethods = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
+                f.GcPauseUs = (int) Math.Min(int.MaxValue, (pause - _gcPauseTicks) / 10);
+                f.JitUs = (int) Math.Min(int.MaxValue, (jit - _jitTicks) / 10);
+                f.JitMethods = (int) Math.Min(int.MaxValue, jitMethods - _jitMethods);
+                _gcPauseTicks = pause;
+                _jitTicks = jit;
+                _jitMethods = jitMethods;
             }
 
             f.Entities = _entMan.EntityCount;
@@ -575,6 +590,9 @@ internal sealed partial class ClientPerfLab
             _gc2 = GC.CollectionCount(2);
             _allocMain = GC.GetAllocatedBytesForCurrentThread();
             _allocTotal = GC.GetTotalAllocatedBytes(false);
+            _gcPauseTicks = GC.GetTotalPauseDuration().Ticks;
+            _jitTicks = System.Runtime.JitInfo.GetCompilationTime(currentThread: true).Ticks;
+            _jitMethods = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
         }
     }
 

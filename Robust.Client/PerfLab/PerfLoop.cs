@@ -145,6 +145,15 @@ public struct PerfFrame
     /// </summary>
     public long AllocTotalBytes;
 
+    /// <summary>Total pause time of the GCs that completed during the frame (GC.GetTotalPauseDuration delta), µs.</summary>
+    public int GcPauseUs;
+
+    /// <summary>Time the JIT spent compiling methods on the main thread during the frame (JitInfo), µs.</summary>
+    public int JitUs;
+
+    /// <summary>Methods compiled on the main thread during the frame (tier-0, OSR, or full JIT).</summary>
+    public int JitMethods;
+
     public int Entities;
 }
 
