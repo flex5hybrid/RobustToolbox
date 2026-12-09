@@ -46,6 +46,9 @@ public sealed class SimCVars
     /// game state deserializer instead of being left to the GC. Wire format and serializer hash are unchanged.
     /// Experimental, off by default.
     /// </summary>
+    public static readonly CVarDef<float> PhysicsFatAabbMargin =
+        CVarDef.Create("sim.physics_fat_aabb_margin", 0f, CVar.CLIENTONLY);
+
     public static readonly CVarDef<bool> StateDeltaPooling =
         CVarDef.Create("sim.state_delta_pooling", true, CVar.CLIENTONLY);
 }
