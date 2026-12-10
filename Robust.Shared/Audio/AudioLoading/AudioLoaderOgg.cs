@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Numerics;
 using NVorbis;
@@ -22,6 +22,17 @@ internal static class AudioLoaderOgg
         using var reader = new VorbisReader(stream, false);
         reader.Initialize();
         return new AudioMetadata(reader.TotalTime, reader.Channels, reader.Tags.Title, reader.Tags.Artist);
+    }
+
+    /// <summary>
+    /// The same values as <see cref="LoadAudioData"/> without decoding the samples.
+    /// </summary>
+    /// <param name="stream">Audio file stream to load.</param>
+    public static (long TotalSamples, long SampleRate, long Channels, string Title, string Artist) LoadAudioInfo(Stream stream)
+    {
+        using var vorbis = new VorbisReader(stream, false);
+        vorbis.Initialize();
+        return (vorbis.TotalSamples, vorbis.SampleRate, vorbis.Channels, vorbis.Tags.Title, vorbis.Tags.Artist);
     }
 
     /// <summary>

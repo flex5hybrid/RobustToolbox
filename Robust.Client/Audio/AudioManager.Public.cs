@@ -117,6 +117,9 @@ internal partial class AudioManager
     /// <inheritdoc/>
     public AudioStream LoadAudioOggVorbis(Stream stream, string? name = null)
     {
+        if (TryLoadOggAsync(ref stream, name) is { } asyncStream)
+            return asyncStream;
+
         var vorbis = AudioLoaderOgg.LoadAudioData(stream);
 
         var buffer = AL.GenBuffer();
@@ -341,9 +344,17 @@ internal partial class AudioManager
 
         // ReSharper disable once PossibleInvalidOperationException
         // TODO: This really shouldn't be indexing based on the ClydeHandle...
-        AL.Source(source, ALSourcei.Buffer, _audioSampleBuffers[stream.BufferId].BufferHandle);
+        var sample = _audioSampleBuffers[stream.BufferId];
+        if (sample.Waiting == null)
+            AL.Source(source, ALSourcei.Buffer, sample.BufferHandle);
 
         var audioSource = new AudioSource(this, source, stream);
+        if (sample.Waiting != null)
+        {
+            audioSource.WaitForBuffer();
+            sample.Waiting.Add(new WeakReference<AudioSource>(audioSource));
+        }
+
         _audioSources.Add(source, new WeakReference<BaseAudioSource>(audioSource));
         ApplyDefaultParams(audioSource);
         return audioSource;

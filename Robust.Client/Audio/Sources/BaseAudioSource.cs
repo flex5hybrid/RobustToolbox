@@ -45,7 +45,7 @@ public abstract class BaseAudioSource : IAudioSource
     }
 
     /// <inheritdoc />
-    public void Pause()
+    public virtual void Pause()
     {
         AL.SourcePause(SourceHandle);
     }
@@ -69,7 +69,7 @@ public abstract class BaseAudioSource : IAudioSource
     }
 
     /// <inheritdoc />
-    public void Restart()
+    public virtual void Restart()
     {
         AL.SourceRewind(SourceHandle);
         StartPlaying();
@@ -307,7 +307,7 @@ public abstract class BaseAudioSource : IAudioSource
     }
 
     /// <inheritdoc />
-    public float PlaybackPosition
+    public virtual float PlaybackPosition
     {
         get
         {
