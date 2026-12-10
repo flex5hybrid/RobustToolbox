@@ -25,12 +25,24 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
         base.Initialize();
         Subs.CVar(_configuration, RtInfraCVars.SpritePoseIndex, SetPoseIndexEnabled, true);
         Subs.CVar(_configuration, RtInfraCVars.DirectPoseRows, enabled => _directPoseRows = enabled, true);
+        Subs.CVar(_configuration, RtInfraCVars.RenderPoseLerp, _ => QueuePoseBoundsUpdate());
     }
 
     public override void Shutdown()
     {
         _poses.Clear();
         base.Shutdown();
+    }
+
+    private void QueuePoseBoundsUpdate()
+    {
+        // Existing leaves need the new bounds even if the entity hasn't moved since the toggle.
+        var trees = AllEntityQuery<SpriteTreeComponent>();
+        while (trees.MoveNext(out var tree))
+        {
+            foreach (var entry in tree.Tree)
+                QueueTreeUpdate(entry.Uid, entry.Component, entry.Transform);
+        }
     }
 
     private void SetPoseIndexEnabled(bool enabled)
@@ -122,13 +134,8 @@ public sealed partial class SpriteTreeSystem : ComponentTreeSystem<SpriteTreeCom
         // every such pose: the circle swept by the bounds around the entity origin, grown by that distance.
         if (!entry.Transform.Anchored && XformSystem is TransformSystem { RenderPoseLerp: true })
         {
-            var radius = 0f;
-            foreach (var corner in new[] { bounds.BottomLeft, bounds.BottomRight, bounds.TopLeft, bounds.TopRight })
-            {
-                radius = MathF.Max(radius, (corner - pos).Length());
-            }
-
-            bounds = Box2.CenteredAround(pos, new Vector2(2 * (radius + TransformSystem.RenderPoseMargin)));
+            var extent = Vector2.Max(Vector2.Abs(bounds.BottomLeft - pos), Vector2.Abs(bounds.TopRight - pos));
+            bounds = Box2.CenteredAround(pos, new Vector2(2 * (extent.Length() + TransformSystem.RenderPoseMargin)));
         }
 
         return bounds;
