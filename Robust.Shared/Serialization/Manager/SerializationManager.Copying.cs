@@ -7,6 +7,7 @@ using Robust.Shared.Serialization.Manager.Definition;
 using Robust.Shared.Serialization.Manager.Exceptions;
 using Robust.Shared.Serialization.Markdown;
 using Robust.Shared.Serialization.TypeSerializers.Interfaces;
+using Robust.Shared.SimulationEnhanced;
 using Robust.Shared.Utility;
 #pragma warning disable CS0618 // Type or member is obsolete
 
@@ -72,6 +73,14 @@ public sealed partial class SerializationManager
     {
         static object ValueFactory(Type baseType, Type actualType, SerializationManager manager)
         {
+            if (SimOptions.DirectCopyDelegates)
+            {
+                // The same substitution as below for frozen collections.
+                var frozen = baseType.IsGenericType && baseType.GetGenericTypeDefinition() is var generic &&
+                             (generic == typeof(FrozenDictionary<,>) || generic == typeof(FrozenSet<>));
+                return BuildDirect<T>(frozen ? baseType : actualType, manager);
+            }
+
             var instanceParam = Expression.Constant(manager);
             var sourceParam = Expression.Parameter(baseType, "source");
             var targetParam = Expression.Parameter(baseType.MakeByRefType(), "target");

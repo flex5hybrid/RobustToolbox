@@ -48,4 +48,12 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> StateDeltaPooling =
         CVarDef.Create("sim.state_delta_pooling", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Serialization copy delegates (one per copied type, built the first time the type is copied, e.g. by entity
+    /// creation) are ordinary generic methods instead of compiled expression trees, which cost several milliseconds
+    /// per type. Read once at startup. Experimental, off by default.
+    /// </summary>
+    public static readonly CVarDef<bool> DirectCopyDelegates =
+        CVarDef.Create("sim.direct_copy_delegates", false, CVar.CLIENTONLY);
 }
