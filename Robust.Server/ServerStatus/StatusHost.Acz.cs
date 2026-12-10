@@ -9,6 +9,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using Robust.Shared;
+using Robust.Shared.Log;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using SharpZstd.Interop;
@@ -60,13 +61,23 @@ namespace Robust.Server.ServerStatus
         {
             using var _ = _aczLock.WaitGuard();
 
-            if (_aczPrepared == null)
+            if (!_aczPrepareAttempted)
                 return;
 
             _aczSawmill.Info(reason);
 
-            _aczPrepared = null;
+            Volatile.Write(ref _aczPrepared, null);
             _aczPrepareAttempted = false;
+        }
+
+        private void WarmAczOnStartup()
+        {
+            if (_cfg.GetCVar(CVars.AczPrepareOnStartup)
+                && string.IsNullOrEmpty(_cfg.GetCVar(CVars.BuildDownloadUrl))
+                && string.IsNullOrEmpty(_cfg.GetCVar(CVars.BuildManifestUrl)))
+            {
+                _ = PrepareAcz(background: true);
+            }
         }
 
         private async Task<bool> HandleAczManifest(IStatusHandlerContext context)
@@ -312,14 +323,18 @@ namespace Robust.Server.ServerStatus
         }
 
         // Only call this if the download URL is not available!
-        private async Task<AczManifestInfo?> PrepareAcz(bool optional = false)
+        private async Task<AczManifestInfo?> PrepareAcz(bool optional = false, bool background = false)
         {
+            // Requests that can skip build data should remain responsive during warmup.
+            if (optional)
+                return Volatile.Read(ref _aczPrepared);
+
             // Take the ACZ lock asynchronously
             await _aczLock.WaitAsync();
             try
             {
                 // Setting this now ensures that it won't fail repeatedly on exceptions/etc.
-                if (_aczPrepareAttempted || optional)
+                if (_aczPrepareAttempted)
                     return _aczPrepared;
 
                 _aczPrepareAttempted = true;
@@ -343,18 +358,24 @@ namespace Robust.Server.ServerStatus
                     });
                     if (maybeData == null)
                     {
-                        _aczSawmill.Error("StatusHost PrepareAcz failed (server will not be usable from launcher!)");
+                        _aczSawmill.Log(background ? LogLevel.Warning : LogLevel.Error,
+                            "StatusHost could not prepare the client manifest.");
                         return null;
                     }
 
-                    _aczPrepared = maybeData;
+                    Volatile.Write(ref _aczPrepared, maybeData);
                     return maybeData;
                 }
                 catch (Exception e)
                 {
-                    _aczSawmill.Error(
-                        $"Exception in StatusHost PrepareAcz (server will not be usable from launcher!): {e}");
+                    _aczSawmill.Log(background ? LogLevel.Warning : LogLevel.Error,
+                        $"Exception preparing the client manifest: {e}");
                     return null;
+                }
+                finally
+                {
+                    if (background && _aczPrepared == null)
+                        _aczPrepareAttempted = false;
                 }
             }
             finally
