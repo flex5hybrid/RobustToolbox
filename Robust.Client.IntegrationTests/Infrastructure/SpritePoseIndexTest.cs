@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -15,6 +16,41 @@ namespace Robust.UnitTesting.Client.Infrastructure;
 
 public sealed class SpritePoseIndexTest : RobustIntegrationTest
 {
+    [Test]
+    public async Task RebuildsBoundsForStationarySpriteWhenRenderInterpolationChanges()
+    {
+        var client = StartClient();
+        await client.WaitPost(() =>
+        {
+            client.Resolve<IBaseClient>().StartSinglePlayer();
+            var entities = client.EntMan;
+            var map = entities.System<SharedMapSystem>().CreateMap(out var mapId);
+            var uid = entities.SpawnAttachedTo(null, new EntityCoordinates(map, Vector2.Zero));
+            var sprite = entities.AddComponent<SpriteComponent>(uid);
+            entities.System<SpriteSystem>().AddTextureLayer((uid, sprite), new ResPath("/Textures/noSprite.png"));
+
+            var cfg = client.Resolve<IConfigurationManager>();
+            var tree = entities.System<SpriteTreeSystem>();
+            var outsideSprite = new Box2(1.5f, -0.1f, 1.6f, 0.1f);
+            var results = new HashSet<Entity<SpriteComponent, TransformComponent>>();
+            try
+            {
+                foreach (var enabled in new[] { false, true, false })
+                {
+                    cfg.SetCVar(RtInfraCVars.RenderPoseLerp, enabled);
+                    tree.UpdateTreePositions();
+                    results.Clear();
+                    tree.QueryAabb(results, mapId, outsideSprite, approx: false);
+                    Assert.That(results.Count, Is.EqualTo(enabled ? 1 : 0));
+                }
+            }
+            finally
+            {
+                cfg.SetCVar(RtInfraCVars.RenderPoseLerp, false);
+            }
+        });
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task TracksParentMovementReparentingAndComponentReplacement(bool directRows)

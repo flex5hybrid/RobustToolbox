@@ -159,6 +159,11 @@ public sealed partial class TransformSystem
         if (!ChainHasRenderPose(component, component.MapUid ?? EntityUid.Invalid))
             return GetWorldPositionRotation(component);
 
+        return ComposeRenderWorldPose(component);
+    }
+
+    private (Vector2 WorldPosition, Angle WorldRotation) ComposeRenderWorldPose(TransformComponent component)
+    {
         var (pos, angle) = RenderLocal(component);
 
         while (component.ParentUid != component.MapUid && component.ParentUid.IsValid())
@@ -178,7 +183,7 @@ public sealed partial class TransformSystem
         if (!ChainHasRenderPose(component, component.MapUid ?? EntityUid.Invalid))
             return GetWorldPosition(component);
 
-        return GetRenderWorldPositionRotation(component).WorldPosition;
+        return ComposeRenderWorldPose(component).WorldPosition;
     }
 
     /// <summary>Map coordinates as drawn.</summary>
@@ -193,7 +198,7 @@ public sealed partial class TransformSystem
         if (!ChainHasRenderPose(component, component.MapUid ?? EntityUid.Invalid))
             return GetWorldMatrix(component);
 
-        var (pos, rot) = GetRenderWorldPositionRotation(component);
+        var (pos, rot) = ComposeRenderWorldPose(component);
         return Matrix3Helpers.CreateTransform(pos, rot);
     }
 
