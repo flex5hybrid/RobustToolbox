@@ -22,6 +22,8 @@ internal static class SimulationEnhancedSetup
                 DeltaStatePools.Clear();
         }, true);
 
+        SimOptions.DirectCopyDelegates = cfg.GetCVar(SimCVars.DirectCopyDelegates);
+
         // Event bus tables are built with the comparer chosen here; changing it later has no effect.
         SimOptions.EventTypeHandleKeys = cfg.GetCVar(SimCVars.EventTypeHandleKeys);
     }
