@@ -72,7 +72,7 @@ internal sealed partial class PvsSystem
     }
 
     /// <summary>
-    /// Update a chunk's world position. This is used to prioritize sending chunks that a closer to players.
+    /// Update a chunk's world position. This is used to prioritize sending chunks that are closer to players.
     /// </summary>
     private void UpdateChunkPosition(PvsChunk chunk)
     {
@@ -85,11 +85,11 @@ internal sealed partial class PvsSystem
             return;
         }
 
-        var xform = Transform(chunk.Root);
-        DebugTools.AssertEqual(chunk.Map.Owner, xform.MapUid);
-        chunk.InvWorldMatrix = xform.InvLocalMatrix;
-        var worldPos = Vector2.Transform(chunk.Centre, xform.LocalMatrix);
-        chunk.Position = new(worldPos, xform.MapID);
+        var transform = chunk.RootTransform;
+        DebugTools.AssertEqual(chunk.Map.Owner, transform.MapUid);
+        chunk.InvWorldMatrix = transform.InvLocalMatrix;
+        var worldPos = Vector2.Transform(chunk.Centre, transform.LocalMatrix);
+        chunk.Position = new(worldPos, transform.MapID);
         chunk.UpdateQueued = false;
     }
 
