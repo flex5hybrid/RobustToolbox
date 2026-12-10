@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using JetBrains.Annotations;
 using Prometheus;
 using Robust.Server.GameStates;
@@ -46,6 +47,11 @@ namespace Robust.Server.GameObjects
         private PvsSystem _pvs = default!;
         private Histogram? _tickUpdateHistogram;
         private Histogram.Child? _entityNetHistogram;
+        private delegate object SessionMessageFactory(EntitySessionEventArgs args, EntityEventArgs message);
+        private readonly Dictionary<Type, SessionMessageFactory> _sessionMessageFactories = new();
+        private static readonly MethodInfo SessionMessageFactoryMethod = typeof(ServerEntityManager)
+            .GetMethod(nameof(CreateSessionMessage), BindingFlags.Static | BindingFlags.NonPublic)!;
+
 
         public override void Initialize()
         {
@@ -268,9 +274,14 @@ namespace Robust.Server.GameObjects
                 {
                     case EntityMessageType.SystemMessage:
                         var msg = message.SystemMessage;
-                        var sessionType = typeof(EntitySessionMessage<>).MakeGenericType(msg.GetType());
-                        var sessionMsg =
-                            Activator.CreateInstance(sessionType, new EntitySessionEventArgs(player), msg)!;
+                        var type = msg.GetType();
+                        if (!_sessionMessageFactories.TryGetValue(type, out var factory))
+                        {
+                            factory = SessionMessageFactoryMethod.MakeGenericMethod(type).CreateDelegate<SessionMessageFactory>();
+                            _sessionMessageFactories.Add(type, factory);
+                        }
+
+                        var sessionMsg = factory(new EntitySessionEventArgs(player), msg);
                         ReceivedSystemMessage?.Invoke(this, msg);
                         ReceivedSystemMessage?.Invoke(this, sessionMsg);
                         return;
@@ -283,6 +294,10 @@ namespace Robust.Server.GameObjects
             }
 #endif
         }
+
+        private static object CreateSessionMessage<T>(EntitySessionEventArgs args, EntityEventArgs message)
+            where T : EntityEventArgs
+            => new EntitySessionMessage<T>(args, (T) message);
 
         private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs args)
         {
