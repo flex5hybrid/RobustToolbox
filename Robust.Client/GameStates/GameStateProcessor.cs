@@ -108,7 +108,9 @@ namespace Robust.Client.GameStates
             if (!WaitingForFull)
             {
                 // This is a good state that we will be using.
-                TryAdd(state);
+                if (!TryAdd(state))
+                    return false;
+
                 if (Logging)
                     _logger.Debug($"Received New GameState: lastRealTick={_timing.LastRealTick}, fSeq={state.FromSequence}, tSeq={state.ToSequence}, sz={state.PayloadSize}, buf={_stateBuffer.Count}");
                 return true;
@@ -132,16 +134,15 @@ namespace Robust.Client.GameStates
                 return false;
             }
 
-            TryAdd(state);
-            return true;
+            return TryAdd(state);
         }
 
-        public void TryAdd(GameState state)
+        private bool TryAdd(GameState state)
         {
             if (_stateBuffer.Count < MaxBufferSize)
             {
                 _stateBuffer.Add(state);
-                return;
+                return true;
             }
 
             // This can happen if a required state gets dropped somehow and the client keeps receiving future
@@ -168,6 +169,7 @@ Had full state: {LastFullState != null}"
 #endif
 
             _state.RequestFullState();
+            return false;
         }
 
         /// <summary>
@@ -566,7 +568,8 @@ Had full state: {LastFullState != null}"
                     if (state.ToSequence > nextTick && state.FromSequence <= nextTick)
                     {
                         foundState = true;
-                        nextTick += 1;
+                        // This delta covers every tick through ToSequence. Count its coverage in one step.
+                        nextTick = state.ToSequence;
                     }
                 }
 
