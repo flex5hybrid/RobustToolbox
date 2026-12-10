@@ -23,6 +23,109 @@ internal sealed class AudioSource : BaseAudioSource
         SourceStream = sourceStream;
     }
 
+    // RuCM Simulation Enhanced (sim.audio_async_decode): while the samples are being decoded the source has no buffer.
+    // What playback was asked to do meanwhile is remembered here; every other parameter is set on the source as usual.
+    private bool _waiting;
+    private bool _waitingPlay;
+    private float _waitingPosition;
+
+    internal void WaitForBuffer()
+    {
+        _waiting = true;
+    }
+
+    /// <summary>The samples are there (or, if <paramref name="buffer"/> is 0, could not be decoded).</summary>
+    internal void BufferReady(int buffer)
+    {
+        if (!_waiting || _isDisposed())
+            return;
+
+        _waiting = false;
+        if (buffer == 0)
+            return;
+
+        AL.Source(SourceHandle, ALSourcei.Buffer, buffer);
+        Master._checkAlError();
+
+        if (_waitingPosition > 0f)
+            PlaybackPosition = _waitingPosition;
+
+        if (_waitingPlay)
+            Playing = true;
+    }
+
+    /// <inheritdoc />
+    public override bool Playing
+    {
+        get
+        {
+            if (!_waiting)
+                return base.Playing;
+
+            _checkDisposed();
+            return _waitingPlay;
+        }
+        set
+        {
+            if (!_waiting)
+            {
+                base.Playing = value;
+                return;
+            }
+
+            _checkDisposed();
+            _waitingPlay = value;
+            if (!value)
+                _waitingPosition = 0f; // AL_STOPPED: playing again starts from the beginning.
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Pause()
+    {
+        if (_waiting)
+            _waitingPlay = false;
+        else
+            base.Pause();
+    }
+
+    /// <inheritdoc />
+    public override void Restart()
+    {
+        if (!_waiting)
+        {
+            base.Restart();
+            return;
+        }
+
+        _waitingPosition = 0f;
+        _waitingPlay = true;
+    }
+
+    /// <inheritdoc />
+    public override float PlaybackPosition
+    {
+        get
+        {
+            if (!_waiting)
+                return base.PlaybackPosition;
+
+            _checkDisposed();
+            return _waitingPosition;
+        }
+        set
+        {
+            if (!_waiting)
+            {
+                base.PlaybackPosition = value;
+                return;
+            }
+
+            _checkDisposed();
+            _waitingPosition = MathF.Max(value, 0f);
+        }
+    }
+
     /// <inheritdoc />
     public override Vector2 Position
     {

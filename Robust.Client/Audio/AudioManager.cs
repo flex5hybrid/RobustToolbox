@@ -387,6 +387,9 @@ internal sealed partial class AudioManager : IAudioInternal
     {
         public readonly int BufferHandle;
 
+        /// <summary>Sources waiting for the samples; null once the buffer has them.</summary>
+        public List<WeakReference<AudioSource>>? Waiting;
+
         public LoadedAudioSample(int bufferHandle)
         {
             BufferHandle = bufferHandle;

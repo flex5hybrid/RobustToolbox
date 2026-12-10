@@ -13,6 +13,8 @@ internal partial class AudioManager
 
     public void FlushALDisposeQueues()
     {
+        FlushDecodedAudio();
+
         // Clear out finalized audio sources.
         while (_sourceDisposeQueue.TryDequeue(out var handles))
         {
