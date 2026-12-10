@@ -1,3 +1,4 @@
+using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
@@ -18,6 +19,8 @@ namespace Robust.Client.Physics;
 public sealed partial class PhysicsSystem
 {
     private HashSet<EntityUid> _toUpdate = new();
+    private readonly List<Contact> _resetContacts = new();
+    private readonly HashSet<Contact> _sharedResetContacts = new(ReferenceEqualityComparer.Instance);
 
     public override void Initialize()
     {
@@ -90,22 +93,37 @@ public sealed partial class PhysicsSystem
         // existing collision, and will not raise a new collision started event. Therefore, we first need to update
         // existing contacts for predicted entities before performing any actual prediction.
 
-        var contacts = new List<Contact>();
-
         var enumerator = AllEntityQuery<PredictedPhysicsComponent, PhysicsComponent, TransformComponent>();
         _broadphase.FindNewContacts();
 
-        while (enumerator.MoveNext(out _, out var physics, out var xform))
+        try
         {
-            DebugTools.Assert(physics.Predict);
+            while (enumerator.MoveNext(out _, out var physics, out var xform))
+            {
+                DebugTools.Assert(physics.Predict);
 
-            if (xform.MapUid is not { } map)
-                continue;
+                if (xform.MapUid == null)
+                    continue;
 
-            contacts.AddRange(physics.Contacts);
+                foreach (var contact in physics.Contacts)
+                {
+                    // A shared contact occurs in both bodies' lists. Keep the first occurrence and its order.
+                    if (contact.BodyA is { Predict: true } && contact.BodyB is { Predict: true }
+                        && !_sharedResetContacts.Add(contact))
+                        continue;
+
+                    _resetContacts.Add(contact);
+                }
+            }
+
+            if (_resetContacts.Count > 0)
+                UpdateIsTouching(_resetContacts);
         }
-
-        UpdateIsTouching(contacts);
+        finally
+        {
+            _resetContacts.Clear();
+            _sharedResetContacts.Clear();
+        }
     }
 
     /// <summary>
@@ -224,6 +242,7 @@ public sealed partial class PhysicsSystem
             RunContactEvents(Contact.GetContactStatus(contact, wasTouching), contact, points);
         }
 
+        Array.Clear(contacts, 0, index);
         ArrayPool<Contact>.Shared.Return(contacts);
     }
 }
