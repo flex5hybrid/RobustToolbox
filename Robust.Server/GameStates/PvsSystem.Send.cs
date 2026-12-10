@@ -40,10 +40,11 @@ internal sealed partial class PvsSystem
         data.StateStream = null;
 
         // PVS benchmarks use dummy sessions.
+        var channel = data.Session.Channel;
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-        if (data.Session.Channel is not DummyChannel)
+        if (channel is not DummyChannel)
         {
-            if (!data.Session.Channel.IsConnected)
+            if (!channel.IsConnected)
                 return;
 
             DebugTools.AssertNotEqual(stateStream, null);
@@ -55,17 +56,22 @@ internal sealed partial class PvsSystem
             };
 
             // CMU14: compress once before packet allocation, then release the borrowed buffer reference.
+            msg.CMUPrepare(compressionBuffer!);
             try
             {
-                msg.CMUPrepare(compressionBuffer!);
-                _netMan.ServerSendMessage(msg, data.Session.Channel);
+                _netMan.ServerSendMessage(msg, channel);
+            }
+            catch (InvalidOperationException) when (!channel.IsConnected)
+            {
+                // A disconnect can race the check above. There is no state to retire for this send.
+                return;
             }
             finally
             {
                 msg.CMUReleasePrepared();
             }
             // The channel can disconnect between our check and the network manager's check.
-            if (msg.HasWritten && msg.ShouldSendReliably())
+            if (channel.IsConnected && msg.HasWritten && msg.ShouldSendReliably())
             {
                 data.RequestedFull = false;
                 lock (PendingAcks)

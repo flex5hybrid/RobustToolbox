@@ -18,6 +18,11 @@ internal sealed class PvsChunk
     public Entity<MetaDataComponent> Root;
 
     /// <summary>
+    /// The root's required transform, resolved when this pooled chunk is initialized.
+    /// </summary>
+    public TransformComponent RootTransform { get; private set; } = default!;
+
+    /// <summary>
     /// The map that this grid is on. Tis might be the same entity as <see cref="Root"/>.
     /// </summary>
     public Entity<MetaDataComponent> Map;
@@ -114,6 +119,7 @@ internal sealed class PvsChunk
             throw new InvalidOperationException($"Root {root} does not exist");
         }
         Root = (root, rootMeta);
+        RootTransform = rootXform;
 
         if (!meta.TryGetComponent(rootXform.MapUid, out var mapMeta))
         {
@@ -288,6 +294,7 @@ internal sealed class PvsChunk
     public void Wipe()
     {
         Root = default;
+        RootTransform = default!;
         Map = default;
         Location = default;
         Children.Clear();
