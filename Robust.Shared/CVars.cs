@@ -1824,6 +1824,12 @@ namespace Robust.Shared
          */
 
         /// <summary>
+        /// Prepare the server-generated client manifest in the background when the status host starts.
+        /// </summary>
+        public static readonly CVarDef<bool> AczPrepareOnStartup =
+            CVarDef.Create("acz.prepare_on_startup", false, CVar.SERVERONLY);
+
+        /// <summary>
         /// Whether to use stream compression instead of per-file compression when transmitting ACZ data.
         /// Enabling stream compression significantly reduces bandwidth usage of downloads,
         /// but increases server and launcher CPU load. It also makes final files stored on the client compressed less.
