@@ -43,7 +43,7 @@ public sealed partial class ReplayLoadCommand : BaseReplayCommand
             return;
         }
 
-        var file = new ResPath(_cfg.GetCVar(CVars.ReplayDirectory)) / args[0];
+        var file = GetReplayPath(args[0]);
         if (!_resMan.UserData.Exists(file))
         {
             shell.WriteError(Loc.GetString("cmd-error-file-not-found", ("file", file)));
@@ -61,11 +61,13 @@ public sealed partial class ReplayLoadCommand : BaseReplayCommand
         if (args.Length != 1)
             return CompletionResult.Empty;
 
-        var dir = new ResPath(_cfg.GetCVar(CVars.ReplayDirectory)) / args[0];
-        dir = dir.ToRootedPath();
+        var dir = GetReplayPath(args[0]);
         var opts = CompletionHelper.UserFilePath(dir.CanonPath, _resMan.UserData);
 
         return CompletionResult.FromHintOptions(opts, Loc.GetString("cmd-replay-load-hint"));
     }
+
+    private ResPath GetReplayPath(string path)
+        => new ResPath(_cfg.GetCVar(CVars.ReplayDirectory)).ToRootedPath() / path;
 }
 
