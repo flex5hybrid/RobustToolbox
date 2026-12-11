@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Robust.Server3D.Tests" />
     <ProjectReference Include="..\Robust.Shared3D\Robust.Shared3D.csproj" />
   </ItemGroup>
 
