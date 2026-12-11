@@ -27,7 +27,7 @@ public sealed partial class ReplayLoadManager
         return MergeStates(entState, list, set);
     }
 
-    private (List<ComponentChange>, HashSet<ushort>) GetImplicitData(string prototype)
+    internal (List<ComponentChange>, HashSet<ushort>) GetImplicitData(string prototype)
     {
         if (_implicitData.TryGetValue(prototype, out var result))
             return result;
@@ -37,7 +37,7 @@ public sealed partial class ReplayLoadManager
         _implicitData[prototype] = (list, set);
 
         var entCount = _entMan.EntityCount;
-        var uid = _entMan.Spawn(prototype);
+        var uid = _entMan.Spawn(prototype, doMapInit: false);
 
         foreach (var (netId, component) in _entMan.GetNetComponents(uid))
         {
