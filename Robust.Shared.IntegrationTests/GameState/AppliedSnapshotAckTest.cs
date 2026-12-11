@@ -128,7 +128,7 @@ public sealed class AppliedSnapshotAckTest : RobustIntegrationTest
         public int Applied;
         public long EncodedBytes;
 
-        protected override void OnEventSourceCreated(EventSource source)
+        protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source)
         {
             if (source.Name == "Robust.SnapshotDelivery")
                 EnableEvents(source, EventLevel.Informational);
