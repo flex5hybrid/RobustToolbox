@@ -28,7 +28,7 @@ class ClientPackageTest(unittest.TestCase):
                 sentinel.write_bytes(b"original")
 
                 def publish(rid, target, output):
-                    dest = Path(output)
+                    dest = Path(output).resolve()
                     self.assertIn(Path("release").resolve(), dest.parents)
                     dest.mkdir()
                     for name in ("Robust.Client.dll", "Robust.Client.deps.json", "Robust.Client.runtimeconfig.json"):

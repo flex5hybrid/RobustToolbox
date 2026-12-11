@@ -12,4 +12,4 @@ dotnet build "$probe/Viewport.csproj" -c Release "-p:ContentBin=$client" -o "$ou
 python -B "$probe/run.py" --product $RussianCM --content "$client/Content.Client.dll" --probe "$out/module/Content.Client.RussianCMViewportProbe.dll" --dotnet $sdk --engine $Engine --output "$out/scene" --scale 1.35
 ```
 
-Set `$RussianCM`, `$Engine` and `$out` to absolute paths. The source product and output must support hard links on the same volume. The output must be new. A successful run has two VIEWPORT_PASS records. For the negative control use the unpatched Content.Client assembly in the same scene.
+Set `$RussianCM`, `$Engine` and `$out` to absolute paths. Staging uses hard links when possible and copies across volumes. The output must be new. A successful run has two VIEWPORT_PASS records. For the negative control use the unpatched Content.Client assembly in the same scene.

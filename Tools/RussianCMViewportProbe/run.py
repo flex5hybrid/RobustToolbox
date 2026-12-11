@@ -1,5 +1,6 @@
 """Exercise the real RussianCM ScalingViewport in a disposable Windows desktop client."""
 import argparse
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -15,8 +16,16 @@ out = args.output.resolve()
 out.mkdir(parents=True, exist_ok=False)
 for name in ("Resources", "RobustToolbox", "Content.CMU", "Content.RUMC"):
     subprocess.run(["cmd", "/c", "mklink", "/J", str(out / name), str(args.product.resolve() / name)], check=True)
+def link_or_copy(source, destination):
+    try:
+        os.link(source, destination)
+    except OSError as err:
+        if err.errno not in (errno.EXDEV, errno.EPERM, errno.EACCES):
+            raise
+        shutil.copy2(source, destination)
+
 dest = out / "bin/Content.Client"
-shutil.copytree(args.product / "bin/Content.Client", dest, copy_function=os.link,
+shutil.copytree(args.product / "bin/Content.Client", dest, copy_function=link_or_copy,
                 ignore=shutil.ignore_patterns("user_data", "logs", "Content.Client.dll", "Content.Client.pdb"))
 if args.engine:
     for assembly in (args.engine / "bin/Client").glob("Robust.*.dll"):

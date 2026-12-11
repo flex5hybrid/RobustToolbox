@@ -158,7 +158,7 @@ def percentile(values, ratio):
     return sorted(values)[math.ceil(len(values) * ratio) - 1]
 
 
-def summarize(folder, log):
+def summarize(folder, log, *, samples=None):
     begin = int(re.search(r"BEGIN (\d+)", log)[1])
     end = int(re.search(r"END (\d+)", log)[1])
     sessions = {name.rsplit("@", 1)[-1]: uid for name, uid in
@@ -197,6 +197,8 @@ def summarize(folder, log):
             index = bisect.bisect_left(confirmed, (seq, 0))
             if index < len(confirmed):
                 input_delays.append((confirmed[index][1] - ts) / 10000)
+        if samples is not None:
+            samples[role] = {"input": input_delays, "delivery": delays, "interval": intervals}
         sequences = {seq for seq, _ in issued}
         with (folder / "server.csv").open() as source:
             dispatched = [int(row["sequence"]) for row in csv.DictReader(source)

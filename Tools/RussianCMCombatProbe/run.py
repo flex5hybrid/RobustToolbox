@@ -1,5 +1,6 @@
 """Run a timed Savannah firefight in a disposable Windows product with a real headless observer."""
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -31,9 +32,17 @@ product = out / "product"
 product.mkdir()
 for name in ("Resources", "RobustToolbox", "Content.CMU", "Content.RUMC"):
     subprocess.run(["cmd", "/c", "mklink", "/J", str(product / name), str(args.product.resolve() / name)], check=True)
+def link_or_copy(source, destination):
+    try:
+        os.link(source, destination)
+    except OSError as err:
+        if err.errno not in (errno.EXDEV, errno.EPERM, errno.EACCES):
+            raise
+        shutil.copy2(source, destination)
+
 for role in ("Server", "Client"):
     name = "Content." + role
-    shutil.copytree(args.product / "bin" / name, product / "bin" / name, copy_function=os.link,
+    shutil.copytree(args.product / "bin" / name, product / "bin" / name, copy_function=link_or_copy,
                     ignore=shutil.ignore_patterns("user_data", "logs"))
 def overlay(source, destination):
     # The disposable product uses hard links. Replacing a file must create a new inode.
