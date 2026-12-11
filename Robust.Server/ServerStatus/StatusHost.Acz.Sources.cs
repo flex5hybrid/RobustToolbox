@@ -64,11 +64,15 @@ internal sealed partial class StatusHost
             var compressBuffer = ZStd.CompressBound(manifestData.Length);
             var compressed = ArrayPool<byte>.Shared.Rent(compressBuffer);
 
-            var size = ZStd.Compress(compressed, manifestData, manifestCompressLevel);
-
-            manifestData = compressed[..size];
-
-            ArrayPool<byte>.Shared.Return(compressed);
+            try
+            {
+                var size = ZStd.Compress(compressed, manifestData, manifestCompressLevel);
+                manifestData = compressed[..size];
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(compressed);
+            }
 
             _aczSawmill.Debug(
                 "ACZ manifest compression: {ManifestSize} -> {ManifestSizeCompressed} ({ManifestSizeRatio} ratio)",

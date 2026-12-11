@@ -61,7 +61,7 @@ namespace Robust.Client.GameStates
             set
             {
                 _maxBufferSize = Math.Max(value, MinimumMaxBufferSize);
-                _stateBuffer.EnsureCapacity(value);
+                _stateBuffer.EnsureCapacity(_maxBufferSize);
             }
         }
 
@@ -195,7 +195,7 @@ Had full state: {LastFullState != null}"
             return applyNextState;
         }
 
-        public void UpdateFullRep(GameState state, bool cloneDelta = false)
+        public void UpdateFullRep(GameState state, bool cloneDelta = false, bool requireBaseline = false)
         {
             // Note: the most recently received server state currently doesn't include pvs-leave messages (detaching
             // transform to null-space). This is because a client should never predict an entity being moved back from
@@ -248,6 +248,9 @@ Had full state: {LastFullState != null}"
                         //
                         // Without this, the client won't be able to reset predicted changes made to this component.
                         compData.Remove(change.NetID);
+                        if (requireBaseline)
+                            throw new InvalidOperationException(
+                                $"Missing full state for {entityState.NetEntity} component {change.NetID} on tick {state.ToSequence}.");
                         DebugTools.Assert("Received delta state without having received or constructed an implicit full state");
                         continue;
                     }

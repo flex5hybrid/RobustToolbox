@@ -810,7 +810,7 @@ namespace Robust.Client.GameStates
 
                 _timing.CurTick = _timing.LastRealTick = _timing.LastProcessedTick;
                 using (_prof.Group("FullRep"))
-                    _processor.UpdateFullRep(state);
+                    _processor.UpdateFullRep(state, requireBaseline: true);
                 using (_prof.Group("ApplyGameState"))
                     ApplyGameState(state, _timing.LastProcessedTick < target ? null : next);
 
@@ -1098,7 +1098,7 @@ namespace Robust.Client.GameStates
 
             // Without a server (e.g., during replay playback) there is nobody to request a full state from, and
             // raising OnStateError (which pops open the debug console) for every error while scrubbing is just noise.
-            if (!_network.IsConnected)
+            if (!_network.IsConnected || _processor.WaitingForFull)
                 return;
 
             try

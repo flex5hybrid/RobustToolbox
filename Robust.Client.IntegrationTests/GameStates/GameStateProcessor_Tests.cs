@@ -51,6 +51,9 @@ namespace Robust.UnitTesting.Client.GameStates
             if (!waitingForFull)
                 processor.OnFullStateReceived();
 
+            processor.MaxBufferSize = -1;
+            Assert.That(processor.MaxBufferSize, Is.EqualTo(GameStateProcessor.MinimumMaxBufferSize));
+
             for (var tick = 1u; tick <= processor.MaxBufferSize; tick++)
                 Assert.That(processor.AddNewState(GameStateFactory(tick, tick + 1)), Is.True);
 
@@ -60,6 +63,20 @@ namespace Robust.UnitTesting.Client.GameStates
             Assert.That(processor.StateCount, Is.Zero);
             Assert.That(processor.WaitingForFull, Is.True);
             Assert.That(processor.AddNewState(GameStateFactory(0, finalTick + 2)), Is.True);
+        }
+
+        [Test]
+        public void LiveSnapshotRequiresAFullComponentBeforeItsDelta()
+        {
+            var processor = new GameStateProcessor(Mock.Of<IClientGameStateManager>(),
+                Mock.Of<IClientGameTiming>(), Mock.Of<ISawmill>());
+            var tick = new GameTick(7);
+            var change = new ComponentChange(1, new TransformComponentDeltaState { ChangedFields = 1 }, tick);
+            var entity = new EntityState(new(9), new[] { change }, tick);
+            var state = new GameState(new(6), tick, 0, new[] { entity }, Array.Empty<SessionState>(),
+                Array.Empty<NetEntity>());
+            Assert.Throws<InvalidOperationException>(() => processor.UpdateFullRep(state, requireBaseline: true));
+            Assert.That(processor.GetFullRep()[entity.NetEntity], Is.Empty);
         }
 
         [Test]

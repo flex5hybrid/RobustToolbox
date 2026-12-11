@@ -161,11 +161,23 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void GetAllEntityStates(PvsSession pvsSession)
     {
+        var toSend = _uidSetPool.Get();
+        try
+        {
+            CollectAllEntityStates(pvsSession, toSend);
+        }
+        finally
+        {
+            _uidSetPool.Return(toSend);
+        }
+    }
+
+    private void CollectAllEntityStates(PvsSession pvsSession, HashSet<EntityUid> toSend)
+    {
         var session = pvsSession.Session;
         var toTick = _gameTiming.CurTick;
         var fromTick = pvsSession.FromTick;
 
-        var toSend = _uidSetPool.Get();
         var chunkStates = pvsSession.CMUChunkStates; // CMU14: retain ordering scratch across replay/non-culling ticks.
         DebugTools.Assert(toSend.Count == 0);
         bool enumerateAll = fromTick == GameTick.Zero;
@@ -216,8 +228,9 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
         }
         else
         {
-            for (var i = fromTick.Value + 1; i <= toTick.Value; i++)
+            for (var i = fromTick.Value; i < toTick.Value;)
             {
+                i++;
                 if (!TryGetDirtyEntities(new GameTick(i), out var add, out var dirty))
                 {
                     // This should be unreachable if `enumerateAll` is false.
@@ -272,7 +285,6 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
 
         pvsSession.States.AddRange(chunkStates);
         chunkStates.Clear(); // CMU14: ownership moved to States, including exceptional cleanup.
-        _uidSetPool.Return(toSend);
     }
 
     private static void AddOrderedState(
