@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Content.$(Side).SnapshotProbe</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants Condition="'$(Side)' == 'Server'">$(DefineConstants);SERVER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Probe.cs" />
+    <Reference Include="Content.Shared.SnapshotProbe" HintPath="$(PulseBin)/Content.Shared.SnapshotProbe.dll" Private="false" />
+    <Reference Include="Robust.Shared" HintPath="$(EngineBin)/Robust.Shared.dll" Private="false" />
+    <Reference Include="Robust.Shared.Maths" HintPath="$(EngineBin)/Robust.Shared.Maths.dll" Private="false" />
+    <Reference Include="Robust.$(Side)" HintPath="$(EngineBin)/Robust.$(Side).dll" Private="false" />
+  </ItemGroup>
+</Project>
