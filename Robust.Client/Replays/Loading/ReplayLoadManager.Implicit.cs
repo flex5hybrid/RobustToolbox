@@ -27,7 +27,7 @@ public sealed partial class ReplayLoadManager
         return MergeStates(entState, list, set);
     }
 
-    private (List<ComponentChange>, HashSet<ushort>) GetImplicitData(string prototype)
+    internal (List<ComponentChange>, HashSet<ushort>) GetImplicitData(string prototype)
     {
         if (_implicitData.TryGetValue(prototype, out var result))
             return result;
