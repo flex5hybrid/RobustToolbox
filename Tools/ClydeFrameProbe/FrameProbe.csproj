@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Content.Client.ClydeFrameProbe</AssemblyName>
+    <EngineBin Condition="'$(EngineBin)' == ''">$(MSBuildThisFileDirectory)../../bin/Client</EngineBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Robust.Client" HintPath="$(EngineBin)/Robust.Client.dll" Private="false" />
+    <Reference Include="Robust.Shared" HintPath="$(EngineBin)/Robust.Shared.dll" Private="false" />
+    <Reference Include="Robust.Shared.Maths" HintPath="$(EngineBin)/Robust.Shared.Maths.dll" Private="false" />
+    <Reference Include="SixLabors.ImageSharp" HintPath="$(EngineBin)/SixLabors.ImageSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>
