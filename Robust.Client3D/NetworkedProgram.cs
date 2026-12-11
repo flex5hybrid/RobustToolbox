@@ -382,7 +382,7 @@ internal static class NetworkedProgram
                     MathF.Sin(pitch)));
                 var cameraTarget = predictor.Position + Vector3.UnitZ * 0.35f;
                 var cameraDirection = -lookDirection;
-                var cameraDistance = ResolveCameraDistance(
+                var cameraDistance = CameraCollision3D.ResolveDistance(
                     cameraTarget,
                     cameraDirection,
                     3.5f,
@@ -490,22 +490,7 @@ internal static class NetworkedProgram
         }
     }
 
-    private static float ResolveCameraDistance(
-        Vector3 target,
-        Vector3 direction,
-        float desiredDistance,
-        IReadOnlyList<Box3> collisionBounds)
-    {
-        var ray = new Ray3(target, direction);
-        var distance = desiredDistance;
-        foreach (var bounds in collisionBounds)
-        {
-            if (ray.TryIntersect(bounds, out var hitDistance) && hitDistance <= desiredDistance)
-                distance = MathF.Min(distance, MathF.Max(0.4f, hitDistance - 0.08f));
-        }
 
-        return distance;
-    }
 
     private static unsafe void DrawWorld(
         WorldDefinition3D world,
