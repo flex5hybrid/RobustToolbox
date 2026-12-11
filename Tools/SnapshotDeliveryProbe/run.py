@@ -3,6 +3,7 @@
 import argparse
 import bisect
 import csv
+from contextlib import contextmanager
 import errno
 import heapq
 import json
@@ -19,8 +20,23 @@ import threading
 import time
 
 
+@contextmanager
+def relay_timer():
+    if os.name != "nt":
+        yield
+        return
+    import ctypes
+    timer = ctypes.windll.winmm
+    active = timer.timeBeginPeriod(1) == 0
+    try:
+        yield
+    finally:
+        if active:
+            timer.timeEndPeriod(1)
+
+
 class Relay(threading.Thread):
-    def __init__(self, server_port):
+    def __init__(self, server_port, seed=297):
         super().__init__(daemon=True)
         self.backend = ("127.0.0.1", server_port)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -28,33 +44,63 @@ class Relay(threading.Thread):
         self.port = self.sock.getsockname()[1]
         self.finished = threading.Event()
         self.drops = 0
+        self.seed = seed
+        self.lateness_ms = []
 
     def run(self):
-        rng = random.Random(297)
+        rng = random.Random(self.seed)
         queue = []
-        client = None
+        condition = threading.Condition()
         serial = 0
-        with self.sock:
-            while not self.finished.is_set():
-                now = time.monotonic()
-                while queue and queue[0][0] <= now:
-                    _, _, target, blob = heapq.heappop(queue)
+
+        def deliver():
+            with relay_timer():
+                while not self.finished.is_set():
+                    with condition:
+                        if not queue:
+                            condition.wait(.1)
+                            continue
+                        due, _, target, blob = queue[0]
+                        remaining = due - time.perf_counter()
+                        if remaining <= 0:
+                            heapq.heappop(queue)
+                    if remaining > 0:
+                        # Windows socket-select timeouts can overshoot by a full scheduler quantum.
+                        # Sleep on the high-resolution Python timer and recheck when jitter reorders packets.
+                        time.sleep(min(.001, remaining))
+                        continue
+                    self.lateness_ms.append((time.perf_counter() - due) * 1000)
                     self.sock.sendto(blob, target)
-                timeout = max(0, min(.01, queue[0][0] - now)) if queue else .01
-                if not select.select([self.sock], [], [], timeout)[0]:
-                    continue
-                try:
-                    blob, addr = self.sock.recvfrom(65535)
-                except ConnectionResetError:
-                    continue
-                if addr != self.backend:
-                    client = addr
-                target = client if addr == self.backend else self.backend
-                if rng.random() < .01:
-                    self.drops += 1
-                elif target:
-                    serial += 1
-                    heapq.heappush(queue, (time.monotonic() + rng.uniform(.032, .048), serial, target, blob))
+
+        client = None
+        with self.sock:
+            sender = threading.Thread(target=deliver)
+            sender.start()
+            try:
+                while not self.finished.is_set():
+                    if not select.select([self.sock], [], [], .1)[0]:
+                        continue
+                    try:
+                        blob, addr = self.sock.recvfrom(65535)
+                    except ConnectionResetError:
+                        continue
+                    received = time.perf_counter()
+                    if addr != self.backend:
+                        client = addr
+                    target = client if addr == self.backend else self.backend
+                    if rng.random() < .01:
+                        self.drops += 1
+                    elif target:
+                        serial += 1
+                        due = received + rng.uniform(.032, .048)
+                        with condition:
+                            heapq.heappush(queue, (due, serial, target, blob))
+                            condition.notify()
+            finally:
+                self.finished.set()
+                with condition:
+                    condition.notify()
+                sender.join()
 
 
 def spawn(args, directory, log, env):
@@ -151,6 +197,12 @@ def summarize(folder, log):
             index = bisect.bisect_left(confirmed, (seq, 0))
             if index < len(confirmed):
                 input_delays.append((confirmed[index][1] - ts) / 10000)
+        sequences = {seq for seq, _ in issued}
+        with (folder / "server.csv").open() as source:
+            dispatched = [int(row["sequence"]) for row in csv.DictReader(source)
+                          if row["event"] == "9" and row["session"] == user and row.get("sequence")
+                          and int(row["sequence"]) in sequences]
+        late = sum(f"localhost@{role}," in line and "Got late MsgEntity!" in line for line in log.splitlines())
         result[role] = dict(submitted=len(sent), admitted=len(incoming), applied=len(applied),
                             send_rejected=len(attempts) - len(sent),
                             bytes=sum(n for _, n in sent.values()), matched=len(delays),
@@ -158,16 +210,19 @@ def summarize(folder, log):
                             p95_submit_to_admit_ms=percentile(delays, .95),
                             p99_apply_interval_ms=percentile(intervals, .99),
                             input_issued=len(issued), input_confirmed=len(input_delays),
+                            input_unconfirmed=len(issued) - len(input_delays), late_messages_whole_run=late,
+                            dispatched_inputs=len(set(dispatched)) if dispatched else None,
+                            duplicate_dispatches=len(dispatched) - len(set(dispatched)) if dispatched else None,
                             p95_input_to_confirmation_ms=percentile(input_delays, .95))
     return result
 
 
-def run(staged, modules, dotnet, folder, budget):
+def run(staged, modules, dotnet, folder, budget, *, low_latency=False, seed=297):
     folder.mkdir()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    relay = Relay(port)
+    relay = Relay(port, seed)
     relay.start()
     env = dict(os.environ, DOTNET_ROOT=str(dotnet.parent), DOTNET_PROCESSOR_COUNT="4")
     processes = []
@@ -182,9 +237,14 @@ def run(staged, modules, dotnet, folder, budget):
             args = [str(dotnet), str(engine / "bin" / side / f"Robust.{side}.dll")]
             if role == "server":
                 args += ["--config-file", str(config), "--data-dir", str(folder / "data")]
+                if low_latency:
+                    args += ["--cvar", "net.fragment_movement=true"]
             else:
                 args += ["--headless", "--self-contained", "--username", role, "--connect",
                          "--connect-address", "127.0.0.1:" + str(relay.port if role == "slow" else port)]
+                if low_latency:
+                    args += ["--cvar", "net.prompt_input=true", "--cvar", "net.buffer_size=0",
+                             "--cvar", "net.predict_lag_bias=0", "--cvar", "net.predict_tick_bias=2"]
             process = spawn(args, engine, folder / (role + ".log"), env)
             processes.append(process)
             if role == "server":
@@ -195,6 +255,12 @@ def run(staged, modules, dotnet, folder, budget):
                                  str(folder / (role + ".csv"))], folder, folder / (role + "-trace.log"), env))
         wait_for(processes[0], folder / "server.log", "END ", 150)
         time.sleep(8)
+        for trace in traces:
+            trace.stdin.write(b"stop\n")
+            trace.stdin.flush()
+        for trace in traces:
+            if trace.wait(15) != 0:
+                raise RuntimeError("EventPipe collector failed before flushing the recording")
     finally:
         for proc in reversed(processes):
             stop(proc)
@@ -206,21 +272,34 @@ def run(staged, modules, dotnet, folder, budget):
             except subprocess.TimeoutExpired:
                 stop(proc)
     result = summarize(folder, (folder / "server.log").read_text(encoding="utf-8-sig", errors="replace"))
-    return dict(budget=budget, udp_dropped=relay.drops, **result)
+    return dict(budget=budget, udp_dropped=relay.drops, seed=seed, low_latency=low_latency,
+                p95_relay_overshoot_ms=percentile(relay.lateness_ms, .95), **result)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("engine", "modules", "dotnet", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--baseline-engine", type=Path, help="Compare default delivery with the opt-in profile using ABBA")
+    parser.add_argument("--repeat", type=int, default=1, help="Number of complete ABBA blocks")
     options = parser.parse_args()
+    if options.repeat < 1:
+        parser.error("--repeat must be positive")
     root = options.output.resolve()
     root.mkdir(parents=True)
     modules = options.modules.resolve()
     stage(options.engine.resolve(), modules, root / "stage")
     results = []
-    for index, budget in enumerate((0, 32768, 32768, 0), 1):
-        result = run(root / "stage", modules, options.dotnet.resolve(), root / f"run-{index}", budget)
+    if options.baseline_engine:
+        stage(options.baseline_engine.resolve(), modules, root / "baseline")
+    for index in range(4 * options.repeat):
+        variant = "ABBA"[index % 4]
+        tuning = bool(options.baseline_engine) and variant == "B"
+        staged = root / ("baseline" if options.baseline_engine and variant == "A" else "stage")
+        budget = 0 if options.baseline_engine else (0, 32768, 32768, 0)[index % 4]
+        result = run(staged, modules, options.dotnet.resolve(), root / f"run-{index + 1}", budget,
+                     low_latency=tuning, seed=297 + index // 4)
+        result["variant"] = variant
         results.append(result)
         (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         print(json.dumps(result), flush=True)

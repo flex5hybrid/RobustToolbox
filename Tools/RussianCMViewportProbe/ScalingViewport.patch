@@ -1,0 +1,89 @@
+From 0708092987a69008fc759c7bf47b1ac7d814476b Mon Sep 17 00:00:00 2001
+From: TheMaiji <51055875+TheMaiji@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 09:20:28 +0300
+Subject: [PATCH] Pick the visible frame through ScalingViewport and retain the
+ base eye for multi-Z
+
+---
+ Content.Client/Viewport/ScalingViewport.cs | 32 +++++++++++++++++-----
+ 1 file changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/Content.Client/Viewport/ScalingViewport.cs b/Content.Client/Viewport/ScalingViewport.cs
+index b9c196bd02..5bea2f1f4f 100644
+--- a/Content.Client/Viewport/ScalingViewport.cs
++++ b/Content.Client/Viewport/ScalingViewport.cs
+@@ -40,6 +40,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl
+         private ScalingViewportIgnoreDimension _ignoreDimension = ScalingViewportIgnoreDimension.None;
+         private int _fixedRenderScale = 1;
+         private TimeSpan _nextRenderAt;
++        private Matrix3x2 _inputPixelToWorld;
++        private Matrix3x2 _inputScreenToPixel;
++        private MapId _inputMap;
+ 
+         private readonly List<CopyPixelsDelegate<Rgba32>> _queuedScreenshots = new();
+ 
+@@ -195,6 +198,7 @@ protected override void Draw(IRenderHandle handle)
+                     _viewport!.ClearColor = Color.Black;
+                     RenderZSpritePass(_viewport);
+                 }
++                CaptureInputProjection();
+             }
+ 
+             if (_queuedScreenshots.Count != 0)
+@@ -213,6 +217,7 @@ protected override void Draw(IRenderHandle handle)
+             }
+ 
+             var drawBox = GetDrawBox();
++            Matrix3x2.Invert(GetLocalToScreenMatrix(), out _inputScreenToPixel);
+             var drawBoxGlobal = drawBox.Translated(GlobalPixelPosition);
+             _viewport.RenderScreenOverlaysBelow(handle, this, drawBoxGlobal);
+ 
+@@ -335,6 +340,7 @@ protected override void Resized()
+ 
+         private void InvalidateViewport()
+         {
++            _inputMap = MapId.Nullspace;
+             _viewport?.Dispose();
+             _viewport = null;
+             DisposeZLevelViewports();
+@@ -353,21 +359,33 @@ public MapCoordinates ScreenToMap(Vector2 coords)
+             return ProjectViewportLocalToMap(coords);
+         }
+ 
++        private void CaptureInputProjection()
++        {
++            var eye = GetInputProjectionEye(_eye, _viewport!.Eye);
++            _inputMap = eye?.Position.MapId ?? MapId.Nullspace;
++            if (eye == null)
++                return;
++
++            eye.GetViewMatrixInv(out var inverse, _viewport.RenderScale);
++            _inputPixelToWorld = Matrix3x2.CreateTranslation(-((Vector2) _viewport.Size) / 2f)
++                * Matrix3x2.CreateScale(1f / EyeManager.PixelsPerMeter, -1f / EyeManager.PixelsPerMeter)
++                * inverse;
++        }
++
+         /// <inheritdoc/>
+         public MapCoordinates PixelToMap(Vector2 coords)
+         {
+-            if (_eye == null)
++            if (_viewport == null || _inputMap == MapId.Nullspace || _eye?.Position.MapId != _inputMap)
+                 return default;
+ 
+-            EnsureViewportCreated();
+-
+-            Matrix3x2.Invert(GetLocalToScreenMatrix(), out var matrix);
+-            coords = Vector2.Transform(coords, matrix);
++            coords = Vector2.Transform(coords, _inputScreenToPixel);
++            if (coords.X < 0 || coords.Y < 0 || coords.X >= _viewport.Size.X || coords.Y >= _viewport.Size.Y)
++                return default;
+ 
+-            var ev = new PixelToMapEvent(coords, this, _viewport!);
++            var ev = new PixelToMapEvent(coords, this, _viewport);
+             _entityManager.EventBus.RaiseEvent(EventSource.Local, ref ev);
+ 
+-            return ProjectViewportLocalToMap(ev.VisiblePosition);
++            return new MapCoordinates(Vector2.Transform(ev.VisiblePosition, _inputPixelToWorld), _inputMap);
+         }
+ 
+         private MapCoordinates ProjectViewportLocalToMap(Vector2 coords)

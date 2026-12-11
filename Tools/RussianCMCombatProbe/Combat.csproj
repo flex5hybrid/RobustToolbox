@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Content.Server.RussianCMCombatProbe</AssemblyName>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Combat.cs" />
+    <Reference Include="Robust.Shared" HintPath="$(ContentBin)/Robust.Shared.dll" Private="false" />
+    <Reference Include="Robust.Shared.Maths" HintPath="$(ContentBin)/Robust.Shared.Maths.dll" Private="false" />
+    <Reference Include="Content.Shared" HintPath="$(ContentBin)/Content.Shared.dll" Private="false" />
+  </ItemGroup>
+</Project>

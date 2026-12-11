@@ -1,0 +1,40 @@
+From 483775c4fc33a5b6bb1caad5de5d5b74139d08f9 Mon Sep 17 00:00:00 2001
+From: TheMaiji <51055875+TheMaiji@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 09:20:29 +0300
+Subject: [PATCH] Remove duplicate Fluent messages reported at Savannah startup
+
+---
+ Content.CMU/Resources/Locale/en-US/CMU14/colony-economy.ftl | 4 ----
+ .../Resources/Locale/ru-RU/CMU14/jobs/weyu-executives.ftl   | 6 ------
+ 2 files changed, 10 deletions(-)
+
+diff --git a/Content.CMU/Resources/Locale/en-US/CMU14/colony-economy.ftl b/Content.CMU/Resources/Locale/en-US/CMU14/colony-economy.ftl
+index a7d55ce8fe..a364e3f809 100644
+--- a/Content.CMU/Resources/Locale/en-US/CMU14/colony-economy.ftl
++++ b/Content.CMU/Resources/Locale/en-US/CMU14/colony-economy.ftl
+@@ -252,7 +252,3 @@ cmu-cash-vendor-credit = CREDIT
+ cmu-cash-vendor-other = Other
+ 
+ # CMU14: industry trade tax
+-admin-console-trade-tax-section = -- Parcel Sales Tax --
+-admin-console-current-trade-tax = Current Parcel Sales Tax: { $percent }%
+-admin-console-trade-tax-description = Taken from what the drone pays for a parcel sold on a trade platform. That share goes to the colony budget, the rest to the seller.
+-admin-console-trade-tax-announcement = Colony parcel sales tax has been set to { $percent }%. That share of every parcel sold on a trade platform goes to the colony.
+diff --git a/Content.CMU/Resources/Locale/ru-RU/CMU14/jobs/weyu-executives.ftl b/Content.CMU/Resources/Locale/ru-RU/CMU14/jobs/weyu-executives.ftl
+index 85ec6aa37b..873da93854 100644
+--- a/Content.CMU/Resources/Locale/ru-RU/CMU14/jobs/weyu-executives.ftl
++++ b/Content.CMU/Resources/Locale/ru-RU/CMU14/jobs/weyu-executives.ftl
+@@ -49,12 +49,6 @@ cmu-directorate-protection-name-coordinator = Координатор охран
+ cmu-directorate-protection-description-coordinator = Возглавляйте группу охраны, сопровождающую прибывшего члена Директората Вейланд-Ютани.
+ cmu-directorate-protection-prefix-coordinator = КОД
+ 
+-cmu-weyuexec-description-legalsupervisor = Представитель юридической службы компании на объекте. Каждый риск должен быть задокументирован, каждый свидетель — получить форму, а всё сказанное рядом с вами считается официально зафиксированным.
+-cmu-weyuexec-name-legalspecialist = Юридический специалист Вейланд-Ютани
+ cmu-weyuexec-description-legalspecialist = Младший сотрудник юридической службы, прикомандированный к группе руководства. Вы носите бумаги, чтобы никому другому не пришлось признавать, что они вообще существуют.
+ cmu-weyuexec-prefix-sitedirector = ДИР
+ cmu-weyuexec-prefix-chiefexecutive = ГЕН. ДИР
+-
+-cmu-weyuexec-prefix-divisionmanager = МЕН
+-cmu-weyuexec-prefix-legalsupervisor = РУК
+-cmu-weyuexec-prefix-legalspecialist = СПЕЦ
+\ No newline at end of file
