@@ -15,6 +15,7 @@ using Robust.Shared.Maths;
 using Robust.Shared.Network;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Placement;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
 
@@ -270,6 +271,7 @@ namespace Robust.Server.Placement
             {
                 if (_entityManager.Deleted(entity)
                     || _entityManager.HasComponent<MapGridComponent>(entity)
+                  || _entityManager.HasComponent<PhysicsPlaneComponent>(entity)
                     || _entityManager.HasComponent<ActorComponent>(entity))
                     continue;
 

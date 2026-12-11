@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map.Components;
@@ -132,14 +133,21 @@ internal sealed partial class PvsSystem
 
     private void RefreshPlaneMembership(EntityUid root, TransformComponent transform)
     {
-        var meta = _metaQuery.GetComponent(root);
-        RemoveEntityFromChunk(root, meta);
-        if (transform.MapUid != root && transform.GridUid != root && !_planes.HasComponent(root))
-            HandleParentChange(root, transform, meta);
-        foreach (var child in transform._children)
+        _planeDescendants.Push((root, transform));
+        while (_planeDescendants.TryPop(out var entry))
         {
-            if (_xformQuery.TryGetComponent(child, out var childTransform))
-                RefreshPlaneMembership(child, childTransform);
+            var (uid, xform) = entry;
+            var meta = _metaQuery.GetComponent(uid);
+            RemoveEntityFromChunk(uid, meta);
+            if (xform.MapUid != uid && xform.GridUid != uid && !_planes.HasComponent(uid))
+                HandleParentChange(uid, xform, meta);
+            foreach (var child in xform._children)
+            {
+                if (_xformQuery.TryGetComponent(child, out var childTransform))
+                    _planeDescendants.Push((child, childTransform));
+            }
         }
     }
+
+    private readonly Stack<(EntityUid, TransformComponent)> _planeDescendants = new();
 }
