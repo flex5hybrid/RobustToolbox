@@ -76,7 +76,7 @@ internal sealed class SpawnCommand : ToolshedCommand
     [CommandImplementation("attached")]
     public EntityUid SpawnIn([PipedArgument] EntityUid target, EntProtoId proto)
     {
-        return Spawn(proto, new EntityCoordinates(target, Vector2.Zero));
+        return Spawn(proto, new EntityCoordinates(target, Vector3.Zero));
     }
 
     [CommandImplementation("attached")]

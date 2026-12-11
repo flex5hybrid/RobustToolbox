@@ -107,7 +107,7 @@ public abstract partial class SharedContainerSystem
 
         // Attach to new parent
         var oldParent = transform.ParentUid;
-        _transform.SetCoordinates(toInsert, transform, new EntityCoordinates(container.Owner, Vector2.Zero), Angle.Zero);
+        _transform.SetCoordinates(toInsert, transform, new EntityCoordinates(container.Owner, Vector3.Zero), Quaternion.Identity);
         transform.Broadphase = old;
 
         // the transform.AttachParent() could previously result in the flag being unset, so check that this hasn't happened.
@@ -128,8 +128,8 @@ public abstract partial class SharedContainerSystem
         DebugTools.Assert((meta.Flags & MetaDataFlags.InContainer) != 0, "invalid metadata flags after events");
         DebugTools.Assert(!transform.Anchored, "entity is anchored");
         DebugTools.AssertEqual(transform.ParentUid, container.Owner, "Wrong parent");
-        DebugTools.AssertEqual(transform.LocalPosition, Vector2.Zero);
-        DebugTools.Assert(MathHelper.CloseTo(transform.LocalRotation.Theta, Angle.Zero), "Angle is not zero");
+        DebugTools.AssertEqual(transform.LocalPosition, Vector3.Zero);
+        DebugTools.Assert(transform.LocalRotation.EqualsApprox(Quaternion.Identity), "Local rotation is not the identity");
         DebugTools.Assert(!PhysicsQuery.TryGetComponent(toInsert, out var phys) || (!phys.Awake && !phys.CanCollide), "Invalid physics");
 
         Dirty(container.Owner, container.Manager);

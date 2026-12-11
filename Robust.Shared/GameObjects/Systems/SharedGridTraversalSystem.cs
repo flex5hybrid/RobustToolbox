@@ -94,7 +94,7 @@ public sealed partial class SharedGridTraversalSystem : EntitySystem
 
         var mapPos = xform.ParentUid == xform.MapUid
             ? xform.LocalPosition
-            : Vector2.Transform(xform.LocalPosition, Transform(xform.ParentUid).LocalMatrix);
+            : _transform.GetWorldPosition(xform);
 
         // Change parent if necessary
         if (_mapSystem.TryFindGridAt(map, mapPos, out var gridUid, out _))

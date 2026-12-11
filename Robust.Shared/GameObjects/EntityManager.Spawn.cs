@@ -1,3 +1,4 @@
+using System.Numerics;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
 using System;
@@ -98,11 +99,14 @@ public partial class EntityManager
     }
 
     public virtual EntityUid SpawnAttachedTo(string? protoName, EntityCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default)
+        => SpawnAttachedTo(protoName, coordinates, SpatialMath.FromYaw(rotation), overrides);
+
+    public virtual EntityUid SpawnAttachedTo(string? protoName, EntityCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null)
     {
         if (!coordinates.IsValid(this))
             throw new InvalidOperationException($"Tried to spawn entity {protoName} on invalid coordinates {coordinates}.");
 
-        var entity = CreateEntityUninitialized(protoName, coordinates, overrides, rotation);
+        var entity = CreateEntityUninitialized(protoName, coordinates, orientation, overrides);
         InitializeAndStartEntity(entity, _xforms.GetMapId(coordinates));
         return entity;
     }
@@ -116,8 +120,11 @@ public partial class EntityManager
     }
 
     public virtual EntityUid Spawn(string? protoName, MapCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default!)
+        => Spawn(protoName, coordinates, SpatialMath.FromYaw(rotation), overrides);
+
+    public virtual EntityUid Spawn(string? protoName, MapCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null)
     {
-        var entity = CreateEntityUninitialized(protoName, coordinates, overrides, rotation);
+        var entity = CreateEntityUninitialized(protoName, coordinates, orientation, overrides);
         InitializeAndStartEntity(entity, coordinates.MapId);
         return entity;
     }
@@ -125,6 +132,10 @@ public partial class EntityManager
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public EntityUid SpawnAtPosition(string? protoName, EntityCoordinates coordinates, ComponentRegistry? overrides = null)
         => SpawnAtPosition(protoName, coordinates, _xforms.GetWorldRotation(coordinates.EntityId), overrides);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public EntityUid SpawnAtPosition(string? protoName, EntityCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null)
+        => Spawn(protoName, _xforms.ToMapCoordinates(coordinates), orientation, overrides);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public EntityUid SpawnAtPosition(string? protoName, EntityCoordinates coordinates, Angle rotation, ComponentRegistry? overrides = null)
