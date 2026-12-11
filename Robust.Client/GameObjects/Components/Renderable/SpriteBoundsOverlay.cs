@@ -72,7 +72,7 @@ namespace Robust.Client.GameObjects
             foreach (var entry in _renderTree.QueryAabb(currentMap, viewport))
             {
                 var (sprite, xform) = entry;
-                var (worldPos, worldRot) = _xformSystem.GetWorldPositionRotation(xform);
+                var (worldPos, worldRot) = _xformSystem.GetPhysicsPlanePose(entry.Uid);
                 var bounds = _spriteSystem.CalculateBounds((entry.Uid, sprite), worldPos, worldRot, args.Viewport.Eye?.Rotation ?? default);
 
                 // Get scaled down bounds used to indicate the "south" of a sprite.

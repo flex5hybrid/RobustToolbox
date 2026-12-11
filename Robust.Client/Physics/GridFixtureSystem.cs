@@ -96,7 +96,7 @@ namespace Robust.Client.Physics
                         if (!tuple.system._nodes.TryGetValue(uid, out var nodes))
                             return true;
 
-                        tuple.worldHandle.SetTransform(tuple.transform.GetWorldMatrix(uid));
+                        tuple.worldHandle.SetTransform(tuple.transform.GetPhysicsPlaneMatrix(uid));
                         var chunkEnumerator = _map.GetMapChunks(uid, grid, tuple.worldBounds);
 
                         while (chunkEnumerator.MoveNext(out var chunk))

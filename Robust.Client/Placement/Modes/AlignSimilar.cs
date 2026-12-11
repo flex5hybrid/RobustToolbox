@@ -53,7 +53,7 @@ namespace Robust.Client.Placement.Modes
 
             var closestBounds = component.BaseRSI.Size;
 
-            var closestPos = transformSys.GetWorldPosition(closestTransform);
+            var closestPos = transformSys.ToCoordinates(MouseCoords.EntityId, transformSys.GetMapCoordinates(closestTransform)).Position;
             var closestRect =
                 Box2.FromDimensions(
                     closestPos.X - closestBounds.X / 2f,
@@ -69,9 +69,9 @@ namespace Robust.Client.Placement.Modes
             };
 
             var closestSide =
-                (from Vector2 side in sides orderby (side - MouseCoords.Position).LengthSquared() select side).First();
+                (from Vector2 side in sides orderby (side - MouseCoords.Position.XY()).LengthSquared() select side).First();
 
-            MouseCoords = new EntityCoordinates(MouseCoords.EntityId, MouseCoords.Position);
+            MouseCoords = new EntityCoordinates(MouseCoords.EntityId, closestSide.WithZ(MouseCoords.Z));
         }
 
         public override bool IsValidPosition(EntityCoordinates position)

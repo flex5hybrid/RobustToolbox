@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Numerics;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.ViewVariables;
@@ -14,6 +15,10 @@ namespace Robust.Shared.Graphics
         private Vector2 _scale = Vector2.One / 2f;
         private Angle _rotation = Angle.Zero;
         private MapCoordinates _coords;
+
+        public EntityUid? PhysicsPlane { get; set; }
+        public PhysicsPlaneFrame PlaneFrame { get; set; } = PhysicsPlaneFrame.Identity;
+        public Vector2 PlanePosition => PlaneFrame.ProjectPoint(Position.Position);
 
         /// <inheritdoc />
         [ViewVariables]
@@ -64,9 +69,10 @@ namespace Robust.Shared.Graphics
         /// <inheritdoc />
         public void GetViewMatrix(out Matrix3x2 viewMatrix, Vector2 renderScale)
         {
+            var center = PlanePosition;
             viewMatrix = Matrix3Helpers.CreateInverseTransform(
-                _coords.Position.X + Offset.X,
-                _coords.Position.Y + Offset.Y,
+                center.X + Offset.X,
+                center.Y + Offset.Y,
                 (float)-Rotation.Theta,
                 1 / (_scale.X * renderScale.X),
                 1 / (_scale.Y * renderScale.Y));
@@ -74,9 +80,10 @@ namespace Robust.Shared.Graphics
 
         public void GetViewMatrixNoOffset(out Matrix3x2 viewMatrix, Vector2 renderScale)
         {
+            var center = PlanePosition;
             viewMatrix = Matrix3Helpers.CreateInverseTransform(
-                _coords.Position.X,
-                _coords.Position.Y,
+                center.X,
+                center.Y,
                 (float)-Rotation.Theta,
                 1 / (_scale.X * renderScale.X),
                 1 / (_scale.Y * renderScale.Y));
@@ -85,9 +92,10 @@ namespace Robust.Shared.Graphics
         /// <inheritdoc />
         public void GetViewMatrixInv(out Matrix3x2 viewMatrixInv, Vector2 renderScale)
         {
+            var center = PlanePosition;
             viewMatrixInv = Matrix3Helpers.CreateTransform(
-                _coords.Position.X + Offset.X,
-                _coords.Position.Y + Offset.Y,
+                center.X + Offset.X,
+                center.Y + Offset.Y,
                 (float)-Rotation.Theta,
                 1 / (_scale.X * renderScale.X),
                 1 / (_scale.Y * renderScale.Y));

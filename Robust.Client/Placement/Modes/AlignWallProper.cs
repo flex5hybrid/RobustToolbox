@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using Robust.Shared.Maths;
 using Robust.Shared.Map;
 
 namespace Robust.Client.Placement.Modes
@@ -23,7 +24,7 @@ namespace Robust.Client.Placement.Modes
                 return;
             }
 
-            var tileCoordinates = new EntityCoordinates(MouseCoords.EntityId, CurrentTile.GridIndices);
+            var tileCoordinates = new EntityCoordinates(MouseCoords.EntityId, new Vector3(CurrentTile.X, CurrentTile.Y, 0));
 
             var offsets = new Vector2[]
             {
@@ -34,7 +35,7 @@ namespace Robust.Client.Placement.Modes
             };
 
             var closestNode = offsets
-                .Select(o => tileCoordinates.Offset(o))
+                .Select(o => tileCoordinates.Offset(o.WithZ()))
                 .MinBy(node => node.TryDistance(pManager.EntityManager, MouseCoords, out var distance) ?
                     distance :
                     (float?) null);

@@ -30,7 +30,17 @@ public abstract partial class SharedTransformSystem
     }
 
     public Matrix3x2 GetPhysicsPlaneMatrix(EntityUid uid)
-        => GetPhysicsPlaneFrame(GetPhysicsPlane(uid)).GetPlanarMatrix(GetWorldMatrix(uid));
+    {
+        var plane = GetPhysicsPlane(uid);
+        var frame = plane.IsValid() ? GetPhysicsPlaneFrame(plane) : PhysicsPlaneFrame.Identity;
+        return frame.GetPlanarMatrix(GetWorldMatrix(uid));
+    }
+
+    public (Vector2 Position, Angle Rotation) GetPhysicsPlanePose(EntityUid uid)
+    {
+        var matrix = GetPhysicsPlaneMatrix(uid);
+        return (matrix.Translation, matrix.Rotation());
+    }
 
     public bool TryGetPhysicsPlaneMatrix(EntityUid uid, out Matrix3x2 matrix)
     {

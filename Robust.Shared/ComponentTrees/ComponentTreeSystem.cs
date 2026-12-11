@@ -350,6 +350,13 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
             GetIntersectingTrees(mapId, map.Value, worldAABB, ref trees);
     }
 
+    public ValueList<(EntityUid Uid, TTreeComp Comp)> GetIntersectingTrees(MapId mapId, EntityUid plane, Box2 bounds)
+    {
+        var trees = new ValueList<(EntityUid Uid, TTreeComp Comp)>();
+        GetIntersectingTrees(mapId, plane, bounds, ref trees);
+        return trees;
+    }
+
     /// <summary>Finds planar component trees intersecting bounds expressed in the selected plane.</summary>
     public void GetIntersectingTrees<TCollection>(MapId mapId, EntityUid plane, Box2 planeBounds, ref TCollection trees) where TCollection : ICollection<(EntityUid Uid, TTreeComp Comp)>
     {

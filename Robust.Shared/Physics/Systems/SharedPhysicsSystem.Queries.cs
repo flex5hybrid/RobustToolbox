@@ -35,17 +35,20 @@ namespace Robust.Shared.Physics.Systems
         /// <param name="approximate"></param>
         /// <returns>true if collides, false if not</returns>
         public bool TryCollideRect(Box2 collider, MapId mapId, bool approximate = true)
-        {
-            var state = (collider, mapId, found: false);
+            => EntityManager.System<SharedMapSystem>().TryGetMap(mapId, out var map) && TryCollideRect(collider, map.Value, approximate);
 
-            _broadphase.GetBroadphases(mapId,
+        public bool TryCollideRect(Box2 collider, EntityUid plane, bool approximate = true)
+        {
+            var state = (collider, plane, found: false);
+
+            _broadphase.GetBroadphases(plane,
                 collider,
                 broadphase =>
                 {
                     var gridCollider = _transform.GetInvPhysicsPlaneMatrix(broadphase.Owner).TransformBox(collider);
 
                     broadphase.Comp.StaticTree.QueryAabb(ref state,
-                        (ref (Box2 collider, MapId map, bool found) state, in FixtureProxy proxy) =>
+                        (ref (Box2 collider, EntityUid plane, bool found) state, in FixtureProxy proxy) =>
                         {
                             if (proxy.Fixture.CollisionLayer == 0x0)
                                 return true;
@@ -62,7 +65,7 @@ namespace Robust.Shared.Physics.Systems
                         approximate);
 
                     broadphase.Comp.DynamicTree.QueryAabb(ref state,
-                        (ref (Box2 collider, MapId map, bool found) state, in FixtureProxy proxy) =>
+                        (ref (Box2 collider, EntityUid plane, bool found) state, in FixtureProxy proxy) =>
                         {
                             if (proxy.Fixture.CollisionLayer == 0x0)
                                 return true;
@@ -414,13 +417,17 @@ namespace Robust.Shared.Physics.Systems
         /// <param name="ignoredEnt">A single entity that can be ignored by the RayCast. Useful if the ray starts inside the body of an entity.</param>
         /// <returns>The distance the ray traveled while colliding with entities</returns>
         public float IntersectRayPenetration(MapId mapId, CollisionRay ray, float maxLength, EntityUid? ignoredEnt = null)
+            => EntityManager.System<SharedMapSystem>().TryGetMap(mapId, out var map)
+                ? IntersectRayPenetration(map.Value, ray, maxLength, ignoredEnt) : 0f;
+
+        public float IntersectRayPenetration(EntityUid plane, CollisionRay ray, float maxLength, EntityUid? ignoredEnt = null)
         {
             var penetration = 0f;
             var endPoint = ray.Position + ray.Direction.Normalized() * maxLength;
             var rayBox = new Box2(Vector2.Min(ray.Position, endPoint),
                 Vector2.Max(ray.Position, endPoint));
 
-            _broadphase.GetBroadphases(mapId,
+            _broadphase.GetBroadphases(plane,
                 rayBox,
                 broadphase =>
                 {

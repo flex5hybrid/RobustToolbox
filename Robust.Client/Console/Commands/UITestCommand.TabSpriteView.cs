@@ -182,14 +182,14 @@ internal sealed partial class UITestControl
 
             entry = AddEntry("Local Rotation", (e, time) =>
             {
-                _xform.SetLocalRotation(e.Uid, Angle.FromDegrees(time * _degreesPerSecond), e.Transform);
+                _xform.SetLocalRotation(e.Uid, SpatialMath.FromYaw(Angle.FromDegrees(time * _degreesPerSecond)), e.Transform);
                 e.View.InvalidateMeasure();
             });
             added.Add(entry);
 
             entry = AddEntry("Local Rotation (NoRot)", (e, time) =>
             {
-                _xform.SetLocalRotation(e.Uid, Angle.FromDegrees(time * _degreesPerSecond), e.Transform);
+                _xform.SetLocalRotation(e.Uid, SpatialMath.FromYaw(Angle.FromDegrees(time * _degreesPerSecond)), e.Transform);
                 e.View.InvalidateMeasure();
             });
             entry.Sprite.NoRotation = true;
@@ -222,7 +222,7 @@ internal sealed partial class UITestControl
                 _sprite.SetScale((e.Uid, e.Sprite), Vector2.One + new Vector2(0.5f * MathF.Sin(theta), 0.5f * MathF.Cos(theta)));
                 _sprite.SetOffset((e.Uid, e.Sprite), new(MathF.Sin((float) Angle.FromDegrees(time * _degreesPerSecond)), 0));
                 _sprite.SetRotation((e.Uid, e.Sprite), Angle.FromDegrees(0.5 * time * _degreesPerSecond));
-                _xform.SetLocalRotationNoLerp(e.Uid, Angle.FromDegrees(0.25 * time * _degreesPerSecond), e.Transform);
+                _xform.SetLocalRotationNoLerp(e.Uid, SpatialMath.FromYaw(Angle.FromDegrees(0.25 * time * _degreesPerSecond)), e.Transform);
                 e.View.InvalidateMeasure();
             });
             added.Add(entry);

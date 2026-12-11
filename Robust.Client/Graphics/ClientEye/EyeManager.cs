@@ -76,8 +76,8 @@ namespace Robust.Client.Graphics
             var vp = MainViewport as Control;
             var vpSize = vp?.PixelSize ?? _displayManager.ScreenSize;
 
-            var topRight = ScreenToMap(new Vector2(vpSize.X, 0)).Position;
-            var bottomLeft = ScreenToMap(new Vector2(0, vpSize.Y)).Position;
+            var topRight = CurrentEye.PlaneFrame.ProjectPoint(ScreenToMap(new Vector2(vpSize.X, 0)).Position);
+            var bottomLeft = CurrentEye.PlaneFrame.ProjectPoint(ScreenToMap(new Vector2(0, vpSize.Y)).Position);
 
             // This assumes the main viewports eye and the main eye are the same.
             var rotation = new Angle(CurrentEye.Rotation);
@@ -135,7 +135,10 @@ namespace Robust.Client.Graphics
                 return new(default, WindowId.Invalid);
             }
 
-            return new(WorldToScreen(point.Position), MainViewport.Window?.Id ?? default);
+            if (!CurrentEye.PlaneFrame.TryProjectPoint(point.Position, out var inPlane))
+                return ScreenCoordinates.Invalid;
+
+            return new(WorldToScreen(inPlane), MainViewport.Window?.Id ?? default);
         }
 
         /// <inheritdoc />

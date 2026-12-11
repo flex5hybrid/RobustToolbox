@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/spatial3d.yml'
       - 'Robust.Client3D*/**'
+      - 'Robust.Client/**'
       - 'Robust.Server3D*/**'
       - 'Robust.Server.Spatial.Tests/**'
       - 'Robust.Server/**'
@@ -45,6 +46,7 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build Robust.Shared -c Release
       - run: dotnet test Robust.Shared.Maths3D.Tests -c Release
+      - run: dotnet build Robust.Client -c Release
       - run: dotnet test Robust.Server.Spatial.Tests -c Release
       - run: dotnet test Robust.Client3D.Tests -c Release
       - run: dotnet test Robust.Server3D.Tests -c Release

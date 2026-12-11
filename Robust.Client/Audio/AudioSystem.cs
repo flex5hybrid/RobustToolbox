@@ -331,7 +331,7 @@ public sealed partial class AudioSystem : SharedAudioSystem
 
         _audio.SetVelocity(listenerVelocity);
         _audio.SetRotation(eye.Rotation);
-        _audio.SetPosition(eye.Position.Position);
+        _audio.SetPosition(eye.PlanePosition);
 
         var ourPos = GetListenerCoordinates();
 
@@ -403,21 +403,26 @@ public sealed partial class AudioSystem : SharedAudioSystem
         }
 
         var parentUid = xform.ParentUid;
-        Vector2 worldPos;
+        Vector3 worldPoint;
         component.Volume = component.Params.Volume;
 
         // Handle grid audio differently by using grid position.
         if ((component.Flags & AudioFlags.GridAudio) != 0x0)
         {
-            worldPos = _maps.GetGridPosition(parentUid);
+            worldPoint = _maps.GetGridPosition(parentUid);
         }
         else
         {
-            worldPos = _xformSys.GetWorldPosition(entity);
+            worldPoint = _xformSys.GetWorldPosition(entity);
         }
 
         // Max distance check
-        var delta = worldPos - listener.Position;
+        if (!TryProjectAudio(entity, worldPoint, listener, out var worldPos, out var listenerPos))
+        {
+            component.Gain = 0f;
+            return;
+        }
+        var delta = worldPos - listenerPos;
         var distance = delta.Length();
 
         // Out of range so just clip it for us.
@@ -430,7 +435,7 @@ public sealed partial class AudioSystem : SharedAudioSystem
 
         if (distance > 0f && distance < 0.01f)
         {
-            worldPos = listener.Position;
+            worldPos = listenerPos;
             delta = Vector2.Zero;
             distance = 0f;
         }
@@ -459,6 +464,14 @@ public sealed partial class AudioSystem : SharedAudioSystem
         }
     }
 
+    internal bool TryProjectAudio(EntityUid entity, Vector3 source, MapCoordinates listener, out Vector2 position, out Vector2 origin)
+    {
+        position = origin = default;
+        var eye = _eyeManager.CurrentEye;
+        return (eye.PhysicsPlane == null || eye.PhysicsPlane == _xformSys.GetPhysicsPlane(entity)) &&
+               eye.PlaneFrame.TryProjectPoint(source, out position) && eye.PlaneFrame.TryProjectPoint(listener.Position, out origin);
+    }
+
     /// <summary>
     /// Gets the audio occlusion from the target audio entity to the listener's position.
     /// </summary>
@@ -477,8 +490,9 @@ public sealed partial class AudioSystem : SharedAudioSystem
         if (distance > 0.1)
         {
             var rayLength = MathF.Min(distance, _maxRayLength);
-            var ray = new CollisionRay(listener.Position, delta / distance, OcclusionCollisionMask);
-            occlusion = _physics.IntersectRayPenetration(listener.MapId, ray, rayLength, ignoredEnt);
+            var ray = new CollisionRay(_eyeManager.CurrentEye.PlaneFrame.ProjectPoint(listener.Position), delta / distance, OcclusionCollisionMask);
+            var plane = _eyeManager.CurrentEye.PhysicsPlane ?? _maps.GetMapOrInvalid(listener.MapId);
+            occlusion = _physics.IntersectRayPenetration(plane, ray, rayLength, ignoredEnt);
         }
 
         return occlusion;
@@ -625,7 +639,7 @@ public sealed partial class AudioSystem : SharedAudioSystem
         }
 
         var playing = CreateAndStartPlayingStream(audioParams, specifier, stream);
-        _xformSys.SetCoordinates(playing.Entity, new EntityCoordinates(entity, Vector2.Zero));
+        _xformSys.SetCoordinates(playing.Entity, new EntityCoordinates(entity, Vector3.Zero));
 
         // Since we're playing the sound immediately in the middle of a tick, we need to force ProcessStream -now-
         // to set occlusion/position/velocity etc
