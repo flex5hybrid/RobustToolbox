@@ -17,6 +17,15 @@ internal static class ProgramShared
 {
     public static string PathOffset = "";
 
+    // The launcher loads the engine as a library under its own runtimeconfig.
+    // Check the running framework before starting IoC or loading content.
+    internal static void CheckHostRuntime()
+    {
+        var runtime = Environment.Version;
+        if (runtime is { Major: 10, Minor: 0, Build: < 16 } or { Major: 11, Minor: 0, Build: 0 })
+            throw new PlatformNotSupportedException($"The game host is running .NET {runtime}. Update to .NET 10.0.16 or later in the 10.x series, or 11.0.1 or later.");
+    }
+
     public static void RunExecCommands(IConsoleHost consoleHost, IReadOnlyList<string>? commands)
     {
         if (commands == null)

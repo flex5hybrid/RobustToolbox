@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Robust.Shared;
 using Robust.Shared.ContentPack;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
@@ -27,6 +28,7 @@ namespace Robust.Server
 
         internal static void Start(string[] args, ServerOptions options, bool contentStart = false)
         {
+            ProgramShared.CheckHostRuntime();
             if (_hasStarted)
             {
                 throw new InvalidOperationException("Cannot start twice!");
