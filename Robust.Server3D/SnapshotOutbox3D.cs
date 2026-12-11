@@ -11,7 +11,7 @@ internal sealed class SnapshotOutbox3D
             SingleReader = true,
             SingleWriter = true,
             FullMode = BoundedChannelFullMode.DropOldest
-        });
+        }, static _ => AuthoritativeServer3D.SnapshotsReplaced.Add(1));
 
     public void Publish(ReadOnlyMemory<byte> snapshot) => _pending.Writer.TryWrite(snapshot);
 

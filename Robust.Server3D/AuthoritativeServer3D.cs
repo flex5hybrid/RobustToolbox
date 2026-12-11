@@ -20,6 +20,8 @@ internal sealed class AuthoritativeServer3D
     private static readonly Counter<long> Rescheduled = Meter.CreateCounter<long>("server3d.tick.rescheduled");
     private static readonly Histogram<int> SnapshotBytes = Meter.CreateHistogram<int>("server3d.snapshot.bytes", "By");
 
+    internal static readonly Counter<long> SnapshotsReplaced = Meter.CreateCounter<long>("server3d.snapshot.replaced");
+
     private readonly TcpListener _listener;
     private readonly Dictionary<int, ClientConnection3D> _clients = new();
     private readonly List<int> _disconnected = new();
