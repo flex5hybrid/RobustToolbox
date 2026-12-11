@@ -282,6 +282,8 @@ namespace Robust.Server
 
             try
             {
+                // CMU14: absorb input/ACK bursts on servers while preserving explicit config and command-line values.
+                _config.OverrideDefault(CVars.NetReceiveBufferSize, 4 * 1024 * 1024);
                 _network.Initialize(true);
                 _network.StartServer();
             }
@@ -538,7 +540,8 @@ namespace Robust.Server
         {
             if (_mainLoop == null)
             {
-                _mainLoop = new GameLoop(
+                // CMU14 Begin: drain received messages before each additional catch-up tick.
+                var loop = new GameLoop(
                     _time,
                     _runtimeLog,
                     _prof,
@@ -549,6 +552,9 @@ namespace Robust.Server
                     DetectSoftLock = true,
                     EnableMetrics = true
                 };
+                loop.BeforeCatchUpTick += _network.ProcessPackets;
+                _mainLoop = loop;
+                // CMU14 End
             }
 
             _uptimeStopwatch.Start();

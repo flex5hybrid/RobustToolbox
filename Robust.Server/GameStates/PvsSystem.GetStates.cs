@@ -22,14 +22,23 @@ internal sealed partial class PvsSystem
     /// <param name="meta">The entity's metadata component</param>
     /// <returns>New entity State for the given entity.</returns>
     private EntityState GetEntityState(ICommonSession? player, EntityUid entityUid, GameTick fromTick, MetaDataComponent meta)
+        // CMU14: entering entities still need a state even when there are no visible component changes.
+        => TryGetEntityState(player, entityUid, fromTick, meta, includeEmpty: true)!;
+
+    // CMU14 method: established entities may have only changes hidden from this recipient.
+    private EntityState? TryGetEntityState(ICommonSession? player, EntityUid entityUid, GameTick fromTick,
+        MetaDataComponent meta, bool includeEmpty = false)
     {
-        var changed = GetComponentChangeList(meta.NetComponents.Count);
+        // CMU14: dirty entities may have no changes visible to this recipient.
+        // Rent a buffer only after finding a component that will actually be sent.
+        List<ComponentChange>? changed = null;
 
         bool sendCompList = meta.LastComponentRemoved > fromTick;
         HashSet<ushort>? netComps = sendCompList ? GetNetComponentSet() : null;
         var stateEv = new ComponentGetState(player, fromTick);
 
-        foreach (var (netId, component) in meta.NetComponents)
+        // CMU14: reuse only the dirty-component selection, never recipient filtering or component states.
+        foreach (var (netId, component) in SelectStateComponents(meta, fromTick, sendCompList))
         {
             DebugTools.Assert(component.NetSyncEnabled);
 
@@ -38,6 +47,11 @@ internal sealed partial class PvsSystem
                 Log.Error($"Entity manager returned deleted or uninitialized component of type {component.GetType()} on entity {ToPrettyString(entityUid)} while generating entity state data for {player?.Name ?? "replay"}");
                 continue;
             }
+
+            // CMU14: untouched components need no recipient filtering unless a
+            // removal requires rebuilding the complete visible component list.
+            if (!sendCompList && component.LastModifiedTick <= fromTick)
+                continue;
 
             if (component.SendOnlyToOwner && player != null && player.AttachedEntity != entityUid)
                 continue;
@@ -63,6 +77,8 @@ internal sealed partial class PvsSystem
             if (excludeReplays && player == null)
                 continue;
 
+            // CMU14: established entities usually change only a few components.
+            changed ??= GetComponentChangeList(fromTick <= meta.CreationTick ? meta.NetComponents.Count : 0);
             changed.Add(new ComponentChange(netId, state, component.LastModifiedTick));
 
             if (state != null)
@@ -77,7 +93,14 @@ internal sealed partial class PvsSystem
 
         DebugTools.Assert(meta.EntityLastModifiedTick >= meta.LastComponentRemoved);
         DebugTools.Assert(GetEntity(meta.NetEntity) == entityUid);
-        var entState = new EntityState(meta.NetEntity, changed, meta.EntityLastModifiedTick, netComps);
+
+        // CMU14: no state wrapper is needed when all changes are hidden from this recipient.
+        // A component-removal list, including an empty one, must still reach the client.
+        if (!includeEmpty && changed == null && netComps == null)
+            return null;
+
+        changed ??= GetComponentChangeList(0); // CMU14: retain empty entry/removal states and their wire representation.
+        var entState = CMUGetEntityState(meta.NetEntity, changed, meta.EntityLastModifiedTick, netComps); // CMU14
 
         return entState;
     }
@@ -89,7 +112,12 @@ internal sealed partial class PvsSystem
         stateEv.State = null;
         stateEv.ExcludeReplays = false;
 
-        _getStateHandlers![netId]?.Invoke(uid, comp, ref Unsafe.As<ComponentGetState, EntityEventBus.Unit>(ref stateEv));
+        // CMU14: keep any later recipient filter outside the shared handler snapshot cache.
+        if (!CMUTrySharedState(comp, ref stateEv))
+        {
+            _getStateHandlers![netId]?.Invoke(uid, comp, ref Unsafe.As<ComponentGetState, EntityEventBus.Unit>(ref stateEv));
+            CMUStoreSharedState(comp, ref stateEv);
+        }
 
         var state = stateEv.State;
         excludeReplays = stateEv.ExcludeReplays;
@@ -123,7 +151,7 @@ internal sealed partial class PvsSystem
             netComps.Add(netId);
         }
 
-        var entState = new EntityState(meta.NetEntity, changed, meta.EntityLastModifiedTick, netComps);
+        var entState = CMUGetEntityState(meta.NetEntity, changed, meta.EntityLastModifiedTick, netComps); // CMU14
 
         return entState;
     }
@@ -138,7 +166,7 @@ internal sealed partial class PvsSystem
         var fromTick = pvsSession.FromTick;
 
         var toSend = _uidSetPool.Get();
-        var chunkStates = new ValueList<EntityState>();
+        var chunkStates = pvsSession.CMUChunkStates; // CMU14: retain ordering scratch across replay/non-culling ticks.
         DebugTools.Assert(toSend.Count == 0);
         bool enumerateAll = false;
         DebugTools.AssertEqual(toTick, _gameTiming.CurTick);
@@ -187,7 +215,7 @@ Metadata last modified: {md.LastModifiedTick}
 Transform last modified: {Transform(uid).LastModifiedTick}");
                 }
 
-                AddOrderedState(pvsSession, state, md, ref chunkStates);
+                AddOrderedState(pvsSession, state, md, chunkStates); // CMU14
             }
         }
         else
@@ -224,7 +252,7 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
                         continue;
                     }
 
-                    AddOrderedState(pvsSession, state, md, ref chunkStates);
+                    AddOrderedState(pvsSession, state, md, chunkStates); // CMU14
                 }
 
                 foreach (var uid in dirty)
@@ -238,16 +266,16 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
                     DebugTools.Assert(md.EntityLastModifiedTick >= md.CreationTick, $"Entity {ToPrettyString(uid)} last modified tick is less than creation tick");
                     DebugTools.Assert(md.EntityLastModifiedTick > fromTick, $"Entity {ToPrettyString(uid)} last modified tick is less than from tick");
 
-                    var state = GetEntityState(session, uid, fromTick, md);
-                    if (!state.Empty)
-                        AddOrderedState(pvsSession, state, md, ref chunkStates);
-                    else
-                        ReturnEntityState(state);
+                    // CMU14: only recipient-visible changes need an entity-state wrapper.
+                    var state = TryGetEntityState(session, uid, fromTick, md);
+                    if (state != null)
+                        AddOrderedState(pvsSession, state, md, chunkStates); // CMU14
                 }
             }
         }
 
         pvsSession.States.AddRange(chunkStates);
+        chunkStates.Clear(); // CMU14: ownership moved to States, including exceptional cleanup.
         _uidSetPool.Return(toSend);
     }
 
@@ -255,7 +283,7 @@ Transform last modified: {Transform(uid).LastModifiedTick}");
         PvsSession pvsSession,
         EntityState state,
         MetaDataComponent meta,
-        ref ValueList<EntityState> chunkStates)
+        List<EntityState> chunkStates) // CMU14: session-owned reusable storage.
     {
         if ((meta.Flags & MetaDataFlags.ChunkEntity) != 0)
         {

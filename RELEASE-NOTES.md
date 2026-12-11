@@ -96,6 +96,9 @@ END TEMPLATE-->
 * EventBus subscription raises now use arrays and not FrozenDictionary internally for better performance.
 
 
+## 297.0.1
+
+
 ## 297.0.0
 
 ### Breaking changes

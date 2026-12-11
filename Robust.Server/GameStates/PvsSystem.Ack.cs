@@ -68,7 +68,7 @@ internal sealed partial class PvsSystem
         return _parallelManager.Process(_ackJob, _ackJob.Count);
     }
 
-    private record struct PvsAckJob(PvsSystem _pvs) : IParallelRobustJob
+    private sealed class PvsAckJob(PvsSystem _pvs) : IParallelRobustJob // CMU14: retain the job instead of boxing a struct at each dispatch.
     {
         public int BatchSize => 2;
         private PvsSystem _pvs = _pvs;
@@ -87,7 +87,7 @@ internal sealed partial class PvsSystem
         }
     }
 
-    private record struct PvsChunkJob(PvsSystem _pvs) : IParallelRobustJob
+    private sealed class PvsChunkJob(PvsSystem _pvs) : IParallelRobustJob // CMU14: retain the job instead of boxing a struct at each dispatch.
     {
         public int BatchSize => 2;
         private PvsSystem _pvs = _pvs;
@@ -114,6 +114,7 @@ internal sealed partial class PvsSystem
         var ackedTick = session.LastReceivedAck;
         List<PvsIndex>? ackedEnts;
 
+        var returnToPool = false; // CMU14: Normal history remains owned by the session.
         if (session.Overflow != null && session.Overflow.Value.Tick <= ackedTick)
         {
             var (overflowTick, overflowEnts) = session.Overflow.Value;
@@ -128,17 +129,25 @@ internal sealed partial class PvsSystem
                 DebugTools.Assert(!session.PreviouslySent.Values.Contains(overflowEnts));
                 return;
             }
+
+            returnToPool = true; // CMU14: This matching overflow list has been evicted from history.
         }
         else if (!session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
             return;
 
+        // CMU14: ACK history only references slots already committed before this worker starts.
+        var sessionData = session.DataMemory.GetSpan();
         foreach (ref var intPtr in CollectionsMarshal.AsSpan(ackedEnts))
         {
-            ref var data = ref session.DataMemory.GetRef(intPtr.Index);
+            ref var data = ref sessionData[intPtr.Index]; // CMU14
             DebugTools.AssertNotEqual(data.LastSeen, GameTick.Zero);
             DebugTools.Assert(data.LastSeen >= ackedTick); // LastSent may equal ackedTick if the packet was sent reliably.
             data.EntityLastAcked = ackedTick;
         }
+
+        // CMU14: Normal history remains owned by the session; the retired overflow list has no remaining readers.
+        if (returnToPool)
+            _entDataListPool.Return(ackedEnts);
 
         // The client acked a tick. If they requested a full state, this ack happened some time after that, so we can safely set this to false
         session.RequestedFull = false;

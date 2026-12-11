@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.ObjectPool;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Maths; // CMU14
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Dynamics;
 using Robust.Shared.Physics.Dynamics.Contacts;
@@ -127,23 +128,32 @@ public abstract partial class SharedPhysicsSystem
     private const int MaxIslands = 256;
 
     private readonly ObjectPool<List<Entity<PhysicsComponent, TransformComponent>>> _islandBodyPool =
-        new DefaultObjectPool<List<Entity<PhysicsComponent, TransformComponent>>>(new ListPolicy<Entity<PhysicsComponent, TransformComponent>>(), MaxIslands);
+        // new DefaultObjectPool<List<Entity<PhysicsComponent, TransformComponent>>>(new ListPolicy<Entity<PhysicsComponent, TransformComponent>>(), MaxIslands);
+        new CMUIslandListPool<Entity<PhysicsComponent, TransformComponent>>(); // CMU14: simulation-thread ownership, observed peak capacity.
 
     private readonly ObjectPool<List<Contact>> _islandContactPool =
-        new DefaultObjectPool<List<Contact>>(new ListPolicy<Contact>(), MaxIslands);
+        // new DefaultObjectPool<List<Contact>>(new ListPolicy<Contact>(), MaxIslands);
+        new CMUIslandListPool<Contact>(); // CMU14
 
     /// <summary>
     /// Due to joint relays we need to track the dummy joint and the original joint.
     /// </summary>
-    private readonly ObjectPool<List<(Joint Original, Joint Joint)>> _islandJointPool =
-        new DefaultObjectPool<List<(Joint Original, Joint Joint)>>(new ListPolicy<(Joint Original, Joint Joint)>(), MaxIslands);
+    // CMU14 Begin: retain resolved endpoints with each borrowed joint list.
+    // private readonly ObjectPool<List<(Joint Original, Joint Joint)>> _islandJointPool =
+    //     new DefaultObjectPool<List<(Joint Original, Joint Joint)>>(new ListPolicy<(Joint Original, Joint Joint)>(), MaxIslands);
+    private readonly ObjectPool<List<CMUSolverJoint>> _islandJointPool = new CMUIslandListPool<CMUSolverJoint>();
+    // CMU14 End
+
+    // CMU14: broken-joint scratch belongs to an island for the same lifetime as its other lists.
+    private readonly ObjectPool<List<(Joint Joint, float Error)>> _islandBrokenJointPool =
+        new CMUIslandListPool<(Joint Joint, float Error)>();
 
     internal record struct IslandData(
         int Index,
         bool LoneIsland,
         List<Entity<PhysicsComponent, TransformComponent>> Bodies,
         List<Contact> Contacts,
-        List<(Joint Original, Joint Joint)> Joints,
+        List<CMUSolverJoint> Joints, // CMU14: endpoints are already resolved during island construction.
         List<(Joint Joint, float Error)> BrokenJoints)
     {
         /// <summary>
@@ -169,13 +179,14 @@ public abstract partial class SharedPhysicsSystem
 
         public readonly List<Entity<PhysicsComponent, TransformComponent>> Bodies = Bodies;
         public readonly List<Contact> Contacts = Contacts;
-        public readonly List<(Joint Original, Joint Joint)> Joints = Joints;
+        public readonly List<CMUSolverJoint> Joints = Joints; // CMU14
         public bool PositionSolved = false;
         public readonly List<(Joint Joint, float Error)> BrokenJoints = BrokenJoints;
     }
 
     // Caching for island generation.
-    private readonly HashSet<Entity<PhysicsComponent, TransformComponent>> _islandSet = new(64);
+    // CMU14: Island prevents repeat visits; only non-static bodies retain that flag until cleanup.
+    private readonly List<PhysicsComponent> _islandBodies = new(64);
     private readonly Stack<Entity<PhysicsComponent, TransformComponent>> _bodyStack = new(64);
     private readonly List<Entity<PhysicsComponent, TransformComponent>> _awakeBodyList = new(256);
     private readonly List<IslandData> _islands = new(MaxIslands);
@@ -329,7 +340,7 @@ public abstract partial class SharedPhysicsSystem
     {
         // Build and simulated islands from awake bodies.
         _bodyStack.EnsureCapacity(AwakeBodies.Count);
-        _islandSet.EnsureCapacity(AwakeBodies.Count);
+        _islandBodies.EnsureCapacity(AwakeBodies.Count); // CMU14
         _awakeBodyList.AddRange(AwakeBodies);
 
         var islandIndex = 0;
@@ -339,8 +350,7 @@ public abstract partial class SharedPhysicsSystem
             _islandBodyPool.Get(),
             _islandContactPool.Get(),
             _islandJointPool.Get(),
-            // TODO: pool these lists??
-            new List<(Joint Joint, float Error)>());
+            _islandBrokenJointPool.Get()); // CMU14
 
         // Build the relevant islands / graphs for all bodies.
         foreach (var ent in _awakeBodyList)
@@ -376,6 +386,18 @@ public abstract partial class SharedPhysicsSystem
                 continue;
             }
 
+            // CMU14: already-awake, unconnected bodies need no graph traversal or temporary island lists.
+            // Requiring Awake avoids bypassing wake callbacks that could add contacts or joints.
+            if (seed.Awake && seed.ContactCount == 0 &&
+                !JointQuery.HasComp(seedUid) && !RelayTargetQuery.HasComp(seedUid))
+            {
+                seed.Island = true;
+                _islandBodies.Add(seed);
+                loneIsland.MapUid = mapUid.Value;
+                loneIsland.Bodies.Add(ent);
+                continue;
+            }
+
             // Start of a new island
             var bodies = _islandBodyPool.Get();
             var contacts = _islandContactPool.Get();
@@ -391,10 +413,10 @@ public abstract partial class SharedPhysicsSystem
 
                 bodies.Add(bodyEnt);
 
-                _islandSet.Add(bodyEnt);
-
                 // Static bodies don't propagate islands
                 if (body.BodyType == BodyType.Static) continue;
+
+                _islandBodies.Add(body); // CMU14: the Island flag already guarantees one visit.
 
                 // As static bodies can never be awake (unlike Farseer) we'll set this after the check.
                 SetAwake(bodyEnt, true, updateSleepTime: false);
@@ -461,7 +483,7 @@ public abstract partial class SharedPhysicsSystem
                                 uidB = jointCompB.Relay.Value;
                             }
 
-                            var copy = joint.Clone(uidA, uidB);
+                            var copy = CMUGetSolverJoint(joint, uidA, uidB); // CMU14: reuse unchanged distance-joint copies.
                             _islandJoints.Add((joint, copy));
                             joint.IslandFlag = true;
                         }
@@ -491,7 +513,7 @@ public abstract partial class SharedPhysicsSystem
                             uidB = jointCompB.Relay.Value;
                         }
 
-                        var copy = joint.Clone(uidA, uidB);
+                        var copy = CMUGetSolverJoint(joint, uidA, uidB); // CMU14: keep solver mutation separate from joint events.
                         _islandJoints.Add((joint, copy));
                         joint.IslandFlag = true;
                     }
@@ -506,7 +528,7 @@ public abstract partial class SharedPhysicsSystem
                         !bodyB.CanCollide)
                         continue;
 
-                    joints.Add((original, joint));
+                    joints.Add(new CMUSolverJoint(original, joint, bodyA, bodyB)); // CMU14: reuse these endpoints in the solver.
 
                     if (!bodyA.Island)
                     {
@@ -522,26 +544,27 @@ public abstract partial class SharedPhysicsSystem
                 }
             }
 
-            int idx;
-
             // Bodies not touching anything, hence we can just add it to the lone island.
-            if (contacts.Count == 0 && joints.Count == 0)
+            // CMU14: an unconstrained body needs no solver index; return its temporary lists immediately.
+            var lone = contacts.Count == 0 && joints.Count == 0;
+            if (lone)
             {
                 DebugTools.Assert(bodies.Count == 1 && bodies[0].Comp1.BodyType != BodyType.Static);
                 loneIsland.MapUid = mapUid.Value;
                 loneIsland.Bodies.Add(bodies[0]);
-                idx = loneIsland.Index;
+                _islandBodyPool.Return(bodies);
+                _islandContactPool.Return(contacts);
+                _islandJointPool.Return(joints);
+                continue;
             }
-            else
+
+            // CMU14: each constrained island owns its indices and scratch until all solver jobs complete.
+            var data = new IslandData(islandIndex++, false, bodies, contacts, joints,
+                _islandBrokenJointPool.Get())
             {
-                // TODO: pool the joint/error lists?
-                var data = new IslandData(islandIndex++, false, bodies, contacts, joints, new List<(Joint Joint, float Error)>())
-                {
-                    MapUid = mapUid.Value
-                };
-                _islands.Add(data);
-                idx = data.Index;
-            }
+                MapUid = mapUid.Value
+            };
+            _islands.Add(data);
 
             // Allow static bodies to be re-used in other islands
             for (var i = 0; i < bodies.Count; i++)
@@ -554,7 +577,7 @@ public abstract partial class SharedPhysicsSystem
                     body.Island = false;
                 }
 
-                body.IslandIndex[idx] = i;
+                body.IslandIndex[data.Index] = i; // CMU14
             }
         }
 
@@ -571,17 +594,21 @@ public abstract partial class SharedPhysicsSystem
 
     private void ReturnIsland(in IslandData island)
     {
-        foreach (var bodyEnt in island.Bodies)
+        // CMU14: only contacts and joints use per-island indices.
+        if (!island.LoneIsland)
         {
-            var body = bodyEnt.Comp1;
-            DebugTools.Assert(body.IslandIndex.ContainsKey(island.Index));
-            body.IslandIndex.Remove(island.Index);
+            foreach (var bodyEnt in island.Bodies)
+            {
+                var body = bodyEnt.Comp1;
+                DebugTools.Assert(body.IslandIndex.ContainsKey(island.Index));
+                body.IslandIndex.Remove(island.Index);
+            }
         }
 
         _islandBodyPool.Return(island.Bodies);
         _islandContactPool.Return(island.Contacts);
 
-        foreach (var (original, joint) in island.Joints)
+        foreach (var (original, joint, _, _) in island.Joints) // CMU14: body references live only as long as this island.
         {
             // Do we need to copy data back to the original?
             if (original != joint)
@@ -593,15 +620,14 @@ public abstract partial class SharedPhysicsSystem
         }
 
         _islandJointPool.Return(island.Joints);
-        island.BrokenJoints.Clear();
+        _islandBrokenJointPool.Return(island.BrokenJoints); // CMU14
     }
 
     protected virtual void Cleanup(float frameTime)
     {
-        foreach (var bodyEnt in _islandSet)
+        // CMU14: non-static bodies are already unique, so cleanup needs no hash set.
+        foreach (var body in _islandBodies)
         {
-            var body = bodyEnt.Comp1;
-
             if (!body.Island || body.Deleted)
             {
                 continue;
@@ -613,7 +639,7 @@ public abstract partial class SharedPhysicsSystem
             // So Box2D would update broadphase here buutttt we'll just wait until MoveEvent queue is used.
         }
 
-        _islandSet.Clear();
+        _islandBodies.Clear(); // CMU14
         _bodyStack.Clear();
         _awakeBodyList.Clear();
     }
@@ -669,6 +695,9 @@ public abstract partial class SharedPhysicsSystem
         _solveIslandsJob.Data = data;
         _solveIslandsJob.Prediction = prediction;
 
+        // CMU14: cap queue overhead while retaining at least two batches per processor for load balancing.
+        _solveIslandsJob.BatchSize = Math.Min(IslandBatchSize, Math.Max(1, islands.Length / (Environment.ProcessorCount * 2)));
+
         _parallel.ProcessNow(_solveIslandsJob, islands.Length);
 
         // Update data sequentially
@@ -681,6 +710,9 @@ public abstract partial class SharedPhysicsSystem
         }
     }
 
+    // CMU14: server scheduling can batch independent islands without changing client prediction scheduling.
+    protected virtual int IslandBatchSize => 1;
+
     private sealed class SolveIslandsJob : IParallelRobustJob
     {
         public SharedPhysicsSystem System = default!;
@@ -692,7 +724,7 @@ public abstract partial class SharedPhysicsSystem
         public float[] AngularVelocities = Array.Empty<float>();
         public bool[] SleepStatus = Array.Empty<bool>();
 
-        public int BatchSize => 1;
+        public int BatchSize { get; set; } = 1; // CMU14: computed once before queuing the solve.
         public int MinimumBatchParallel => 1;
 
         public void EnsureCapacity(int bodyCount)
@@ -739,8 +771,15 @@ public abstract partial class SharedPhysicsSystem
         bool[] sleepStatus)
     {
         var bodyCount = island.Bodies.Count;
-        var positions = ArrayPool<Vector2>.Shared.Rent(bodyCount);
-        var angles = ArrayPool<float>.Shared.Rent(bodyCount);
+        // CMU14 Begin: solver jobs never overlap on one worker; avoid four pool round trips per island.
+        // var positions = ArrayPool<Vector2>.Shared.Rent(bodyCount);
+        // var angles = ArrayPool<float>.Shared.Rent(bodyCount);
+        var contactCount = island.Contacts.Count;
+        var scratch = _cmuSolverScratch.Value!;
+        scratch.EnsureCapacity(bodyCount, contactCount);
+        var positions = scratch.Positions;
+        var angles = scratch.Angles;
+        // CMU14 End
         var offset = island.Offset;
         var gravity = Gravity;
 
@@ -788,19 +827,21 @@ public abstract partial class SharedPhysicsSystem
             angularVelocities[i + offset] = angularVelocity;
         }
 
-        var contactCount = island.Contacts.Count;
-        var velocityConstraints = ArrayPool<ContactVelocityConstraint>.Shared.Rent(contactCount);
-        var positionConstraints = ArrayPool<ContactPositionConstraint>.Shared.Rent(contactCount);
+        // CMU14 Begin: unconstrained islands have no contact arrays or contact initialization work.
+        // var velocityConstraints = ArrayPool<ContactVelocityConstraint>.Shared.Rent(contactCount);
+        // var positionConstraints = ArrayPool<ContactPositionConstraint>.Shared.Rent(contactCount);
+        var velocityConstraints = scratch.Velocities;
+        var positionConstraints = scratch.Contacts;
 
         // Pass the data into the solver
-        ResetSolver(in data, in island, velocityConstraints, positionConstraints);
-
-        InitializeVelocityConstraints(in data, in island, velocityConstraints, positionConstraints, positions, angles, linearVelocities, angularVelocities);
-
-        if (data.WarmStarting)
+        if (contactCount > 0)
         {
-            WarmStart(in data, in island, velocityConstraints, linearVelocities, angularVelocities);
+            ResetSolver(in data, in island, velocityConstraints, positionConstraints);
+            InitializeVelocityConstraints(in data, in island, velocityConstraints, positionConstraints, positions, angles, linearVelocities, angularVelocities);
+            if (data.WarmStarting)
+                WarmStart(in data, in island, velocityConstraints, linearVelocities, angularVelocities);
         }
+        // CMU14 End
 
         var jointCount = island.Joints.Count;
 
@@ -808,12 +849,15 @@ public abstract partial class SharedPhysicsSystem
         {
             for (var i = 0; i < island.Joints.Count; i++)
             {
-                var joint = island.Joints[i].Joint;
+                var entry = island.Joints[i]; // CMU14: use the bodies that supplied this island's solver indices.
+                var joint = entry.Joint;
                 if (!joint.Enabled) continue;
 
-                var bodyA = PhysicsQuery.GetComponent(joint.BodyAUid);
-                var bodyB = PhysicsQuery.GetComponent(joint.BodyBUid);
-                joint.InitVelocityConstraints(in data, in island, bodyA, bodyB, positions, angles, linearVelocities, angularVelocities);
+                // CMU14 Begin
+                // var bodyA = PhysicsQuery.GetComponent(joint.BodyAUid);
+                // var bodyB = PhysicsQuery.GetComponent(joint.BodyBUid);
+                joint.InitVelocityConstraints(in data, in island, entry.BodyA, entry.BodyB, positions, angles, linearVelocities, angularVelocities);
+                // CMU14 End
             }
         }
 
@@ -835,11 +879,13 @@ public abstract partial class SharedPhysicsSystem
                     island.BrokenJoints.Add((island.Joints[j].Original, error));
             }
 
-            SolveVelocityConstraints(in island, velocityConstraints, linearVelocities, angularVelocities);
+            if (contactCount > 0) // CMU14: joint-only and free islands have no contact velocity constraints.
+                SolveVelocityConstraints(in island, velocityConstraints, linearVelocities, angularVelocities);
         }
 
         // Store for warm starting.
-        StoreImpulses(in island, velocityConstraints);
+        if (contactCount > 0) // CMU14: there are no warm-start impulses to store without contacts.
+            StoreImpulses(in island, velocityConstraints);
 
         var maxVel = data.MaxTranslation / data.FrameTime;
         var maxVelSq = maxVel * maxVel;
@@ -874,7 +920,8 @@ public abstract partial class SharedPhysicsSystem
 
         for (var i = 0; i < data.PositionIterations; i++)
         {
-            var contactsOkay = SolvePositionConstraints(in data, in island, positionConstraints, positions, angles);
+            var contactsOkay = contactCount == 0 || // CMU14: the empty constraint set is already solved.
+                SolvePositionConstraints(in data, in island, positionConstraints, positions, angles);
             var jointsOkay = true;
 
             for (var j = 0; j < island.Joints.Count; ++j)
@@ -977,14 +1024,21 @@ public abstract partial class SharedPhysicsSystem
         }
 
         // Cleanup
-        ArrayPool<Vector2>.Shared.Return(positions);
-        ArrayPool<float>.Shared.Return(angles);
-        ArrayPool<ContactVelocityConstraint>.Shared.Return(velocityConstraints);
-        ArrayPool<ContactPositionConstraint>.Shared.Return(positionConstraints);
+        // CMU14 Begin: the worker owns this scratch until system shutdown.
+        // ArrayPool<Vector2>.Shared.Return(positions);
+        // ArrayPool<float>.Shared.Return(angles);
+        // ArrayPool<ContactVelocityConstraint>.Shared.Return(velocityConstraints);
+        // ArrayPool<ContactPositionConstraint>.Shared.Return(positionConstraints);
+        // CMU14 End
     }
 
     private void FinalisePositions(int start, int end, int offset, List<Entity<PhysicsComponent, TransformComponent>> bodies, Vector2[] positions, float[] angles, Vector2[] solvedPositions, float[] solvedAngles)
     {
+        // CMU14: transforms are read-only until all islands finish solving; siblings can reuse their parent transform.
+        EntityUid? cachedParent = null;
+        Angle parentRot = default;
+        Matrix3x2 parentInvMatrix = default;
+
         for (var i = start; i < end; i++)
         {
             var ent = bodies[i];
@@ -996,10 +1050,19 @@ public abstract partial class SharedPhysicsSystem
             var xform = ent.Comp2;
             // TODO: Root cause out why this TryComp is necessary.
             // See https://github.com/space-wizards/RobustToolbox/pull/6135
-            if (!TryComp(xform.ParentUid, out TransformComponent? transform))
-                continue;
+            // CMU14 Begin
+            // if (!TryComp(xform.ParentUid, out TransformComponent? transform))
+            //     continue;
+            // var (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
+            if (cachedParent != xform.ParentUid)
+            {
+                if (!TryComp(xform.ParentUid, out TransformComponent? transform))
+                    continue;
 
-            var (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
+                (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
+                cachedParent = xform.ParentUid;
+            }
+            // CMU14 End
             var worldRot = (float) (parentRot + xform._localRotation);
 
             var angle = angles[i];
@@ -1012,6 +1075,17 @@ public abstract partial class SharedPhysicsSystem
             solvedAngles[offset + i] = angle - worldRot;
         }
     }
+
+    // CMU14: solver updates can change velocities, clear dynamics on sleep, and change collision on wake.
+    // Reuse the field list across bodies/substeps instead of forcing an entire PhysicsComponent state.
+    private static readonly string[] SolverStateFields =
+    [
+        nameof(PhysicsComponent.LinearVelocity),
+        nameof(PhysicsComponent.AngularVelocity),
+        nameof(PhysicsComponent.Force),
+        nameof(PhysicsComponent.Torque),
+        nameof(PhysicsComponent.CanCollide),
+    ];
 
     /// <summary>
     /// Updates the positions, rotations, and velocities of all of the solved bodies.
@@ -1076,7 +1150,9 @@ public abstract partial class SharedPhysicsSystem
 
             if (physicsDirtied)
             {
-                Dirty(uid, body);
+                // CMU14: preserve the existing client's delta format for solver-owned fields.
+                // Dirty(uid, body);
+                DirtyFields(uid, body, null, SolverStateFields);
             }
         }
     }

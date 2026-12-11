@@ -2,11 +2,11 @@ name: Build & Test
 
 on:
   push:
-    branches: [master]
+    branches: [master, cmu-297.0.1, codex/rucm-298]
   merge_group:
   pull_request:
     types: [ opened, reopened, synchronize, ready_for_review ]
-    branches: [master]
+    branches: [master, cmu-297.0.1, codex/rucm-298]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
