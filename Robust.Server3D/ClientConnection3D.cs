@@ -12,12 +12,7 @@ internal sealed class ClientConnection3D
     private readonly Channel<InputMessage3D> _inputs = Channel.CreateBounded<InputMessage3D>(
         new BoundedChannelOptions(32) { SingleReader = true, SingleWriter = true });
 
-    // Snapshots contain the complete world and applied input ACKs. Keep only the newest unsent one.
-    private readonly Channel<ReadOnlyMemory<byte>> _snapshots = Channel.CreateBounded<ReadOnlyMemory<byte>>(
-        new BoundedChannelOptions(1)
-        {
-            SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
-        });
+    private readonly SnapshotOutbox3D _outbox = new();
 
     public ChannelReader<InputMessage3D> Inputs => _inputs.Reader;
     public Task Completion { get; }
@@ -37,7 +32,7 @@ internal sealed class ClientConnection3D
         return buffer.WrittenMemory;
     }
 
-    public void PublishSnapshot(ReadOnlyMemory<byte> snapshot) => _snapshots.Writer.TryWrite(snapshot);
+    public void PublishSnapshot(ReadOnlyMemory<byte> snapshot) => _outbox.Publish(snapshot);
 
     private async Task RunAsync(TcpClient socket, HelloMessage3D hello, CancellationToken token)
     {
@@ -47,7 +42,7 @@ internal sealed class ClientConnection3D
             // Admission runs on the tick loop. A buffered client may read synchronously until its quota fills.
             await Task.Yield();
             var stream = socket.GetStream();
-            var write = WriteAsync(stream, hello, lifetime.Token);
+            var write = _outbox.WriteAsync(stream, EncodeLine(hello), lifetime.Token);
             var read = ReadAsync(stream, lifetime.Token);
             await Task.WhenAny(read, write);
             await lifetime.CancelAsync();
@@ -60,13 +55,6 @@ internal sealed class ClientConnection3D
                 // Both I/O tasks have stopped. The simulation removes the player on its next step.
             }
         }
-    }
-
-    private async Task WriteAsync(NetworkStream stream, HelloMessage3D hello, CancellationToken token)
-    {
-        await stream.WriteAsync(EncodeLine(hello), token);
-        await foreach (var snapshot in _snapshots.Reader.ReadAllAsync(token))
-            await stream.WriteAsync(snapshot, token);
     }
 
     private async Task ReadAsync(NetworkStream stream, CancellationToken token)

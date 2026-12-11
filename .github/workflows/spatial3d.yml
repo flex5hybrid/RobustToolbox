@@ -1,0 +1,45 @@
+name: Spatial 3D
+
+on:
+  pull_request:
+    branches: [master, codex/upstream-integration-20261211]
+    paths:
+      - '.github/workflows/spatial3d.yml'
+      - 'Robust.Client3D*/**'
+      - 'Robust.Server3D*/**'
+      - 'Robust.Shared3D/**'
+      - 'Robust.Shared.Maths*/**'
+      - 'Robust.Shared/GameObjects/**'
+      - 'Robust.Shared/Serialization/**'
+      - 'Robust.Shared/Network/**'
+      - 'MSBuild/**'
+      - 'Directory.*'
+      - 'global.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spatial3d-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 3D Release (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v4.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test Robust.Shared.Maths3D.Tests -c Release
+      - run: dotnet test Robust.Client3D.Tests -c Release
+      - run: dotnet test Robust.Server3D.Tests -c Release
+
