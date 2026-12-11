@@ -490,7 +490,8 @@ namespace Robust.Shared.GameObjects
             // Set a known archetype before anything else can add components.
             if (archetype != NoArchetype)
             {
-                DebugTools.Assert(GetArchetype(GetArchetypeIndex(uid)).AddEdges.TryGetValue(reg.Idx.Value, out var next) && next == archetype);
+                DebugTools.Assert(GetArchetype(GetArchetypeIndex(uid)).AddEdges is { } edges &&
+                    edges.TryGetValue(reg.Idx.Value, out var next) && next == archetype);
                 _entArchetypes[uid.Id] = archetype;
             }
 

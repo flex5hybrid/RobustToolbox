@@ -127,10 +127,11 @@ public abstract partial class EntityManager
     private int ArchetypeAddTransition(int current, CompIdx idx)
     {
         var archetype = _archetypes[current];
-        if (!archetype.AddEdges.TryGetValue(idx.Value, out var next))
+        var edges = archetype.AddEdges ??= new();
+        if (!edges.TryGetValue(idx.Value, out var next))
         {
             next = archetype.Has(idx) ? current : InternArchetype(Archetype.WithBit(archetype.Mask, idx, true));
-            archetype.AddEdges[idx.Value] = next;
+            edges.Add(idx.Value, next);
         }
 
         return next;
@@ -179,10 +180,11 @@ public abstract partial class EntityManager
             return;
 
         var archetype = _archetypes[current];
-        if (!archetype.RemoveEdges.TryGetValue(idx.Value, out var next))
+        var edges = archetype.RemoveEdges ??= new();
+        if (!edges.TryGetValue(idx.Value, out var next))
         {
             next = archetype.Has(idx) ? InternArchetype(Archetype.WithBit(archetype.Mask, idx, false)) : current;
-            archetype.RemoveEdges[idx.Value] = next;
+            edges.Add(idx.Value, next);
         }
 
         _entArchetypes[uid.Id] = next;
