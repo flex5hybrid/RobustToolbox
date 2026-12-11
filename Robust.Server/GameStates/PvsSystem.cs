@@ -534,9 +534,18 @@ internal sealed partial class PvsSystem : EntitySystem
         CullDeletionHistory(_lastOldestAck);
     }
 
-    private bool IsOverByteBudget(PvsSession session) =>
-        _unackedByteBudget > 0 && session.SupportsAppliedAcks && !session.RequestedFull &&
-        session.FromTick != GameTick.Zero && session.SendWindow.Outstanding >= _unackedByteBudget;
+    private bool IsOverByteBudget(PvsSession session)
+    {
+        if (_unackedByteBudget <= 0 || !session.SupportsAppliedAcks || session.RequestedFull ||
+            session.FromTick == GameTick.Zero || session.SendWindow.Outstanding < _unackedByteBudget)
+            return false;
+
+        // A live client's interpolation buffer and the normal in-flight RTT also consume bytes.
+        // Only pace after forward ACK progress has stopped for two RTTs (at least 200 ms).
+        var stallMs = Math.Max(200, 2 * session.Channel.Ping);
+        var stallTicks = ((uint) stallMs * _gameTiming.TickRate + 999u) / 1000u;
+        return _gameTiming.CurTick.Value - session.LastAckProgressAt.Value >= stallTicks;
+    }
 }
 
 [ByRefEvent]

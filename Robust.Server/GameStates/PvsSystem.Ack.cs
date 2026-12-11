@@ -34,6 +34,7 @@ internal sealed partial class PvsSystem
                 return;
 
             sessionData.PendingAck = ackedTick;
+            sessionData.PendingReceivedAt = _gameTiming.CurTick;
             sessionData.PendingApplied = applied;
             PendingAcks.Add(session);
         }
@@ -120,6 +121,7 @@ internal sealed partial class PvsSystem
             return;
 
         session.LastReceivedAck = ackedTick;
+        session.LastAckProgressAt = session.PendingReceivedAt;
         session.SupportsAppliedAcks = session.PendingApplied;
         session.SendWindow.Acknowledge(ackedTick);
         session.RequestedFull = false;

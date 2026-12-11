@@ -114,6 +114,8 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick LastSubmittedTick => Submissions.Latest;
     public SubmittedSnapshotHistory Submissions;
     public GameTick PendingAck;
+    public GameTick PendingReceivedAt;
+    public GameTick LastAckProgressAt;
     public bool PendingApplied;
     public GameTick MinimumAckTick;
     public bool SupportsAppliedAcks;

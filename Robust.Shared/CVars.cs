@@ -318,7 +318,7 @@ namespace Robust.Shared
 
         /// <summary>
         /// Soft per-client budget for encoded snapshot bytes awaiting an applied ACK.
-        /// Above it the server limits optional visibility admission and may defer one movement-only tick.
+        /// When applied ACKs also stall, the server limits optional visibility admission and may defer one movement-only tick.
         /// Zero keeps the unpaced delivery policy.
         /// </summary>
         public static readonly CVarDef<int> NetPvsUnackedByteBudget =
