@@ -24,6 +24,10 @@ namespace Robust.Client.Graphics.Clyde
             public int ShadowLights { get; set; }
             public int Occluders { get; set; }
             public int Entities { get; set; }
+            public int VisibleGridChunks;
+            public int GridMeshesRebuilt;
+            public int GridEdgeMeshesRebuilt;
+            public long GridMeshUploadBytes;
 
             public void Reset()
             {
@@ -36,6 +40,10 @@ namespace Robust.Client.Graphics.Clyde
                 ShadowLights = 0;
                 Occluders = 0;
                 Entities = 0;
+                VisibleGridChunks = 0;
+                GridMeshesRebuilt = 0;
+                GridEdgeMeshesRebuilt = 0;
+                GridMeshUploadBytes = 0;
             }
         }
     }
