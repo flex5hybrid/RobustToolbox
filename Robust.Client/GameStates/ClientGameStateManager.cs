@@ -319,7 +319,7 @@ namespace Robust.Client.GameStates
 #endif
             var accepted = _processor.AddNewState(message.State);
             if (SnapshotDeliveryTrace.Log.IsEnabled())
-                SnapshotDeliveryTrace.Log.Buffered(message.MsgChannel.UserId.UserId, message.State.FromSequence.Value,
+                SnapshotDeliveryTrace.Log.Buffered(_players.LocalSession?.UserId.UserId ?? Guid.Empty, message.State.FromSequence.Value,
                     message.State.ToSequence.Value, accepted);
         }
 
@@ -428,7 +428,7 @@ namespace Robust.Client.GameStates
                     return;
 
                 if (SnapshotDeliveryTrace.Log.IsEnabled())
-                    SnapshotDeliveryTrace.Log.Applied(_players.LocalSession!.UserId.UserId, curState.ToSequence.Value);
+                    SnapshotDeliveryTrace.Log.Applied(_players.LocalSession?.UserId.UserId ?? Guid.Empty, curState.ToSequence.Value);
                 AckGameState(curState.ToSequence);
 
                 if (_lastProcessedInput < curState.LastProcessedInput)
