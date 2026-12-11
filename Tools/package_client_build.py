@@ -141,22 +141,22 @@ def build_for_platform(rid: str, skip_build: bool) -> None:
         PLATFORM_LINUX: (TARGET_OS_LINUX, IGNORED_FILES_LINUX),
         PLATFORM_FREEBSD: (TARGET_OS_FREEBSD, IGNORED_FILES_LINUX),
     }[platform]
-    publish_dir = p("bin", "Client", rid, "publish")
-    if not skip_build:
-        wipe_bin()
-        publish_client(rid, target)
-        apphost = p(publish_dir, "Robust.Client")
-        if target == TARGET_OS_WINDOWS and sys.platform != "win32" and os.path.isfile(apphost):
-            subprocess.run([sys.executable, "Tools/exe_set_subsystem.py", apphost, "2"], check=True)
-
-    for name in ("Robust.Client.dll", "Robust.Client.deps.json", "Robust.Client.runtimeconfig.json"):
-        if not os.path.isfile(p(publish_dir, name)):
-            raise FileNotFoundError(p(publish_dir, name))
-
     archive = f"Robust.Client_{rid}.zip"
-    print(Fore.GREEN + f"Packaging {rid} client..." + Style.RESET_ALL)
-    # Stage on the destination volume so readers see either complete archive.
+    # Isolate each publish from existing builds, other RIDs and concurrent packagers.
     with tempfile.TemporaryDirectory(dir="release") as staging:
+        publish_dir = p("bin", "Client", rid, "publish")
+        if not skip_build:
+            publish_dir = os.path.abspath(p(staging, "publish"))
+            publish_client(rid, target, publish_dir)
+            apphost = p(publish_dir, "Robust.Client")
+            if target == TARGET_OS_WINDOWS and sys.platform != "win32" and os.path.isfile(apphost):
+                subprocess.run([sys.executable, "Tools/exe_set_subsystem.py", apphost, "2"], check=True)
+
+        for name in ("Robust.Client.dll", "Robust.Client.deps.json", "Robust.Client.runtimeconfig.json"):
+            if not os.path.isfile(p(publish_dir, name)):
+                raise FileNotFoundError(p(publish_dir, name))
+
+        print(Fore.GREEN + f"Packaging {rid} client..." + Style.RESET_ALL)
         staged = p(staging, archive)
         with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED) as client_zip:
             contents = ""
@@ -170,18 +170,11 @@ def build_for_platform(rid: str, skip_build: bool) -> None:
         os.replace(staged, p("release", archive))
 
 
-def wipe_bin():
-    print(Fore.BLUE + Style.DIM +
-          "Clearing old build artifacts (if any)..." + Style.RESET_ALL)
-
-    if os.path.exists("bin"):
-        shutil.rmtree("bin")
-
-
-def publish_client(runtime: str, target_os: str) -> None:
+def publish_client(runtime: str, target_os: str, output: str) -> None:
     base = [
         "dotnet", "publish",
         "--runtime", runtime,
+        "--output", output,
         "--no-self-contained",
         "-c", "Release",
         f"/p:TargetOS={target_os}",
