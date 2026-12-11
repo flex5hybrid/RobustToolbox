@@ -26,10 +26,15 @@ public static class GltfMaterialLoader3D
         if (!primitive.TryGetProperty("material", out var materialElement))
             return MaterialData3D.Default;
 
+        return ReadMaterial(root, materialElement.GetInt32(), null, externalResourceResolver);
+    }
+
+    internal static MaterialData3D ReadMaterial(JsonElement root, int materialIndex,
+        ReadOnlyMemory<byte>[]? buffers, Func<string, byte[]>? externalResourceResolver)
+    {
         if (!root.TryGetProperty("materials", out var materials) || materials.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("glTF primitive references a material but the document has no materials array.");
 
-        var materialIndex = materialElement.GetInt32();
         if ((uint) materialIndex >= (uint) materials.GetArrayLength())
             throw new InvalidOperationException($"glTF material index {materialIndex} is out of range.");
 
@@ -38,7 +43,7 @@ public static class GltfMaterialLoader3D
             return MaterialData3D.Default;
 
         var baseColorFactor = ReadBaseColorFactor(pbr);
-        var baseColorTexture = ReadBaseColorTexture(root, pbr, externalResourceResolver);
+        var baseColorTexture = ReadBaseColorTexture(root, pbr, buffers, externalResourceResolver);
         return new MaterialData3D(baseColorFactor, baseColorTexture);
     }
 
@@ -73,6 +78,7 @@ public static class GltfMaterialLoader3D
     private static TextureImageData3D? ReadBaseColorTexture(
         JsonElement root,
         JsonElement pbr,
+        ReadOnlyMemory<byte>[]? buffers,
         Func<string, byte[]>? externalResourceResolver)
     {
         if (!pbr.TryGetProperty("baseColorTexture", out var baseColorTexture))
@@ -90,20 +96,26 @@ public static class GltfMaterialLoader3D
             throw new InvalidOperationException($"glTF image index {imageIndex} is out of range.");
 
         var image = images[imageIndex];
-        if (!image.TryGetProperty("uri", out var uriElement))
+        ReadOnlyMemory<byte> encoded;
+        if (image.TryGetProperty("uri", out var uriElement))
         {
-            throw new NotSupportedException(
-                "bufferView-backed glTF images are not supported by the bootstrap material loader yet.");
+            var uri = uriElement.GetString() ?? throw new InvalidOperationException("glTF image URI is null.");
+            encoded = uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                ? DecodeDataUri(uri)
+                : externalResourceResolver?.Invoke(uri)
+                  ?? throw new InvalidOperationException($"No resolver was supplied for external glTF image '{uri}'.");
+        }
+        else
+        {
+            if (buffers == null || !image.TryGetProperty("bufferView", out var reference))
+                throw new InvalidOperationException("glTF image requires an image URI or an available buffer view.");
+            var view = GetRequiredArray(root, "bufferViews")[reference.GetInt32()];
+            var buffer = buffers[view.GetProperty("buffer").GetInt32()];
+            var offset = view.TryGetProperty("byteOffset", out var start) ? start.GetInt32() : 0;
+            encoded = buffer.Slice(offset, view.GetProperty("byteLength").GetInt32());
         }
 
-        var uri = uriElement.GetString()
-                  ?? throw new InvalidOperationException("glTF image URI is null.");
-        var encoded = uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-            ? DecodeDataUri(uri)
-            : externalResourceResolver?.Invoke(uri)
-              ?? throw new InvalidOperationException($"No resolver was supplied for external glTF image '{uri}'.");
-
-        using var decoded = Image.Load<Rgba32>(encoded);
+        using var decoded = Image.Load<Rgba32>(encoded.Span);
         var pixels = new byte[checked(decoded.Width * decoded.Height * 4)];
         decoded.CopyPixelDataTo(pixels);
         return new TextureImageData3D(decoded.Width, decoded.Height, pixels);

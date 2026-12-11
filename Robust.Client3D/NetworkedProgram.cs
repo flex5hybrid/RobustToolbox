@@ -444,20 +444,18 @@ internal static class NetworkedProgram
             {
                 var model = worldObject.Transform.Matrix;
                 var mvp = model * view * projection;
-                var mesh = renderer.GetMesh(worldObject.ModelPath);
                 GL.UniformMatrix4(shader.Model, 1, false, (float*) &model);
                 GL.UniformMatrix4(shader.Mvp, 1, false, (float*) &mvp);
                 GL.Uniform3(shader.Tint, tint.X, tint.Y, tint.Z);
-                GL.Uniform4(
-                    shader.BaseColorFactor,
-                    mesh.BaseColorFactor.X,
-                    mesh.BaseColorFactor.Y,
-                    mesh.BaseColorFactor.Z,
-                    mesh.BaseColorFactor.W);
-                GL.Uniform1(shader.UseTexture, mesh.HasBaseColorTexture ? 1 : 0);
                 GL.Uniform1(shader.UseLighting, 1);
-                mesh.BindBaseColorTexture();
-                mesh.Draw();
+                foreach (var mesh in renderer.GetPrimitives(worldObject.ModelPath))
+                {
+                    var color = mesh.BaseColorFactor;
+                    GL.Uniform4(shader.BaseColorFactor, color.X, color.Y, color.Z, color.W);
+                    GL.Uniform1(shader.UseTexture, mesh.HasBaseColorTexture ? 1 : 0);
+                    mesh.BindBaseColorTexture();
+                    mesh.Draw();
+                }
                 continue;
             }
 

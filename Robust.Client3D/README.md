@@ -8,8 +8,9 @@ programs ship with the same `Worlds` and `Assets/Models` layouts in build and pu
 
 The world definition provides player spawn points, static object transforms, model resource
 paths and collision boxes. The server simulation, client prediction and third-person camera
-all use the same collision bounds. Objects with `.gltf` or `.glb` model resources are uploaded
-to OpenGL and rendered as indexed meshes; objects without a model remain procedural cubes.
+all use the same collision bounds. For a static glTF or GLB model, the renderer draws all triangle
+primitives of the first mesh in file order. Each primitive uses its own base-color factor and
+texture. Images can be external, data URIs or buffer views. Objects without a model use procedural cubes.
 
 Build and test from the RobustToolbox directory:
 

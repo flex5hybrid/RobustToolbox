@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
@@ -31,8 +32,38 @@ public static class GltfStaticMeshLoader3D
         Func<string, byte[]>? externalBufferResolver)
     {
         var buffers = LoadBuffers(root, embedded, externalBufferResolver);
+        return ReadPrimitive(ReadPrimitives(root)[0], buffers, ReadArray(root, "bufferViews"), ReadArray(root, "accessors"));
+    }
+
+    internal static (MeshData3D Mesh, MaterialData3D Material)[] LoadPrimitives(JsonElement root,
+        ReadOnlyMemory<byte>? embedded, Func<string, byte[]> externalResolver)
+    {
+        var buffers = LoadBuffers(root, embedded, externalResolver);
         var bufferViews = ReadArray(root, "bufferViews");
         var accessors = ReadArray(root, "accessors");
+        var primitives = ReadPrimitives(root);
+        var result = new (MeshData3D, MaterialData3D)[primitives.GetArrayLength()];
+        var materials = new Dictionary<int, MaterialData3D>();
+        var index = 0;
+        foreach (var primitive in primitives.EnumerateArray())
+        {
+            var material = MaterialData3D.Default;
+            if (primitive.TryGetProperty("material", out var reference))
+            {
+                var id = reference.GetInt32();
+                if (!materials.TryGetValue(id, out material))
+                {
+                    material = GltfMaterialLoader3D.ReadMaterial(root, id, buffers, externalResolver);
+                    materials.Add(id, material);
+                }
+            }
+            result[index++] = (ReadPrimitive(primitive, buffers, bufferViews, accessors), material);
+        }
+        return result;
+    }
+
+    private static JsonElement ReadPrimitives(JsonElement root)
+    {
         var meshes = ReadArray(root, "meshes");
         if (meshes.GetArrayLength() == 0)
             throw new InvalidOperationException("glTF file contains no meshes.");
@@ -41,7 +72,12 @@ public static class GltfStaticMeshLoader3D
         if (primitives.GetArrayLength() == 0)
             throw new InvalidOperationException("glTF mesh contains no primitives.");
 
-        var primitive = primitives[0];
+        return primitives;
+    }
+
+    private static MeshData3D ReadPrimitive(JsonElement primitive, ReadOnlyMemory<byte>[] buffers,
+        JsonElement bufferViews, JsonElement accessors)
+    {
         var mode = primitive.TryGetProperty("mode", out var modeElement)
             ? modeElement.GetInt32()
             : PrimitiveTriangles;
