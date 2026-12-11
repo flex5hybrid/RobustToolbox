@@ -39,7 +39,7 @@ namespace Robust.Shared.Physics.Dynamics
 {
     [Serializable, NetSerializable]
     [DataDefinition]
-    public sealed partial class Fixture : IEquatable<Fixture>
+    public sealed partial class Fixture : IEquatable<Fixture>, ISerializationHooks
     {
         [ViewVariables]
         [field: NonSerialized]
@@ -56,8 +56,12 @@ namespace Robust.Shared.Physics.Dynamics
         [NonSerialized]
         internal IBroadPhase? ProxyTree;
 
-        [DataField("shape", required: true, customTypeSerializer: typeof(FixtureShapeSerializer))]
-        public IPhysShape Shape { get; private set; } = default!;
+        [DataField("shape", customTypeSerializer: typeof(FixtureShapeSerializer))]
+        public IPhysShape Shape
+        {
+            get => field ??= CreateDefaultShape();
+            private set;
+        }
 
         [NonSerialized]
         public EntityUid Owner;
@@ -137,6 +141,17 @@ namespace Robust.Shared.Physics.Dynamics
         public Fixture()
         {
         }
+
+        private static PolygonShape CreateDefaultShape()
+        {
+            var shape = new PolygonShape();
+            shape.SetAsBox(Box2.UnitCentered);
+            return shape;
+        }
+
+        // NetSerializer reads the backing field directly. Materialize the legacy
+        // default after YAML loading, even for fixtures not yet used by physics.
+        void ISerializationHooks.AfterDeserialization() => _ = Shape;
 
         internal static IPhysShape ConvertAabb(IPhysShape shape)
         {
