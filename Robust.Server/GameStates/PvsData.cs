@@ -112,6 +112,7 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     // The send worker publishes its watermark before the next tick joins it.
     // Only the receive path supplies a pending acknowledgement for a real connection.
     public GameTick LastSubmittedTick => Submissions.Latest;
+    public GameTick LastSubmittedFullTick;
     public SubmittedSnapshotHistory Submissions;
     public GameTick PendingAck;
     public GameTick PendingReceivedAt;

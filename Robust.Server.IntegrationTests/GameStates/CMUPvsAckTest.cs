@@ -22,6 +22,32 @@ public sealed class CMUPvsAckTest
     }
 
     [Test]
+    public void OlderFullAckDoesNotConfirmAnEntityOmittedByTheNextFull()
+    {
+        var pvs = new PvsSystem();
+        using var memory = new ResizableMemoryRegion<PvsData>(2, 2);
+        var first = new GameTick(10);
+        var last = first + 1;
+        var session = new PvsSession(null!, memory) { LastSubmittedFullTick = last, RequestedFull = true };
+        session.Submissions.Record(first, default);
+        session.Submissions.Record(last, default);
+        session.PreviouslySent.Add(first, [new PvsIndex(0)]);
+        session.PreviouslySent.Add(last, [new PvsIndex(1)]);
+        memory.GetRef(0).LastSeen = first;
+        memory.GetRef(1).LastSeen = last;
+        var process = ProcessAck.CreateDelegate<Action<PvsSession>>(pvs);
+        session.PendingAck = first;
+        process(session);
+        Assert.That(session.LastReceivedAck, Is.EqualTo(first));
+        Assert.That(session.RequestedFull, Is.False);
+        Assert.That(memory.GetRef(0).EntityLastAcked, Is.EqualTo(GameTick.Zero));
+        session.PendingAck = last;
+        process(session);
+        Assert.That(memory.GetRef(0).EntityLastAcked, Is.EqualTo(GameTick.Zero));
+        Assert.That(memory.GetRef(1).EntityLastAcked, Is.EqualTo(last));
+    }
+
+    [Test]
     public void OverflowAckUpdatesEntitiesAndReusesRetiredList()
     {
         var pvs = new PvsSystem();

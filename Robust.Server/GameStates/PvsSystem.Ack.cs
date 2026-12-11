@@ -125,6 +125,13 @@ internal sealed partial class PvsSystem
         session.SupportsAppliedAcks = session.PendingApplied;
         session.SendWindow.Acknowledge(ackedTick);
         session.RequestedFull = false;
+        // A subsequent zero-baseline state replaces the entire client-visible set. An entity
+        // known at this earlier tick may have been removed while that full state was in flight.
+        // Advance the session clock so deltas can start, but resend introductions until their
+        // presence in the new baseline is confirmed.
+        if (ackedTick < session.LastSubmittedFullTick)
+            return;
+
         List<PvsIndex>? ackedEnts = null;
 
         var returnToPool = false; // CMU14: Normal history remains owned by the session.

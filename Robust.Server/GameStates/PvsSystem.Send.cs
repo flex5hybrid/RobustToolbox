@@ -67,6 +67,8 @@ internal sealed partial class PvsSystem
                 if (result == ServerSendResult.Accepted)
                 {
                     data.Submissions.Record(sendTick, data.LastReceivedAck);
+                    if (data.FromTick == GameTick.Zero)
+                        data.LastSubmittedFullTick = sendTick;
                     data.LastSubmittedInput = Math.Max(data.LastInput, data.LastMessage);
                     if (_unackedByteBudget > 0 && data.SupportsAppliedAcks)
                         data.SendWindow.Record(sendTick, msg.MsgSize);
@@ -81,6 +83,8 @@ internal sealed partial class PvsSystem
         {
             // The benchmark has no remote peer.
             data.Submissions.Record(sendTick, data.LastReceivedAck);
+            if (data.FromTick == GameTick.Zero)
+                data.LastSubmittedFullTick = sendTick;
             lock (PendingAcks)
             {
                 data.PendingAck = sendTick;
