@@ -21,6 +21,9 @@ internal sealed partial class PvsSystem
     ///     state data.
     /// </summary>
     private void OnClientAck(ICommonSession session, GameTick ackedTick)
+        => QueueClientAck(session, ackedTick, false);
+
+    internal void QueueClientAck(ICommonSession session, GameTick ackedTick, bool applied)
     {
         if (ackedTick > _gameTiming.CurTick || !PlayerData.TryGetValue(session, out var sessionData))
             return;
@@ -31,6 +34,7 @@ internal sealed partial class PvsSystem
                 return;
 
             sessionData.PendingAck = ackedTick;
+            sessionData.PendingApplied = applied;
             PendingAcks.Add(session);
         }
     }
@@ -110,12 +114,14 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void ProcessQueuedAck(PvsSession session)
     {
-        var ackedTick = session.PendingAck;
+        var ackedTick = session.Submissions.Resolve(session.PendingAck);
         session.PendingAck = GameTick.Zero;
         if (ackedTick <= session.LastReceivedAck || ackedTick < session.MinimumAckTick || ackedTick > session.LastSubmittedTick)
             return;
 
         session.LastReceivedAck = ackedTick;
+        session.SupportsAppliedAcks = session.PendingApplied;
+        session.SendWindow.Acknowledge(ackedTick);
         session.RequestedFull = false;
         List<PvsIndex>? ackedEnts = null;
 
@@ -144,13 +150,12 @@ internal sealed partial class PvsSystem
         {
             ref var data = ref sessionData[intPtr.Index]; // CMU14
             DebugTools.AssertNotEqual(data.LastSeen, GameTick.Zero);
-            DebugTools.Assert(data.LastSeen >= ackedTick); // LastSent may equal ackedTick if the packet was sent reliably.
+            DebugTools.Assert(data.LastSeen >= ackedTick);
             data.EntityLastAcked = ackedTick;
         }
 
         // CMU14: Normal history remains owned by the session; the retired overflow list has no remaining readers.
         if (returnToPool)
             _entDataListPool.Return(ackedEnts);
-
     }
 }

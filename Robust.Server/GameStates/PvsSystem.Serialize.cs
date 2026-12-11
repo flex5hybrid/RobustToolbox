@@ -78,8 +78,27 @@ internal sealed partial class PvsSystem
         try
         {
             var state = ComputeSessionState(data);
+            if (SnapshotDeliveryTrace.Log.IsEnabled())
+                SnapshotDeliveryTrace.Log.Captured(data.Session.UserId.UserId, state.FromSequence.Value,
+                    state.ToSequence.Value, state.EntityStates.Span.Length);
             InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
             DebugTools.AssertEqual(data.StateStream, null);
+            data.DeferredMovement = false;
+            if (_unackedByteBudget <= 0)
+                data.SendWindow = default;
+            else if (IsOverByteBudget(data) && !data.ForceSendReliably &&
+                     data.LastSubmittedTick + 1 == state.ToSequence && data.LastSubmittedInput == state.LastProcessedInput &&
+                     data.Budget.EnterCount == 0 && data.LastSent is { } previous &&
+                     data.PreviouslySent.TryGetValue(state.ToSequence, out var current) && previous.PreviouslySent.Count == current.Count &&
+                     SnapshotByteWindow.IsMovementOnly(state))
+            {
+                // The next state is rebuilt from the acknowledged baseline. The one-tick limit
+                // bounds presentation age even if the client remains over budget.
+                data.DeferredMovement = true;
+                if (SnapshotDeliveryTrace.Log.IsEnabled())
+                    SnapshotDeliveryTrace.Log.Deferred(data.Session.UserId.UserId, state.ToSequence.Value, data.SendWindow.Outstanding);
+                return;
+            }
 
             // PVS benchmarks use dummy sessions.
             // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract

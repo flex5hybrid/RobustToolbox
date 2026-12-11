@@ -161,7 +161,8 @@ internal sealed partial class PvsSystem
     {
         session.MinimumAckTick = _gameTiming.CurTick;
         session.PendingAck = GameTick.Zero;
-        session.LastSubmittedTick = GameTick.Zero;
+        session.Submissions = default;
+        session.SendWindow = default;
         session.StateStream?.Dispose();
         session.StateStream = null;
 

@@ -317,6 +317,14 @@ namespace Robust.Shared
             CVarDef.Create("net.force_ack_threshold", 60, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Soft per-client budget for encoded snapshot bytes awaiting an applied ACK.
+        /// Above it the server limits optional visibility admission and may defer one movement-only tick.
+        /// Zero keeps the unpaced delivery policy.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsUnackedByteBudget =
+            CVarDef.Create("net.pvs_unacked_byte_budget", 0, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
         /// avoid stuttering on the client when it has to spawn a bunch of entities in a single tick. If ever entity
         /// spawning isn't hot garbage, this can be increased.

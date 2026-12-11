@@ -15,6 +15,25 @@ public sealed class CMUGameStatePayloadTest
 {
     private delegate void ReadGameState(Stream stream, out GameState value);
 
+    [TestCase(true, 5)]
+    [TestCase(false, 4)]
+    public void AckExtensionPreservesTheOriginalTick(bool applied, int expectedBytes)
+    {
+        var peer = new NetClient(new NetPeerConfiguration("rucm-state-ack-test"));
+        var outgoing = peer.CreateMessage();
+        new MsgStateAck { Sequence = new(0x10203040), Applied = applied }.WriteToBuffer(outgoing, null!);
+        Assert.That(outgoing.LengthBytes, Is.EqualTo(expectedBytes));
+        var incoming = (NetIncomingMessage) Activator.CreateInstance(typeof(NetIncomingMessage), nonPublic: true)!;
+        incoming.Data = outgoing.Data;
+        incoming.LengthBits = outgoing.LengthBits;
+        Assert.That(incoming.ReadUInt32(), Is.EqualTo(0x10203040u)); // Original wire reader.
+        incoming.Position = 0;
+        var decoded = new MsgStateAck();
+        decoded.ReadFromBuffer(incoming, null!);
+        Assert.That(decoded.Sequence.Value, Is.EqualTo(0x10203040u));
+        Assert.That(decoded.Applied, Is.EqualTo(applied));
+    }
+
     [TestCase(128)]
     [TestCase(32768)]
     public void ReadsAStateStartingAfterTheMessageType(int size)

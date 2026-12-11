@@ -54,6 +54,7 @@ internal sealed partial class PvsSystem : EntitySystem
     /// See <see cref="CVars.NetForceAckThreshold"/>.
     /// </summary>
     public int ForceAckThreshold { get; private set; }
+    private int _unackedByteBudget;
 
     /// <summary>
     /// Is view culling enabled, or will we send the whole map?
@@ -156,6 +157,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetMaxUpdateRange, OnViewsizeChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsPriorityRange, OnPriorityRangeChanged, true);
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsUnackedByteBudget, value => _unackedByteBudget = value, true);
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
 
@@ -338,6 +340,14 @@ internal sealed partial class PvsSystem : EntitySystem
 
         // Process all PVS overrides.
         AddAllOverrides(session);
+
+        if (IsOverByteBudget(session))
+        {
+            // Existing visible entities, forced overrides and their ancestors retain their normal semantics.
+            // Leave room for one optional admission so a stationary, slow observer continues to make progress.
+            session.Budget.NewLimit = Math.Min(session.Budget.NewLimit, session.Budget.NewCount + 1);
+            session.Budget.EnterLimit = Math.Min(session.Budget.EnterLimit, session.Budget.EnterCount + 1);
+        }
 
         // Process all entities in visible PVS chunks
         AddPvsChunks(session);
@@ -523,6 +533,10 @@ internal sealed partial class PvsSystem : EntitySystem
         _lastOldestAck = new(_oldestAck);
         CullDeletionHistory(_lastOldestAck);
     }
+
+    private bool IsOverByteBudget(PvsSession session) =>
+        _unackedByteBudget > 0 && session.SupportsAppliedAcks && !session.RequestedFull &&
+        session.FromTick != GameTick.Zero && session.SendWindow.Outstanding >= _unackedByteBudget;
 }
 
 [ByRefEvent]

@@ -1,4 +1,5 @@
 using System;
+using Robust.Shared.GameStates;
 using Robust.Shared.Network;
 using Prometheus;
 using Robust.Shared.Log;
@@ -33,7 +34,7 @@ internal sealed partial class PvsSystem
     private void SendSessionState(PvsSession data, ZStdCompressionContext ctx, GameTick sendTick, byte[]? compressionBuffer = null) // CMU14
     {
         // Never send a partially serialized state.
-        if (data.StateSerializationFailed)
+        if (data.StateSerializationFailed || data.DeferredMovement)
             return;
 
         // Ensure it gets disposed if any exceptions happen.
@@ -61,8 +62,15 @@ internal sealed partial class PvsSystem
             {
                 msg.CMUPrepare(compressionBuffer!);
                 var result = _netMan.TryServerSendMessage(msg, channel);
+                if (SnapshotDeliveryTrace.Log.IsEnabled())
+                    SnapshotDeliveryTrace.Log.Submitted(data.Session.UserId.UserId, sendTick.Value, msg.MsgSize, (int) result);
                 if (result == ServerSendResult.Accepted)
-                    data.LastSubmittedTick = sendTick;
+                {
+                    data.Submissions.Record(sendTick, data.LastReceivedAck);
+                    data.LastSubmittedInput = Math.Max(data.LastInput, data.LastMessage);
+                    if (_unackedByteBudget > 0 && data.SupportsAppliedAcks)
+                        data.SendWindow.Record(sendTick, msg.MsgSize);
+                }
             }
             finally
             {
@@ -72,7 +80,7 @@ internal sealed partial class PvsSystem
         else
         {
             // The benchmark has no remote peer.
-            data.LastSubmittedTick = sendTick;
+            data.Submissions.Record(sendTick, data.LastReceivedAck);
             lock (PendingAcks)
             {
                 data.PendingAck = sendTick;

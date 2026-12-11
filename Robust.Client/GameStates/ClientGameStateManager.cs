@@ -317,7 +317,10 @@ namespace Robust.Client.GameStates
             if (DropStates)
                 return;
 #endif
-            _processor.AddNewState(message.State);
+            var accepted = _processor.AddNewState(message.State);
+            if (SnapshotDeliveryTrace.Log.IsEnabled())
+                SnapshotDeliveryTrace.Log.Buffered(message.MsgChannel.UserId.UserId, message.State.FromSequence.Value,
+                    message.State.ToSequence.Value, accepted);
         }
 
         public void UpdateFullRep(GameState state, bool cloneDelta = false)
@@ -421,79 +424,11 @@ namespace Robust.Client.GameStates
                     continue;
                 }
 
-                try
-                {
-                    ResetPredictedEntities();
-                }
-                catch (Exception e)
-                {
-                    // avoid exception spam from repeatedly trying to reset the same entity.
-                    _entitySystemManager.GetEntitySystem<ClientDirtySystem>().Reset();
-                    _runtimeLog.LogException(e, "ResetPredictedEntities");
-#if !EXCEPTION_TOLERANCE
-                    throw;
-#endif
-                }
+                if (!ApplyNetworkSnapshot(curState, nextState, targetProcessedTick))
+                    return;
 
-                // If we were waiting for a new state, we are now applying it.
-                if (curState.FromSequence == GameTick.Zero)
-                {
-                    _processor.OnFullStateReceived();
-                    _timing.LastProcessedTick = curState.ToSequence;
-                    DebugTools.Assert(curState.FromSequence == GameTick.Zero);
-                    PartialStateReset(curState, true);
-                }
-                else
-                {
-                    DebugTools.Assert(!_processor.WaitingForFull);
-                    _timing.LastProcessedTick += 1;
-                }
-
-                _timing.CurTick = _timing.LastRealTick = _timing.LastProcessedTick;
-
-                // Update the cached server state.
-                using (_prof.Group("FullRep"))
-                {
-                    _processor.UpdateFullRep(curState);
-                }
-
-                using (_prof.Group("ApplyGameState"))
-                {
-                    if (_timing.LastProcessedTick < targetProcessedTick && nextState != null)
-                    {
-                        // We are about to apply another state after this one anyways. So there is no need to pass in
-                        // the next state for frame interpolation. Really, if we are applying 3 or more states, we
-                        // should be checking the next-next state and so on.
-                        //
-                        // Basically: we only need to apply next-state for the last cur-state we are applying. but 99%
-                        // of the time, we are only applying a single tick. But if we are applying more than one the
-                        // client tends to stutter, so this sort of matters.
-                        nextState = null;
-                    }
-
-#if EXCEPTION_TOLERANCE
-                    try
-                    {
-#endif
-                    ApplyGameState(curState, nextState);
-#if EXCEPTION_TOLERANCE
-                    }
-                    catch (MissingMetadataException e)
-                    {
-                        // Something has gone wrong. Probably a missing meta-data component. Perhaps a full server state will fix it.
-                        RequestFullState(e.NetEntity);
-                        throw;
-                    }
-#endif
-                }
-
-                using (_prof.Group("MergeImplicitData"))
-                {
-                    if (_processor.WaitingForFull)
-                        return;
-                    MergeImplicitData();
-                }
-
+                if (SnapshotDeliveryTrace.Log.IsEnabled())
+                    SnapshotDeliveryTrace.Log.Applied(_players.LocalSession!.UserId.UserId, curState.ToSequence.Value);
                 AckGameState(curState.ToSequence);
 
                 if (_lastProcessedInput < curState.LastProcessedInput)
@@ -846,9 +781,66 @@ namespace Robust.Client.GameStates
             _created.Clear();
         }
 
+        private bool ApplyNetworkSnapshot(GameState state, GameState? next, GameTick target)
+        {
+            var lastApplied = _timing.LastRealTick;
+            try
+            {
+                try
+                {
+                    ResetPredictedEntities();
+                }
+                catch
+                {
+                    _entitySystemManager.GetEntitySystem<ClientDirtySystem>().Reset();
+                    throw;
+                }
+
+                if (state.FromSequence == GameTick.Zero)
+                {
+                    _processor.OnFullStateReceived();
+                    _timing.LastProcessedTick = state.ToSequence;
+                    PartialStateReset(state, true);
+                }
+                else
+                {
+                    DebugTools.Assert(!_processor.WaitingForFull);
+                    _timing.LastProcessedTick += 1;
+                }
+
+                _timing.CurTick = _timing.LastRealTick = _timing.LastProcessedTick;
+                using (_prof.Group("FullRep"))
+                    _processor.UpdateFullRep(state);
+                using (_prof.Group("ApplyGameState"))
+                    ApplyGameState(state, _timing.LastProcessedTick < target ? null : next);
+
+                if (_processor.WaitingForFull)
+                {
+                    _timing.CurTick = _timing.LastProcessedTick = _timing.LastRealTick = lastApplied;
+                    return false;
+                }
+
+                using (_prof.Group("MergeImplicitData"))
+                    MergeImplicitData();
+                return true;
+            }
+            catch (Exception e)
+            {
+                _timing.CurTick = _timing.LastProcessedTick = _timing.LastRealTick = lastApplied;
+                if (!_processor.WaitingForFull || state.FromSequence == GameTick.Zero)
+                    RequestFullState((e as MissingMetadataException)?.NetEntity);
+#if EXCEPTION_TOLERANCE
+                _runtimeLog.LogException(e, "Applying network snapshot");
+                return false;
+#else
+                throw;
+#endif
+            }
+        }
+
         private void AckGameState(GameTick sequence)
         {
-            _network.ClientSendMessage(new MsgStateAck() { Sequence = sequence });
+            _network.ClientSendMessage(new MsgStateAck { Sequence = sequence, Applied = true });
         }
 
         public IEnumerable<NetEntity> ApplyGameState(GameState curState, GameState? nextState)
