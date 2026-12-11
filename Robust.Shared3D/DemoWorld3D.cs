@@ -57,8 +57,7 @@ public static class DemoWorld3D
             new Vector3(0.7f, 0.7f, 3f))),
     };
 
-    public static readonly IReadOnlyList<Box3> CollisionBounds = Objects
+    public static readonly StaticCollisionIndex3D CollisionBounds = new(Objects
         .Where(static worldObject => worldObject.Solid)
-        .Select(static worldObject => worldObject.Bounds)
-        .ToArray();
+        .Select(static worldObject => worldObject.Bounds));
 }
