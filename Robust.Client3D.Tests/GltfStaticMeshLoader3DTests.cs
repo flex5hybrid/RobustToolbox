@@ -91,6 +91,33 @@ public sealed class GltfStaticMeshLoader3DTests
             Throws.TypeOf<NotSupportedException>());
     }
 
+    [TestCase(35, 40, 3, 2)]
+    [TestCase(36, 38, 3, 2)]
+    [TestCase(36, 40, 2, 1)]
+    [TestCase(36, 40, 3, 3)]
+    public void RejectsGeometryOutsideItsDeclaredViewsOrVertices(int positionLength, int bufferLength, int indexCount, int lastIndex)
+    {
+        var data = new byte[40];
+        data[37] = 1;
+        data[38] = (byte)lastIndex;
+        var json = $$"""
+            {
+              "asset": { "version": "2.0" },
+              "buffers": [{ "uri": "mesh.bin", "byteLength": {{bufferLength}} }],
+              "bufferViews": [
+                { "buffer": 0, "byteLength": {{positionLength}} },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 3 }
+              ],
+              "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 1, "componentType": 5121, "count": {{indexCount}}, "type": "SCALAR" }
+              ],
+              "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 1 }] }]
+            }
+            """;
+        Assert.That(() => GltfStaticMeshLoader3D.Load(json, _ => data), Throws.TypeOf<InvalidOperationException>());
+    }
+
     private static void AppendVector3(List<byte> bytes, Vector3 value)
     {
         AppendFloat(bytes, value.X);
