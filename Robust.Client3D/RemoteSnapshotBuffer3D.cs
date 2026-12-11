@@ -14,7 +14,7 @@ public readonly record struct InterpolatedPlayer3D(
 
 public sealed class RemoteSnapshotBuffer3D
 {
-    private const int Capacity = 32;
+    internal const int Capacity = 32;
     private readonly List<SnapshotSample3D> _samples = new();
 
     public int Count => _samples.Count;
