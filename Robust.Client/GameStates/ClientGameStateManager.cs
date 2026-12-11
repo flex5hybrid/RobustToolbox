@@ -317,11 +317,7 @@ namespace Robust.Client.GameStates
             if (DropStates)
                 return;
 #endif
-            // We ONLY ack states that are definitely going to get applied. Otherwise the sever might assume that we
-            // applied a state containing entity-creation information, which it would then no longer send to us when
-            // we re-encounter this entity
-            if (_processor.AddNewState(message.State))
-                AckGameState(message.State.ToSequence);
+            _processor.AddNewState(message.State);
         }
 
         public void UpdateFullRep(GameState state, bool cloneDelta = false)
@@ -493,8 +489,12 @@ namespace Robust.Client.GameStates
 
                 using (_prof.Group("MergeImplicitData"))
                 {
+                    if (_processor.WaitingForFull)
+                        return;
                     MergeImplicitData();
                 }
+
+                AckGameState(curState.ToSequence);
 
                 if (_lastProcessedInput < curState.LastProcessedInput)
                 {
@@ -1186,7 +1186,9 @@ namespace Robust.Client.GameStates
                 }
                 var changes = string.Join(", ", _compChanges);
                 _sawmill.Error($"Server state for new entity {state.NetEntity} on tick {toTick} was missing MetaData, its state had {_compChanges.Count} component changes: {changes}");
-                return false; // hopefully it's not an important entity
+                if (_network.IsConnected && !_processor.WaitingForFull)
+                    RequestFullState(state.NetEntity);
+                return false;
             }
 
             if (metaChange.State is not MetaDataComponentState metaState)

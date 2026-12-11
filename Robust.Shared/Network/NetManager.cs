@@ -1262,16 +1262,27 @@ namespace Robust.Shared.Network
         /// <inheritdoc />
         public void ServerSendMessage(NetMessage message, INetChannel recipient)
         {
+            if (((IServerNetManager) this).TryServerSendMessage(message, recipient) == ServerSendResult.Disconnected && _initialized)
+                _logger.Debug($"Skipped {message} for disconnected channel {recipient}.");
+        }
+
+        ServerSendResult IServerNetManager.TryServerSendMessage(NetMessage message, INetChannel recipient)
+        {
             // TODO: Does the entity manager HAVE to shut down after network manager?
             // Though tbf theres no real point in sending messages anymore at that point.
             if (!_initialized)
-                return;
+                return ServerSendResult.Disconnected;
 
             DebugTools.Assert(IsServer);
             if (!(recipient is NetChannel channel))
                 throw new ArgumentException($"Not of type {typeof(NetChannel).FullName}", nameof(recipient));
 
-            CoreSendMessage(channel, message);
+            return CoreSendMessage(channel, message) switch
+            {
+                NetSendResult.Sent or NetSendResult.Queued => ServerSendResult.Accepted,
+                NetSendResult.FailedNotConnected => ServerSendResult.Disconnected,
+                _ => ServerSendResult.Dropped
+            };
         }
 
         private void LogSend(NetMessage message, NetDeliveryMethod method, NetOutgoingMessage packet)

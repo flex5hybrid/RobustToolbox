@@ -48,7 +48,7 @@ namespace Robust.Server.GameStates
 
         private void HandleFullStateRequest(MsgStateRequestFull msg)
         {
-            if (!_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session))
+            if (!_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session) || session.Channel != msg.MsgChannel)
                 return;
 
             NetEntity? ent = msg.MissingEntity.IsValid() ? msg.MissingEntity : null;
@@ -57,7 +57,7 @@ namespace Robust.Server.GameStates
 
         private void HandleStateAck(MsgStateAck msg)
         {
-            if (_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session))
+            if (_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session) && session.Channel == msg.MsgChannel)
                 ClientAck?.Invoke(session, msg.Sequence);
         }
 

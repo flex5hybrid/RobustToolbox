@@ -168,17 +168,13 @@ internal sealed partial class PvsSystem
         var toSend = _uidSetPool.Get();
         var chunkStates = pvsSession.CMUChunkStates; // CMU14: retain ordering scratch across replay/non-culling ticks.
         DebugTools.Assert(toSend.Count == 0);
-        bool enumerateAll = false;
+        bool enumerateAll = fromTick == GameTick.Zero;
         DebugTools.AssertEqual(toTick, _gameTiming.CurTick);
         DebugTools.Assert(toTick > fromTick);
 
         // Null sessions imply this is a replay.
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-        if (session == null)
-        {
-            enumerateAll = fromTick == GameTick.Zero;
-        }
-        else if (!_seenAllEnts.Contains(session))
+        if (session != null && !_seenAllEnts.Contains(session))
         {
             enumerateAll = true;
             fromTick = GameTick.Zero;

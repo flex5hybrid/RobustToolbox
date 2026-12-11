@@ -1,4 +1,5 @@
 using System;
+using Robust.Shared.Network;
 using Prometheus;
 using Robust.Shared.Log;
 using Robust.Shared.Network.Messages;
@@ -31,7 +32,7 @@ internal sealed partial class PvsSystem
 
     private void SendSessionState(PvsSession data, ZStdCompressionContext ctx, GameTick sendTick, byte[]? compressionBuffer = null) // CMU14
     {
-        // CMU14: neither partial output nor a synthetic reliable ACK may escape a failed state.
+        // Never send a partially serialized state.
         if (data.StateSerializationFailed)
             return;
 
@@ -56,38 +57,25 @@ internal sealed partial class PvsSystem
             };
 
             // CMU14: compress once before packet allocation, then release the borrowed buffer reference.
-            msg.CMUPrepare(compressionBuffer!);
             try
             {
-                _netMan.ServerSendMessage(msg, channel);
-            }
-            catch (InvalidOperationException) when (!channel.IsConnected)
-            {
-                // A disconnect can race the check above. There is no state to retire for this send.
-                return;
+                msg.CMUPrepare(compressionBuffer!);
+                var result = _netMan.TryServerSendMessage(msg, channel);
+                if (result == ServerSendResult.Accepted)
+                    data.LastSubmittedTick = sendTick;
             }
             finally
             {
                 msg.CMUReleasePrepared();
             }
-            // The channel can disconnect between our check and the network manager's check.
-            if (channel.IsConnected && msg.HasWritten && msg.ShouldSendReliably())
-            {
-                data.RequestedFull = false;
-                lock (PendingAcks)
-                {
-                    data.LastReceivedAck = sendTick;
-                    PendingAcks.Add(data.Session);
-                }
-            }
         }
         else
         {
-            // Always "ack" dummy sessions.
-            data.RequestedFull = false;
+            // The benchmark has no remote peer.
+            data.LastSubmittedTick = sendTick;
             lock (PendingAcks)
             {
-                data.LastReceivedAck = sendTick;
+                data.PendingAck = sendTick;
                 PendingAcks.Add(data.Session);
             }
         }

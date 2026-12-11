@@ -152,12 +152,9 @@ namespace Robust.Client.GameStates
             // This can seemingly happen when the server sends ""reliable"" game states while the client is paused?
             // For example, when debugging the client, while the server is running:
             // - The client stops sending acks for states that the server sends out.
-            // - Thus the client will exceed the net.force_ack_threshold cvar
-            // - The server starts sending some packets ""reliably"" and just force updates the clients last ack.
+            // - The server starts sending reliably after net.force_ack_threshold ticks.
             //
-            // What should happen is that when the client resumes, it receives the reliably sent states and can just
-            // resume. However, even though the packets are sent ""reliably"", they just seem to get dropped.
-            // I don't quite understand how/why yet, but this ensures the client doesn't get stuck.
+            // Request a full baseline when the retained window no longer covers the missing tick.
 #if FULL_RELEASE
             _logger.Warning(@$"Exceeded maximum state buffer size!
 Tick: {_timing.CurTick}/{_timing.LastProcessedTick}/{_timing.LastRealTick}

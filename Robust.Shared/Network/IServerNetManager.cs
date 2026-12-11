@@ -3,6 +3,13 @@ using System.Threading.Tasks;
 
 namespace Robust.Shared.Network
 {
+    internal enum ServerSendResult : byte
+    {
+        Disconnected,
+        Accepted,
+        Dropped
+    }
+
     /// <summary>
     /// The server version of the INetManager.
     /// </summary>
@@ -15,6 +22,12 @@ namespace Robust.Shared.Network
         AuthMode Auth { get;  }
         Func<string, Task<NetUserId?>>? AssignUserIdCallback { get; set; }
         NetApprovalDelegate? HandleApprovalCallback { get; set; }
+
+        /// <summary>
+        /// Returns whether the transport accepted the message. Queued work can still be lost
+        /// on disconnect. The result does not acknowledge receipt by the remote game.
+        /// </summary>
+        internal ServerSendResult TryServerSendMessage(NetMessage message, INetChannel recipient);
 
         /// <summary>
         ///     Disconnects this channel from the remote peer.

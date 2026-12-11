@@ -109,6 +109,12 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// </summary>
     public GameTick LastReceivedAck;
 
+    // The send worker publishes its watermark before the next tick joins it.
+    // Only the receive path supplies a pending acknowledgement for a real connection.
+    public GameTick LastSubmittedTick;
+    public GameTick PendingAck;
+    public GameTick MinimumAckTick;
+
     /// <summary>
     /// Start tick for the time window of data that has to be sent to this player.
     /// </summary>

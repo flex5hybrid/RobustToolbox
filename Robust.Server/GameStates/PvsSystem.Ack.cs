@@ -22,16 +22,15 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void OnClientAck(ICommonSession session, GameTick ackedTick)
     {
-        DebugTools.Assert(ackedTick < _gameTiming.CurTick);
-        if (!PlayerData.TryGetValue(session, out var sessionData))
+        if (ackedTick > _gameTiming.CurTick || !PlayerData.TryGetValue(session, out var sessionData))
             return;
 
         lock (PendingAcks)
         {
-            if (ackedTick <= sessionData.LastReceivedAck)
+            if (ackedTick <= sessionData.LastReceivedAck || ackedTick <= sessionData.PendingAck)
                 return;
 
-            sessionData.LastReceivedAck = ackedTick;
+            sessionData.PendingAck = ackedTick;
             PendingAcks.Add(session);
         }
     }
@@ -111,28 +110,32 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void ProcessQueuedAck(PvsSession session)
     {
-        var ackedTick = session.LastReceivedAck;
-        List<PvsIndex>? ackedEnts;
+        var ackedTick = session.PendingAck;
+        session.PendingAck = GameTick.Zero;
+        if (ackedTick <= session.LastReceivedAck || ackedTick < session.MinimumAckTick || ackedTick > session.LastSubmittedTick)
+            return;
+
+        session.LastReceivedAck = ackedTick;
+        session.RequestedFull = false;
+        List<PvsIndex>? ackedEnts = null;
 
         var returnToPool = false; // CMU14: Normal history remains owned by the session.
         if (session.Overflow != null && session.Overflow.Value.Tick <= ackedTick)
         {
             var (overflowTick, overflowEnts) = session.Overflow.Value;
             session.Overflow = null;
-            ackedEnts = overflowEnts;
-
-            // Even though the acked tick might be newer, we have no guarantee that the client received the cached tick,
-            // so discard it unless they happen to be equal.
-            if (overflowTick != ackedTick)
+            if (overflowTick == ackedTick)
+            {
+                ackedEnts = overflowEnts;
+                returnToPool = true;
+            }
+            else
             {
                 _entDataListPool.Return(overflowEnts);
                 DebugTools.Assert(!session.PreviouslySent.Values.Contains(overflowEnts));
-                return;
             }
-
-            returnToPool = true; // CMU14: This matching overflow list has been evicted from history.
         }
-        else if (!session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
+        if (ackedEnts == null && !session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
             return;
 
         // CMU14: ACK history only references slots already committed before this worker starts.
@@ -149,7 +152,5 @@ internal sealed partial class PvsSystem
         if (returnToPool)
             _entDataListPool.Return(ackedEnts);
 
-        // The client acked a tick. If they requested a full state, this ack happened some time after that, so we can safely set this to false
-        session.RequestedFull = false;
     }
 }

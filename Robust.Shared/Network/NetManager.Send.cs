@@ -51,16 +51,12 @@ public sealed partial class NetManager
         }
     }
 
-    private void CoreSendMessage(
+    private NetSendResult CoreSendMessage(
         NetChannel channel,
         NetMessage message)
     {
         if (!channel.IsConnected)
-        {
-            _logger.Error(
-                $"Tried to send message \"{message}\" to disconnected channel {channel}\n{Environment.StackTrace}");
-            return;
-        }
+            return NetSendResult.FailedNotConnected;
 
         var packet = BuildMessage(message, channel);
         var method = message.DeliveryMethod;
@@ -84,13 +80,21 @@ public sealed partial class NetManager
         {
             if (channel.EncryptionChannel is { } encryptionChannel)
             {
-                var task = encryptionChannel.WriteAsync(item);
-                if (!task.IsCompletedSuccessfully)
-                    task.AsTask().Wait();
+                try
+                {
+                    var task = encryptionChannel.WriteAsync(item);
+                    if (!task.IsCompletedSuccessfully)
+                        task.AsTask().GetAwaiter().GetResult();
+                    return NetSendResult.Queued;
+                }
+                catch (ChannelClosedException) when (!channel.IsConnected)
+                {
+                    return NetSendResult.FailedNotConnected;
+                }
             }
             else
             {
-                CoreEncryptSendMessage(channel, item);
+                return CoreEncryptSendMessage(channel, item);
             }
         }
         else
@@ -104,15 +108,16 @@ public sealed partial class NetManager
                         channel, item
                     },
                     preferLocal: true);
+                return NetSendResult.Queued;
             }
             else
             {
-                CoreEncryptSendMessage(channel, item);
+                return CoreEncryptSendMessage(channel, item);
             }
         }
     }
 
-    private static void CoreEncryptSendMessage(NetChannel channel, EncryptChannelItem item)
+    private static NetSendResult CoreEncryptSendMessage(NetChannel channel, EncryptChannelItem item)
     {
         channel.Encryption?.Encrypt(item.Message);
 
@@ -123,6 +128,8 @@ public sealed partial class NetManager
             item.Owner._logger.Warning(
                 $"Failed to send message {item.RobustMessage} to {channel} via Lidgren: {result}");
         }
+
+        return result;
     }
 
     private struct EncryptChannelItem
