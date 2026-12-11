@@ -123,6 +123,9 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public SnapshotByteWindow SendWindow;
     public uint LastSubmittedInput;
     public bool DeferredMovement;
+    public bool FragmentMovement;
+    public bool PendingMovementShards;
+    public bool SupportsMovementShards;
 
     /// <summary>
     /// Start tick for the time window of data that has to be sent to this player.

@@ -33,6 +33,7 @@ namespace Robust.Shared.Network.Messages
         internal bool HasWritten;
 
         internal bool ForceSendReliably;
+        internal ArraySegment<byte> PreparedPayload => _cmuCompressedData == null ? default : new(_cmuCompressedData, 0, _cmuCompressedLength);
 
         // CMU14: server-prepared bytes let the packet allocate its exact capacity. These are not wire fields.
         private byte[] _cmuCompressedData;
@@ -100,22 +101,28 @@ namespace Robust.Shared.Network.Messages
             else
             {
                 var payload = ReadPayload(buffer, compressedLength);
-                var scratch = ArrayPool<byte>.Shared.Rent(uncompressedLength);
-                try
-                {
-                    if (ZStd.Decompress(scratch.AsSpan(0, uncompressedLength), payload.AsSpan()) != uncompressedLength)
-                        throw new InvalidDataException("Decompressed game state length does not match the header.");
-
-                    using var stream = new MemoryStream(scratch, 0, uncompressedLength, writable: false);
-                    serializer.DeserializeDirect(stream, out State);
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(scratch);
-                }
+                State = DecodeCompressed(payload, uncompressedLength, serializer);
             }
-
             State.PayloadSize = uncompressedLength;
+        }
+
+        internal static GameState DecodeCompressed(ArraySegment<byte> payload, int uncompressedLength, IRobustSerializer serializer)
+        {
+            var scratch = ArrayPool<byte>.Shared.Rent(uncompressedLength);
+            try
+            {
+                if (ZStd.Decompress(scratch.AsSpan(0, uncompressedLength), payload.AsSpan()) != uncompressedLength)
+                    throw new InvalidDataException("Decompressed game state length does not match the header.");
+
+                using var stream = new MemoryStream(scratch, 0, uncompressedLength, writable: false);
+                serializer.DeserializeDirect<GameState>(stream, out var state);
+                state.PayloadSize = uncompressedLength;
+                return state;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(scratch);
+            }
         }
 
         private static ArraySegment<byte> ReadPayload(NetIncomingMessage buffer, int length)

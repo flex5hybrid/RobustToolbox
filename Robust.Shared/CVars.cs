@@ -324,6 +324,13 @@ namespace Robust.Shared
         public static readonly CVarDef<int> NetPvsUnackedByteBudget =
             CVarDef.Create("net.pvs_unacked_byte_budget", 0, CVar.ARCHIVE | CVar.SERVERONLY);
 
+        /// <summary>Send negotiated, independently recoverable parts of large pose-only snapshots.</summary>
+        public static readonly CVarDef<bool> NetFragmentMovement =
+            CVarDef.Create("net.fragment_movement", false, CVar.SERVERONLY);
+
+        /// <summary>Pace multiplayer simulation against snapshot arrival times and recover missed playout deadlines.</summary>
+        public static readonly CVarDef<bool> NetPromptInput = CVarDef.Create("net.prompt_input", false, CVar.CLIENTONLY);
+
         /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
         /// avoid stuttering on the client when it has to spawn a bunch of entities in a single tick. If ever entity

@@ -61,9 +61,9 @@ internal sealed partial class PvsSystem
             try
             {
                 msg.CMUPrepare(compressionBuffer!);
-                var result = _netMan.TryServerSendMessage(msg, channel);
+                var result = SendSnapshot(msg, channel, sendTick.Value, data.FragmentMovement, out var bytes);
                 if (SnapshotDeliveryTrace.Log.IsEnabled())
-                    SnapshotDeliveryTrace.Log.Submitted(data.Session.UserId.UserId, sendTick.Value, msg.MsgSize, (int) result);
+                    SnapshotDeliveryTrace.Log.Submitted(data.Session.UserId.UserId, sendTick.Value, bytes, (int) result);
                 if (result == ServerSendResult.Accepted)
                 {
                     data.Submissions.Record(sendTick, data.LastReceivedAck);
@@ -71,7 +71,7 @@ internal sealed partial class PvsSystem
                         data.LastSubmittedFullTick = sendTick;
                     data.LastSubmittedInput = Math.Max(data.LastInput, data.LastMessage);
                     if (_unackedByteBudget > 0 && data.SupportsAppliedAcks)
-                        data.SendWindow.Record(sendTick, msg.MsgSize);
+                        data.SendWindow.Record(sendTick, bytes);
                 }
             }
             finally

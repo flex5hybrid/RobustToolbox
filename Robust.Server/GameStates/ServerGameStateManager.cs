@@ -40,6 +40,7 @@ namespace Robust.Server.GameStates
         public void Initialize()
         {
             _networkManager.RegisterNetMessage<MsgState>();
+            _networkManager.RegisterNetMessage<MsgMovementShard>();
             _networkManager.RegisterNetMessage<MsgStateLeavePvs>();
             _networkManager.RegisterNetMessage<MsgStateAck>(HandleStateAck);
             _networkManager.RegisterNetMessage<MsgStateRequestFull>(HandleFullStateRequest);
@@ -60,7 +61,7 @@ namespace Robust.Server.GameStates
             if (!_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session) || session.Channel != msg.MsgChannel)
                 return;
 
-            _pvs.QueueClientAck(session, msg.Sequence, msg.Applied);
+            _pvs.QueueClientAck(session, msg.Sequence, msg.Applied, msg.MovementShards);
             ClientAck?.Invoke(session, msg.Sequence);
         }
 

@@ -23,7 +23,7 @@ internal sealed partial class PvsSystem
     private void OnClientAck(ICommonSession session, GameTick ackedTick)
         => QueueClientAck(session, ackedTick, false);
 
-    internal void QueueClientAck(ICommonSession session, GameTick ackedTick, bool applied)
+    internal void QueueClientAck(ICommonSession session, GameTick ackedTick, bool applied, bool shards = false)
     {
         if (ackedTick > _gameTiming.CurTick || !PlayerData.TryGetValue(session, out var sessionData))
             return;
@@ -36,6 +36,7 @@ internal sealed partial class PvsSystem
             sessionData.PendingAck = ackedTick;
             sessionData.PendingReceivedAt = _gameTiming.CurTick;
             sessionData.PendingApplied = applied;
+            sessionData.PendingMovementShards = shards;
             PendingAcks.Add(session);
         }
     }
@@ -123,6 +124,7 @@ internal sealed partial class PvsSystem
         session.LastReceivedAck = ackedTick;
         session.LastAckProgressAt = session.PendingReceivedAt;
         session.SupportsAppliedAcks = session.PendingApplied;
+        session.SupportsMovementShards = session.PendingApplied && session.PendingMovementShards;
         session.SendWindow.Acknowledge(ackedTick);
         session.RequestedFull = false;
         // A subsequent zero-baseline state replaces the entire client-visible set. An entity

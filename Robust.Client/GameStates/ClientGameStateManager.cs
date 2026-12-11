@@ -26,6 +26,7 @@ using Robust.Shared.Network;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Profiling;
 using Robust.Shared.Replays;
+using Robust.Shared.Serialization;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
@@ -123,6 +124,9 @@ namespace Robust.Client.GameStates
         public int StateBufferMergeThreshold { get; private set; }
 
         private uint _lastProcessedInput;
+        private bool _promptInput;
+        private SnapshotPlayoutClock _playout;
+        private bool _missedPlayout;
 
         /// <summary>
         ///     Maximum number of entities that are sent to null-space each tick due to leaving PVS.
@@ -149,6 +153,9 @@ namespace Robust.Client.GameStates
         private bool _resettingPredictedEntities;
         private readonly List<EntityUid> _brokenEnts = new();
 
+        [Dependency] private readonly IRobustSerializer _shardSerializer = default!;
+        private readonly MovementShardReceiver _movementShards = new();
+
         /// <inheritdoc />
         public void Initialize()
         {
@@ -158,12 +165,14 @@ namespace Robust.Client.GameStates
             _processor = new GameStateProcessor(this, _timing, _sawmill);
 
             _network.RegisterNetMessage<MsgState>(HandleStateMessage);
+            _network.RegisterNetMessage<MsgMovementShard>(HandleMovementShard);
             _network.RegisterNetMessage<MsgStateLeavePvs>(HandlePvsLeaveMessage);
             _network.RegisterNetMessage<MsgStateAck>();
             _network.RegisterNetMessage<MsgStateRequestFull>();
             _client.RunLevelChanged += RunLevelChanged;
 
             _config.OnValueChanged(CVars.NetInterp, b => _processor.Interpolation = b, true);
+            _config.OnValueChanged(CVars.NetPromptInput, value => _promptInput = value, true);
             _config.OnValueChanged(CVars.NetBufferSize, i => _processor.BufferSize = i, true);
             _config.OnValueChanged(CVars.NetLogging, b => _processor.Logging = b, true);
             _config.OnValueChanged(CVars.NetPredict, b => IsPredictionEnabled = b, true);
@@ -233,6 +242,9 @@ namespace Robust.Client.GameStates
         /// <inheritdoc />
         public void Reset()
         {
+            _movementShards.Clear();
+            _playout = default;
+            _missedPlayout = false;
             _processor.Reset();
             _detachedDirtyComponents.Clear();
             _timing.CurTick = GameTick.Zero;
@@ -319,6 +331,18 @@ namespace Robust.Client.GameStates
                 SnapshotDeliveryTrace.Log.InputIssued(session.UserId.UserId, sequence);
         }
 
+        private void HandleMovementShard(MsgMovementShard shard)
+        {
+            if (shard.Tick <= _timing.LastRealTick.Value)
+                return;
+            if (_movementShards.Receive(shard) is not { } data)
+                return;
+            var state = MsgState.DecodeCompressed(data, shard.ExpandedSize, _shardSerializer);
+            if (state.ToSequence.Value != shard.Tick)
+                throw new System.IO.InvalidDataException("Movement snapshot tick does not match the envelope.");
+            HandleStateMessage(new MsgState { State = state });
+        }
+
         private void HandleStateMessage(MsgState message)
         {
 #if DEBUG
@@ -326,6 +350,20 @@ namespace Robust.Client.GameStates
                 return;
 #endif
             var accepted = _processor.AddNewState(message.State);
+            if (_promptInput && accepted)
+            {
+                var now = _timing.RealTime.TotalSeconds;
+                var period = _timing.TickPeriod.TotalSeconds * _timing.TimeScale;
+                _playout.Observe(message.State.ToSequence, now, period);
+                if (_missedPlayout && period > 0 && message.State.FromSequence <= _timing.LastRealTick)
+                {
+                    // A late packet missed its scheduled tick. Wake at most once to consume it in
+                    // the normal simulation phase, then return to the server's steady cadence.
+                    var elapsed = (now - _timing.LastTick.TotalSeconds) / period;
+                    _timing.TickTimingAdjustment = (float) Math.Clamp(1 - elapsed, 0, .90);
+                    _missedPlayout = false;
+                }
+            }
             if (SnapshotDeliveryTrace.Log.IsEnabled())
                 SnapshotDeliveryTrace.Log.Buffered(_players.LocalSession?.UserId.UserId ?? Guid.Empty, message.State.FromSequence.Value,
                     message.State.ToSequence.Value, accepted);
@@ -404,6 +442,7 @@ namespace Robust.Client.GameStates
 
             bool processedAny = false;
 
+            var previousRealTick = _timing.LastRealTick;
             _timing.LastProcessedTick = _timing.LastRealTick;
             while (_timing.LastProcessedTick < targetProcessedTick)
             {
@@ -429,6 +468,9 @@ namespace Robust.Client.GameStates
                 {
                     // Might just be missing a state, but we may be able to make use of a future state if it has a low enough from sequence.
                     _timing.LastProcessedTick += 1;
+                    if (_promptInput && _timing.LastProcessedTick == targetProcessedTick &&
+                        targetProcessedTick.Value - _timing.LastRealTick.Value < 4)
+                        targetProcessedTick += 1;
                     continue;
                 }
 
@@ -462,8 +504,16 @@ namespace Robust.Client.GameStates
             // we can use this info to properly time our tickrate so it does not run fast or slow compared to the server.
             if (_processor.WaitingForFull)
                 _timing.TickTimingAdjustment = 0f;
+            else if (_promptInput)
+            {
+                _missedPlayout = _timing.LastRealTick == previousRealTick;
+                _timing.TickTimingAdjustment = _missedPlayout ? 0 :
+                    _playout.Adjustment(_timing.LastRealTick, _timing.LastTick.TotalSeconds,
+                        _timing.TickPeriod.TotalSeconds * _timing.TimeScale, _processor.BufferSize,
+                        _network.ServerChannel?.Ping < _timing.TickPeriod.TotalMilliseconds);
+            }
             else
-                _timing.TickTimingAdjustment = (GetApplicableStateCount() - (float)TargetBufferSize) * 0.10f;
+                _timing.TickTimingAdjustment = (GetApplicableStateCount() - (float) TargetBufferSize) * .10f;
 
             // If we are about to process an another tick in the same frame, lets not bother unnecessarily running prediction ticks
             // Really the main-loop ticking just needs to be more specialized for clients.
@@ -494,8 +544,12 @@ namespace Robust.Client.GameStates
             DebugTools.Assert(_timing.InSimulation);
 
             var ping = (_network.ServerChannel?.Ping ?? 0) / 1000f + PredictLagBias; // seconds.
-            var lagTickCount = Math.Ceiling(_timing.TickRate * ping / _timing.TimeScale);
-            var predictionTarget = _timing.LastProcessedTick + (uint)(_processor.TargetBufferSize + lagTickCount + PredictTickBias);
+            var lagTicks = _timing.TickRate * ping / _timing.TimeScale;
+            var lagTickCount = _promptInput ? Math.Floor(lagTicks) : Math.Ceiling(lagTicks);
+            // A prompt reconciliation may already have consumed buffered ticks. Adding the entire
+            // configured buffer again would schedule inputs ahead of the server by those same ticks.
+            var bufferedLead = _promptInput ? Math.Min(_processor.BufferSize, GetApplicableStateCount()) : _processor.TargetBufferSize;
+            var predictionTarget = _timing.LastProcessedTick + (uint)(bufferedLead + lagTickCount + PredictTickBias);
 
             if (IsPredictionEnabled)
             {
@@ -850,7 +904,7 @@ namespace Robust.Client.GameStates
 
         private void AckGameState(GameTick sequence)
         {
-            _network.ClientSendMessage(new MsgStateAck { Sequence = sequence, Applied = true });
+            _network.ClientSendMessage(new MsgStateAck { Sequence = sequence, Applied = true, MovementShards = true });
         }
 
         public IEnumerable<NetEntity> ApplyGameState(GameState curState, GameState? nextState)

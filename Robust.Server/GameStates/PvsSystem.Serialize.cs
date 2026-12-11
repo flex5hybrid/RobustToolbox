@@ -78,6 +78,8 @@ internal sealed partial class PvsSystem
         try
         {
             var state = ComputeSessionState(data);
+            data.FragmentMovement = _fragmentMovement && data.SupportsMovementShards &&
+                                    !data.ForceSendReliably && SnapshotByteWindow.IsMovementOnly(state);
             if (SnapshotDeliveryTrace.Log.IsEnabled())
                 SnapshotDeliveryTrace.Log.Captured(data.Session.UserId.UserId, state.FromSequence.Value,
                     state.ToSequence.Value, state.EntityStates.Span.Length);

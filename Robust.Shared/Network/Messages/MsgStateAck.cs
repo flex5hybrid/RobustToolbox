@@ -14,18 +14,21 @@ namespace Robust.Shared.Network.Messages
 
         // The original message ends after Sequence. Older readers ignore the extension.
         internal bool Applied { get; set; }
+        internal bool MovementShards { get; set; }
 
         public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer)
         {
             Sequence = new GameTick(buffer.ReadUInt32());
-            Applied = buffer.LengthBits - buffer.Position >= 8 && (buffer.ReadByte() & 1) != 0;
+            var flags = buffer.LengthBits - buffer.Position >= 8 ? buffer.ReadByte() : 0;
+            Applied = (flags & 1) != 0;
+            MovementShards = (flags & 2) != 0;
         }
 
         public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer)
         {
             buffer.Write(Sequence.Value);
             if (Applied)
-                buffer.Write((byte) 1);
+                buffer.Write((byte) (MovementShards ? 3 : 1));
         }
     }
 }

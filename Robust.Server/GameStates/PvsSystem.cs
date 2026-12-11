@@ -55,6 +55,7 @@ internal sealed partial class PvsSystem : EntitySystem
     /// </summary>
     public int ForceAckThreshold { get; private set; }
     private int _unackedByteBudget;
+    private bool _fragmentMovement;
 
     /// <summary>
     /// Is view culling enabled, or will we send the whole map?
@@ -157,6 +158,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetMaxUpdateRange, OnViewsizeChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsPriorityRange, OnPriorityRangeChanged, true);
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
+        Subs.CVar(_configManager, CVars.NetFragmentMovement, value => _fragmentMovement = value, true);
         Subs.CVar(_configManager, CVars.NetPvsUnackedByteBudget, value => _unackedByteBudget = value, true);
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);

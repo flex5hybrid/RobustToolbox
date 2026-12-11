@@ -30,6 +30,12 @@ internal sealed class SnapshotDeliveryTrace : EventSource
     [Event(6)]
     public void InputIssued(Guid session, uint sequence) => WriteEvent(6, session, sequence);
 
+    [Event(8)]
+    public void InputArrived(Guid session, uint sequence, uint toTick) => WriteEvent(8, session, sequence, toTick);
+
+    [Event(9)]
+    public void InputDispatched(Guid session, uint sequence, uint toTick) => WriteEvent(9, session, sequence, toTick);
+
     [Event(7)]
     public void InputConfirmed(Guid session, uint sequence) => WriteEvent(7, session, sequence);
 }
