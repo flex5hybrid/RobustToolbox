@@ -26,4 +26,10 @@ internal sealed class SnapshotDeliveryTrace : EventSource
     [Event(5)]
     public void Deferred(Guid session, uint toTick, long outstandingBytes)
         => WriteEvent(5, session, toTick, outstandingBytes);
+
+    [Event(6)]
+    public void InputIssued(Guid session, uint sequence) => WriteEvent(6, session, sequence);
+
+    [Event(7)]
+    public void InputConfirmed(Guid session, uint sequence) => WriteEvent(7, session, sequence);
 }

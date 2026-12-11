@@ -282,6 +282,7 @@ namespace Robust.Client.GameStates
         public void InputCommandDispatched(ClientFullInputCmdMessage clientMessage, FullInputCmdMessage message)
         {
             message.InputSequence = _nextInputCmdSeq++;
+            TraceInputIssued(message.InputSequence);
 
             if (!IsPredictionEnabled)
             {
@@ -308,7 +309,14 @@ namespace Robust.Client.GameStates
             _pendingSystemMessages.Enqueue((_nextInputCmdSeq, _timing.CurTick, message,
                 new EntitySessionMessage<T>(evArgs, message)));
 
+            TraceInputIssued(_nextInputCmdSeq);
             return _nextInputCmdSeq++;
+        }
+
+        private void TraceInputIssued(uint sequence)
+        {
+            if (SnapshotDeliveryTrace.Log.IsEnabled() && _players.LocalSession is { } session)
+                SnapshotDeliveryTrace.Log.InputIssued(session.UserId.UserId, sequence);
         }
 
         private void HandleStateMessage(MsgState message)
@@ -435,6 +443,8 @@ namespace Robust.Client.GameStates
                 {
                     _sawmill.Debug($"SV> RCV  tick={_timing.CurTick}, last processed ={_lastProcessedInput}");
                     _lastProcessedInput = curState.LastProcessedInput;
+                    if (SnapshotDeliveryTrace.Log.IsEnabled() && _players.LocalSession is { } session)
+                        SnapshotDeliveryTrace.Log.InputConfirmed(session.UserId.UserId, _lastProcessedInput);
                 }
             }
 
