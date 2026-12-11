@@ -8,10 +8,7 @@ import subprocess
 import sys
 import zipfile
 import argparse
-import glob
-from enum import StrEnum
-
-from typing import List, Optional
+import tempfile
 
 try:
     from colorama import init, Fore, Style
@@ -38,12 +35,6 @@ TARGET_OS_WINDOWS = "Windows"
 TARGET_OS_MACOS = "MacOS"
 TARGET_OS_LINUX = "Linux"
 TARGET_OS_FREEBSD = "FreeBSD"
-
-class TargetOS(StrEnum):
-    Windows = "Windows"
-    MacOS = "MacOS"
-    Linux = "Linux"
-    FreeBSD = "FreeBSD"
 
 RID_WIN_X64 = f"{PLATFORM_WIN}-x64"
 RID_WIN_ARM64 = f"{PLATFORM_WIN}-arm64"
@@ -137,39 +128,47 @@ def main() -> None:
     if not platforms:
         platforms = DEFAULT_RIDS
 
-    # Validate that nobody put invalid platform names in.
+    os.makedirs("release", exist_ok=True)
     for rid in platforms:
-        if rid not in ALL_RIDS:
-            print(Fore.RED + f"Invalid platform specified: '{rid}'" + Style.RESET_ALL)
-            exit(1)
-
-    if os.path.exists("release"):
-        print(Fore.BLUE + Style.DIM +
-              "Cleaning old release packages (release/Robust.Client_*)..." + Style.RESET_ALL)
-        for past in glob.glob("release/Robust.Client_*"):
-            os.remove(past)
-    else:
-        os.mkdir("release")
-
-    for platform in platforms:
-        build_for_platform(platform, skip_build)
+        build_for_platform(rid, skip_build)
 
 
-def build_for_platform(rid: str, skip_build: bool):
-    print(Fore.GREEN + f"Building for platform '{rid}'..." + Style.RESET_ALL)
-
+def build_for_platform(rid: str, skip_build: bool) -> None:
+    platform = rid.split("-", 1)[0]
+    target, ignored = {
+        PLATFORM_WIN: (TARGET_OS_WINDOWS, IGNORED_FILES_WINDOWS),
+        PLATFORM_OSX: (TARGET_OS_MACOS, IGNORED_FILES_MACOS),
+        PLATFORM_LINUX: (TARGET_OS_LINUX, IGNORED_FILES_LINUX),
+        PLATFORM_FREEBSD: (TARGET_OS_FREEBSD, IGNORED_FILES_LINUX),
+    }[platform]
+    publish_dir = p("bin", "Client", rid, "publish")
     if not skip_build:
         wipe_bin()
+        publish_client(rid, target)
+        apphost = p(publish_dir, "Robust.Client")
+        if target == TARGET_OS_WINDOWS and sys.platform != "win32" and os.path.isfile(apphost):
+            subprocess.run([sys.executable, "Tools/exe_set_subsystem.py", apphost, "2"], check=True)
 
-    platform = rid.split('-', maxsplit=2)[0]
-    if platform == PLATFORM_WIN:
-        build_windows(rid, skip_build)
-    elif platform == PLATFORM_LINUX:
-        build_linux_like(rid, TargetOS.Linux, skip_build)
-    elif platform == PLATFORM_OSX:
-        build_macos(rid, skip_build)
-    elif platform == PLATFORM_FREEBSD:
-        build_linux_like(rid, TargetOS.FreeBSD, skip_build)
+    for name in ("Robust.Client.dll", "Robust.Client.deps.json", "Robust.Client.runtimeconfig.json"):
+        if not os.path.isfile(p(publish_dir, name)):
+            raise FileNotFoundError(p(publish_dir, name))
+
+    archive = f"Robust.Client_{rid}.zip"
+    print(Fore.GREEN + f"Packaging {rid} client..." + Style.RESET_ALL)
+    # Stage on the destination volume so readers see either complete archive.
+    with tempfile.TemporaryDirectory(dir="release") as staging:
+        staged = p(staging, archive)
+        with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED) as client_zip:
+            contents = ""
+            if target == TARGET_OS_MACOS:
+                bundle = "Space Station 14.app"
+                copy_dir_into_zip(p("BuildFiles", "Mac", bundle), bundle, client_zip)
+                contents = p(bundle, "Contents", "Resources")
+
+            copy_dir_into_zip(publish_dir, contents, client_zip, ignored)
+            copy_dir_into_zip("Resources", p(contents, "Resources"), client_zip, IGNORED_RESOURCES)
+        os.replace(staged, p("release", archive))
+
 
 def wipe_bin():
     print(Fore.BLUE + Style.DIM +
@@ -179,56 +178,7 @@ def wipe_bin():
         shutil.rmtree("bin")
 
 
-def build_windows(rid: str, skip_build: bool) -> None:
-    if not skip_build:
-        publish_client(rid, TargetOS.Windows)
-        if sys.platform != "win32":
-            subprocess.run(["Tools/exe_set_subsystem.py", p("bin", "Client", rid, "publish", "Robust.Client"), "2"])
-
-    print(Fore.GREEN + f"Packaging {rid} client..." + Style.RESET_ALL)
-
-    client_zip = zipfile.ZipFile(
-        p("release", f"Robust.Client_{rid}.zip"), "w",
-        compression=zipfile.ZIP_DEFLATED)
-
-    copy_dir_into_zip(p("bin", "Client", rid, "publish"), "", client_zip, IGNORED_FILES_WINDOWS)
-    copy_resources("Resources", client_zip)
-    # Cool we're done.
-    client_zip.close()
-
-def build_macos(rid: str, skip_build: bool) -> None:
-    if not skip_build:
-        publish_client(rid, TargetOS.MacOS)
-
-    print(Fore.GREEN + f"Packaging {rid} client..." + Style.RESET_ALL)
-    # Client has to go in an app bundle.
-    client_zip = zipfile.ZipFile(p("release", f"Robust.Client_{rid}.zip"), "a",
-                                 compression=zipfile.ZIP_DEFLATED)
-
-    contents = p("Space Station 14.app", "Contents", "Resources")
-    copy_dir_into_zip(p("BuildFiles", "Mac", "Space Station 14.app"), "Space Station 14.app", client_zip)
-    copy_dir_into_zip(p("bin", "Client", rid, "publish"), contents, client_zip, IGNORED_FILES_MACOS)
-    copy_resources(p(contents, "Resources"), client_zip)
-    client_zip.close()
-
-
-def build_linux_like(rid: str, target_os: TargetOS, skip_build: bool) -> None:
-    if not skip_build:
-        publish_client(rid, target_os)
-
-    print(Fore.GREEN + "Packaging %s client..." % rid + Style.RESET_ALL)
-
-    client_zip = zipfile.ZipFile(
-        p("release", "Robust.Client_%s.zip" % rid), "w",
-        compression=zipfile.ZIP_DEFLATED, strict_timestamps=False)
-
-    copy_dir_into_zip(p("bin", "Client", rid, "publish"), "", client_zip, IGNORED_FILES_LINUX)
-    copy_resources("Resources", client_zip)
-    # Cool we're done.
-    client_zip.close()
-
-
-def publish_client(runtime: str, target_os: TargetOS) -> None:
+def publish_client(runtime: str, target_os: str) -> None:
     base = [
         "dotnet", "publish",
         "--runtime", runtime,
@@ -242,74 +192,38 @@ def publish_client(runtime: str, target_os: TargetOS) -> None:
     subprocess.run(base + ["Robust.Client/Robust.Client.csproj"], check=True)
 
 
-def copy_resources(target, zipf):
-    do_resource_copy(target, "Resources", zipf, IGNORED_RESOURCES)
+def write_entry(archive, source, name):
+    entry = zipfile.ZipInfo.from_file(source, name, strict_timestamps=False)
+    # A fresh checkout changes filesystem timestamps. Keep permissions (notably
+    # the macOS executable bit) while making identical inputs reproducible.
+    entry.date_time = (1980, 1, 1, 0, 0, 0)
+    if entry.is_dir():
+        if entry.filename not in archive.NameToInfo:
+            archive.writestr(entry, b"")
+        return
+
+    entry.compress_type = archive.compression
+    with open(source, "rb") as src, archive.open(entry, "w") as dst:
+        shutil.copyfileobj(src, dst)
 
 
-def do_resource_copy(target, source, zipf, ignore_set):
-    for filename in os.listdir(source):
-        if filename in ignore_set:
-            continue
+def copy_dir_into_zip(directory, basepath, archive, ignored=()):
+    if not os.path.isdir(directory):
+        raise FileNotFoundError(directory)
 
-        path = p(source, filename)
-        target_path = p(target, filename)
-        if os.path.isdir(path):
-            copy_dir_into_zip(path, target_path, zipf)
+    # Propagate traversal failures instead of publishing a partially read tree.
+    def on_error(error):
+        raise error
 
-        else:
-            zipf.write(path, target_path)
-
-
-def zip_entry_exists(zipf, name):
-    try:
-        # Trick ZipInfo into sanitizing the name for us so this awful module stops spewing warnings.
-        zinfo = zipfile.ZipInfo.from_file("Resources", name)
-        zipf.getinfo(zinfo.filename)
-    except KeyError:
-        return False
-    return True
-
-
-def copy_dir_into_zip(directory, basepath, zipf, ignored={}):
-    if basepath and not zip_entry_exists(zipf, basepath):
-        zipf.write(directory, basepath)
-
-    for root, _, files in os.walk(directory):
-        relpath = os.path.relpath(root, directory)
-        if relpath != "." and not zip_entry_exists(zipf, p(basepath, relpath)):
-            zipf.write(root, p(basepath, relpath))
-
-        for filename in files:
-            zippath = p(basepath, relpath, filename)
-            filepath = p(root, filename)
-
-            if filename in ignored:
-                continue
-
-            message = "{dim}{diskroot}{sep}{zipfile}{dim} -> {ziproot}{sep}{zipfile}".format(
-                sep=os.sep + Style.NORMAL,
-                dim=Style.DIM,
-                diskroot=directory,
-                ziproot=zipf.filename,
-                zipfile=os.path.normpath(zippath))
-
-            print(Fore.CYAN + message + Style.RESET_ALL)
-            zipf.write(filepath, zippath)
-
-
-def copy_dir_or_file(src: str, dst: str):
-    """
-    Just something from src to dst. If src is a dir it gets copied recursively.
-    """
-
-    if os.path.isfile(src):
-        shutil.copy2(src, dst)
-
-    elif os.path.isdir(src):
-        shutil.copytree(src, dst)
-
-    else:
-        raise IOError("{} is neither file nor directory. Can't copy.".format(src))
+    for root, dirs, files in os.walk(directory, onerror=on_error):
+        dirs[:] = sorted(name for name in dirs if name not in ignored)
+        relative = os.path.relpath(root, directory)
+        prefix = basepath if relative == "." else p(basepath, relative)
+        if prefix:
+            write_entry(archive, root, prefix)
+        for name in sorted(files):
+            if name not in ignored:
+                write_entry(archive, p(root, name), p(prefix, name))
 
 
 if __name__ == '__main__':

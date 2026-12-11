@@ -32,6 +32,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Install dependencies
         run: dotnet restore
+      - name: Test release packaging
+        run: python -m unittest discover -s Tools/tests -p test_package_client_build.py -v
       - name: Build
         run: dotnet build --no-restore /p:WarningsAsErrors=nullable
       - name: Run tests
