@@ -79,7 +79,10 @@ public class AssetPass
 {
     // TODO: maybe replace explicit lock with lockless Interlocked usage.
     private readonly object _countersLock = new();
-    private readonly TaskCompletionSource _finishedTcs = new();
+    private readonly TaskCompletionSource _finishedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal AssetGraphExecution? GraphExecution;
+    private AssetGraphExecution Execution => GraphExecution ?? LazyInitializer.EnsureInitialized(ref GraphExecution,
+        () => new AssetGraphExecution([this], AssetGraphExecution.DefaultParallelism));
     internal readonly List<AssetPassDependency> DependenciesList = new();
 
     internal int DependenciesUnfinished;
@@ -170,8 +173,13 @@ public class AssetPass
                 $"{nameof(InjectFinished)} may only be called on passes without explicit dependencies, to manually finish graph roots.");
         }
 
-        InitFinishedCore();
+        RunInput(null);
     }
+
+    /// <summary>
+    /// Stop accepting work after an external input failure and wait until callbacks have released graph resources.
+    /// </summary>
+    public Task AbortAsync(Exception error) => Execution.Fail(error);
 
     /// <summary>
     /// Accept a file for potential processing.
@@ -188,7 +196,30 @@ public class AssetPass
     /// </summary>
     /// <seealso cref="InjectFileFromDisk"/>
     /// <seealso cref="InjectFileFromMemory"/>
-    public void InjectFile(AssetFile file) => InternalAcceptFile(file);
+    public void InjectFile(AssetFile file) => RunInput(file);
+
+    private void RunInput(AssetFile? file)
+    {
+        var execution = Execution;
+        if (!execution.Enter())
+            return;
+
+        try
+        {
+            if (file == null)
+                InitFinishedCore();
+            else
+                InternalAcceptFile(file);
+        }
+        catch (Exception e)
+        {
+            execution.Fail(e);
+        }
+        finally
+        {
+            execution.Exit();
+        }
+    }
 
     /// <summary>
     /// Convenience method to <see cref="InjectFile"/> a <see cref="AssetFileDisk"/>.
@@ -228,31 +259,26 @@ public class AssetPass
     }
 
     /// <summary>
-    /// Run a thread pool job on this asset pass.
+    /// Queue a job on this build's bounded packaging workers.
     /// </summary>
-    /// <remarks>
-    /// The finished signal does not get sent from a
-    /// </remarks>
-    /// <param name="a">Callback to run for this job.</param>
     public void RunJob(Action a)
     {
         lock (_countersLock)
         {
-            JobsRunning += 1;
+            JobsRunning++;
         }
 
-        ThreadPool.QueueUserWorkItem(_ =>
+        Execution.Enqueue(() =>
         {
             a();
-
+            bool finish;
             lock (_countersLock)
             {
-                var running = --JobsRunning;
-                if (running == 0 && ReadyToFinish)
-                {
-                    SendFinished();
-                }
+                finish = --JobsRunning == 0 && ReadyToFinish;
             }
+
+            if (finish)
+                SendFinished();
         });
     }
 
@@ -270,13 +296,14 @@ public class AssetPass
 
         AcceptFinished();
 
+        bool finish;
         lock (_countersLock)
         {
             ReadyToFinish = true;
-
-            if (JobsRunning == 0)
-                SendFinished();
+            finish = JobsRunning == 0;
         }
+        if (finish)
+            SendFinished();
     }
 
     private void DecrementFinished()
@@ -294,10 +321,15 @@ public class AssetPass
         }
     }
 
+    internal bool ReportedFinished;
+    internal void SetFinished() => _finishedTcs.TrySetResult();
+    internal void SetFailed(Exception error) => _finishedTcs.TrySetException(error);
+
     private void SendFinished()
     {
         Logger?.Debug($"{Name}: finished");
-        _finishedTcs.TrySetResult();
+        if (!Execution.Finish(this))
+            return;
 
         foreach (var dependent in Dependents)
         {
