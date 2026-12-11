@@ -725,6 +725,10 @@ public sealed partial class EntityLookupSystem
 
     #region MapId
 
+    public HashSet<EntityUid> GetEntitiesInRange(MapId mapId, Vector3 worldPos, float range,
+        LookupFlags flags = DefaultFlags)
+        => GetEntitiesInRange(new MapCoordinates(worldPos, mapId), range, flags);
+
     public HashSet<EntityUid> GetEntitiesInRange(MapId mapId, Vector2 worldPos, float range,
         LookupFlags flags = DefaultFlags)
     {
