@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers;
 using System.IO;
 using System.Reflection;
@@ -28,6 +28,17 @@ public static class ZStd
         fixed (byte* src = data)
         {
             var result = ZSTD_compress(dst, (nuint) into.Length, src, (nuint) data.Length, compressionLevel);
+            ZStdException.ThrowIfError(result);
+            return (int) result;
+        }
+    }
+
+    internal static unsafe int Decompress(Span<byte> destination, ReadOnlySpan<byte> source)
+    {
+        fixed (byte* dst = destination)
+        fixed (byte* src = source)
+        {
+            var result = ZSTD_decompress(dst, (nuint) destination.Length, src, (nuint) source.Length);
             ZStdException.ThrowIfError(result);
             return (int) result;
         }

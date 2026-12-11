@@ -1,4 +1,6 @@
 using System;
+using Robust.Shared.GameStates;
+using Robust.Shared.Network;
 using Prometheus;
 using Robust.Shared.Log;
 using Robust.Shared.Network.Messages;
@@ -31,8 +33,8 @@ internal sealed partial class PvsSystem
 
     private void SendSessionState(PvsSession data, ZStdCompressionContext ctx, GameTick sendTick, byte[]? compressionBuffer = null) // CMU14
     {
-        // CMU14: neither partial output nor a synthetic reliable ACK may escape a failed state.
-        if (data.StateSerializationFailed)
+        // Never send a partially serialized state.
+        if (data.StateSerializationFailed || data.DeferredMovement)
             return;
 
         // Ensure it gets disposed if any exceptions happen.
@@ -40,10 +42,11 @@ internal sealed partial class PvsSystem
         data.StateStream = null;
 
         // PVS benchmarks use dummy sessions.
+        var channel = data.Session.Channel;
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-        if (data.Session.Channel is not DummyChannel)
+        if (channel is not DummyChannel)
         {
-            if (!data.Session.Channel.IsConnected)
+            if (!channel.IsConnected)
                 return;
 
             DebugTools.AssertNotEqual(stateStream, null);
@@ -58,30 +61,33 @@ internal sealed partial class PvsSystem
             try
             {
                 msg.CMUPrepare(compressionBuffer!);
-                _netMan.ServerSendMessage(msg, data.Session.Channel);
+                var result = SendSnapshot(msg, channel, sendTick.Value, data.FragmentMovement, out var bytes);
+                if (SnapshotDeliveryTrace.Log.IsEnabled())
+                    SnapshotDeliveryTrace.Log.Submitted(data.Session.UserId.UserId, sendTick.Value, bytes, (int) result);
+                if (result == ServerSendResult.Accepted)
+                {
+                    data.Submissions.Record(sendTick, data.LastReceivedAck);
+                    if (data.FromTick == GameTick.Zero)
+                        data.LastSubmittedFullTick = sendTick;
+                    data.LastSubmittedInput = Math.Max(data.LastInput, data.LastMessage);
+                    if (_unackedByteBudget > 0 && data.SupportsAppliedAcks)
+                        data.SendWindow.Record(sendTick, bytes);
+                }
             }
             finally
             {
                 msg.CMUReleasePrepared();
             }
-            // The channel can disconnect between our check and the network manager's check.
-            if (msg.HasWritten && msg.ShouldSendReliably())
-            {
-                data.RequestedFull = false;
-                lock (PendingAcks)
-                {
-                    data.LastReceivedAck = sendTick;
-                    PendingAcks.Add(data.Session);
-                }
-            }
         }
         else
         {
-            // Always "ack" dummy sessions.
-            data.RequestedFull = false;
+            // The benchmark has no remote peer.
+            data.Submissions.Record(sendTick, data.LastReceivedAck);
+            if (data.FromTick == GameTick.Zero)
+                data.LastSubmittedFullTick = sendTick;
             lock (PendingAcks)
             {
-                data.LastReceivedAck = sendTick;
+                data.PendingAck = sendTick;
                 PendingAcks.Add(data.Session);
             }
         }

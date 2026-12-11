@@ -142,10 +142,16 @@ namespace Robust.Client.Graphics.Clyde
             public Vector2 RenderScale { get; set; } = Vector2.One;
             public bool AutomaticRender { get; set; }
             public long Id { get; }
+            public ViewportInputProjection? LastInputProjection;
 
             void IClydeViewport.Render()
             {
                 _clyde.RenderViewport(this);
+            }
+
+            public MapCoordinates RenderedLocalToWorld(Vector2 point)
+            {
+                return LastInputProjection?.Project(point, Eye?.Position.MapId ?? MapId.Nullspace) ?? LocalToWorld(point);
             }
 
             public MapCoordinates LocalToWorld(Vector2 point)

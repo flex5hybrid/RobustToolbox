@@ -311,10 +311,25 @@ namespace Robust.Shared
 
         /// <summary>
         /// Maximum allowed delay between the current tick and a client's last acknowledged tick before we send the
-        /// next game state reliably and simply force update the acked tick,
+        /// next game state reliably. The baseline advances when the client acknowledges a snapshot.
         /// </summary>
         public static readonly CVarDef<int> NetForceAckThreshold =
             CVarDef.Create("net.force_ack_threshold", 60, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Soft per-client budget for encoded snapshot bytes awaiting an applied ACK.
+        /// When applied ACKs also stall, the server limits optional visibility admission and may defer one movement-only tick.
+        /// Zero keeps the unpaced delivery policy.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsUnackedByteBudget =
+            CVarDef.Create("net.pvs_unacked_byte_budget", 0, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>Send negotiated, independently recoverable parts of large pose-only snapshots.</summary>
+        public static readonly CVarDef<bool> NetFragmentMovement =
+            CVarDef.Create("net.fragment_movement", false, CVar.SERVERONLY);
+
+        /// <summary>Pace multiplayer simulation against snapshot arrival times and recover missed playout deadlines.</summary>
+        public static readonly CVarDef<bool> NetPromptInput = CVarDef.Create("net.prompt_input", false, CVar.CLIENTONLY);
 
         /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
@@ -1822,6 +1837,12 @@ namespace Robust.Shared
         /*
          * ACZ
          */
+
+        /// <summary>
+        /// Prepare the server-generated client manifest in the background when the status host starts.
+        /// </summary>
+        public static readonly CVarDef<bool> AczPrepareOnStartup =
+            CVarDef.Create("acz.prepare_on_startup", false, CVar.SERVERONLY);
 
         /// <summary>
         /// Whether to use stream compression instead of per-file compression when transmitting ACZ data.

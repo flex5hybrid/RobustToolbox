@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -119,9 +120,62 @@ public sealed partial class MapLoaderSystem
         [NotNullWhen(true)] out LoadResult? result,
         MapLoadOptions? options = null)
     {
+        // MapInit can load additional maps synchronously. A failed parent load owns those
+        // results even if they were placed on an unrelated map and have already started.
+        var checkpoint = _pendingLoads.Count;
+        var committed = false;
+        _loadDepth++;
+        try
+        {
+            committed = TryLoadCore(data, source, out result, options);
+            return committed;
+        }
+        finally
+        {
+            try
+            {
+                if (!committed)
+                    RollBackLoads(checkpoint);
+            }
+            finally
+            {
+                if (--_loadDepth == 0)
+                    _pendingLoads.Clear();
+            }
+        }
+    }
+
+    private readonly List<LoadResult> _pendingLoads = [];
+    private int _loadDepth;
+
+    private void RollBackLoads(int checkpoint)
+    {
+        while (_pendingLoads.Count > checkpoint)
+        {
+            var last = _pendingLoads.Count - 1;
+            var owned = _pendingLoads[last];
+            _pendingLoads.RemoveAt(last);
+            try
+            {
+                Delete(owned);
+            }
+            catch (Exception e)
+            {
+                // Preserve the load error and still clean up independent results.
+                Log.Error($"Failed to delete entities during map load rollback: {e}");
+            }
+        }
+    }
+
+    private bool TryLoadCore(
+        MappingDataNode data,
+        string source,
+        [NotNullWhen(true)] out LoadResult? result,
+        MapLoadOptions? options)
+    {
         result = null;
 
-        _stopwatch.Restart();
+        var started = Stopwatch.GetTimestamp();
         var ev = new BeforeEntityReadEvent();
         RaiseLocalEvent(ev);
 
@@ -162,20 +216,11 @@ public sealed partial class MapLoaderSystem
         {
             // Did someone try to load a map file as a grid or vice versa?
             Log.Error($"Map {source} does not contain the expected data. Expected {expected} but got {deserializer.Result.Category}");
-            Delete(deserializer.Result);
             return false;
         }
 
-        try
-        {
-            deserializer.CreateEntities();
-        }
-        catch (Exception e)
-        {
-            Log.Error($"Caught exception while creating entities for map {source}: {e}");
-            Delete(deserializer.Result);
-            throw;
-        }
+        _pendingLoads.Add(deserializer.Result);
+        deserializer.CreateEntities();
 
         // If the map file was an older version, the category has to be inferred from the file's contents in CreateEntities()
         // Hence the category is checked again here.
@@ -183,7 +228,6 @@ public sealed partial class MapLoaderSystem
         {
             // Did someone try to load a map file as a grid or vice versa?
             Log.Error($"Map {source} does not contain the expected data. Expected {exp} but got {deserializer.Result.Category}");
-            Delete(deserializer.Result);
             return false;
         }
 
@@ -197,22 +241,13 @@ public sealed partial class MapLoaderSystem
         // Apply any offsets & rotations specified by the load options
         ApplyTransform(deserializer, opts);
 
-        try
-        {
-            deserializer.StartEntities();
-        }
-        catch (Exception e)
-        {
-            Log.Error($"Caught exception while starting entities: {e}");
-            Delete(deserializer.Result);
-            throw;
-        }
+        deserializer.StartEntities();
 
         if (opts.MergeMap is {} map)
             MapInitalizeMerged(merged, map);
 
         result = deserializer.Result;
-        Log.Debug($"Loaded map in {_stopwatch.Elapsed}");
+        Log.Debug($"Loaded {source} in {Stopwatch.GetElapsedTime(started)}");
         return true;
     }
 

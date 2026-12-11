@@ -21,17 +21,22 @@ internal sealed partial class PvsSystem
     ///     state data.
     /// </summary>
     private void OnClientAck(ICommonSession session, GameTick ackedTick)
+        => QueueClientAck(session, ackedTick, false);
+
+    internal void QueueClientAck(ICommonSession session, GameTick ackedTick, bool applied, bool shards = false)
     {
-        DebugTools.Assert(ackedTick < _gameTiming.CurTick);
-        if (!PlayerData.TryGetValue(session, out var sessionData))
+        if (ackedTick > _gameTiming.CurTick || !PlayerData.TryGetValue(session, out var sessionData))
             return;
 
         lock (PendingAcks)
         {
-            if (ackedTick <= sessionData.LastReceivedAck)
+            if (ackedTick <= sessionData.LastReceivedAck || ackedTick <= sessionData.PendingAck)
                 return;
 
-            sessionData.LastReceivedAck = ackedTick;
+            sessionData.PendingAck = ackedTick;
+            sessionData.PendingReceivedAt = _gameTiming.CurTick;
+            sessionData.PendingApplied = applied;
+            sessionData.PendingMovementShards = shards;
             PendingAcks.Add(session);
         }
     }
@@ -111,28 +116,43 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void ProcessQueuedAck(PvsSession session)
     {
-        var ackedTick = session.LastReceivedAck;
-        List<PvsIndex>? ackedEnts;
+        var ackedTick = session.Submissions.Resolve(session.PendingAck);
+        session.PendingAck = GameTick.Zero;
+        if (ackedTick <= session.LastReceivedAck || ackedTick < session.MinimumAckTick || ackedTick > session.LastSubmittedTick)
+            return;
+
+        session.LastReceivedAck = ackedTick;
+        session.LastAckProgressAt = session.PendingReceivedAt;
+        session.SupportsAppliedAcks = session.PendingApplied;
+        session.SupportsMovementShards = session.PendingApplied && session.PendingMovementShards;
+        session.SendWindow.Acknowledge(ackedTick);
+        session.RequestedFull = false;
+        // A subsequent zero-baseline state replaces the entire client-visible set. An entity
+        // known at this earlier tick may have been removed while that full state was in flight.
+        // Advance the session clock so deltas can start, but resend introductions until their
+        // presence in the new baseline is confirmed.
+        if (ackedTick < session.LastSubmittedFullTick)
+            return;
+
+        List<PvsIndex>? ackedEnts = null;
 
         var returnToPool = false; // CMU14: Normal history remains owned by the session.
         if (session.Overflow != null && session.Overflow.Value.Tick <= ackedTick)
         {
             var (overflowTick, overflowEnts) = session.Overflow.Value;
             session.Overflow = null;
-            ackedEnts = overflowEnts;
-
-            // Even though the acked tick might be newer, we have no guarantee that the client received the cached tick,
-            // so discard it unless they happen to be equal.
-            if (overflowTick != ackedTick)
+            if (overflowTick == ackedTick)
+            {
+                ackedEnts = overflowEnts;
+                returnToPool = true;
+            }
+            else
             {
                 _entDataListPool.Return(overflowEnts);
                 DebugTools.Assert(!session.PreviouslySent.Values.Contains(overflowEnts));
-                return;
             }
-
-            returnToPool = true; // CMU14: This matching overflow list has been evicted from history.
         }
-        else if (!session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
+        if (ackedEnts == null && !session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
             return;
 
         // CMU14: ACK history only references slots already committed before this worker starts.
@@ -141,15 +161,12 @@ internal sealed partial class PvsSystem
         {
             ref var data = ref sessionData[intPtr.Index]; // CMU14
             DebugTools.AssertNotEqual(data.LastSeen, GameTick.Zero);
-            DebugTools.Assert(data.LastSeen >= ackedTick); // LastSent may equal ackedTick if the packet was sent reliably.
+            DebugTools.Assert(data.LastSeen >= ackedTick);
             data.EntityLastAcked = ackedTick;
         }
 
         // CMU14: Normal history remains owned by the session; the retired overflow list has no remaining readers.
         if (returnToPool)
             _entDataListPool.Return(ackedEnts);
-
-        // The client acked a tick. If they requested a full state, this ack happened some time after that, so we can safely set this to false
-        session.RequestedFull = false;
     }
 }

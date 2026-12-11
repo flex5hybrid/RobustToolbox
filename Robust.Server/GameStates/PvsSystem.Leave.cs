@@ -85,7 +85,7 @@ internal sealed partial class PvsSystem
         // PVS benchmarks use dummy sessions.
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (session.Session.Status == SessionStatus.InGame && session.Channel != null)
-            _netMan.ServerSendMessage(pvsMessage, session.Channel);
+            _netMan.TryServerSendMessage(pvsMessage, session.Channel);
 
         session.LeftView.Clear();
         session.LeftViewChunkEntities.Clear();

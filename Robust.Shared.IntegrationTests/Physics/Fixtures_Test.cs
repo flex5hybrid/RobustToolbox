@@ -7,6 +7,8 @@ using Robust.Shared.Physics.Collision.Shapes;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Dynamics;
 using Robust.Shared.Physics.Systems;
+using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Serialization.Markdown.Mapping;
 using Robust.UnitTesting.Server;
 
 namespace Robust.UnitTesting.Shared.Physics;
@@ -15,6 +17,25 @@ namespace Robust.UnitTesting.Shared.Physics;
 internal sealed class Fixtures_Test
 {
     private const string FixtureId = "fix1";
+
+    [Test]
+    public void OmittedShapeCreatesIndependentUnitBox()
+    {
+        var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
+        var serialization = sim.Resolve<ISerializationManager>();
+        var node = new MappingDataNode();
+
+        var first = serialization.Read<Fixture>(node, notNullableOverride: true);
+        var second = serialization.Read<Fixture>(node, notNullableOverride: true);
+        var expected = new PolygonShape();
+        expected.SetAsBox(0.5f, 0.5f);
+
+        Assert.That(first.Shape, Is.InstanceOf<PolygonShape>());
+        var box = (PolygonShape) first.Shape;
+        Assert.That(box.Vertices, Is.EqualTo(expected.Vertices));
+        Assert.That(box.Normals, Is.EqualTo(expected.Normals));
+        Assert.That(second.Shape, Is.Not.SameAs(first.Shape));
+    }
 
     [Test]
     public void SetDensity()

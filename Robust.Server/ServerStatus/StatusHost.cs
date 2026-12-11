@@ -130,6 +130,7 @@ namespace Robust.Server.ServerStatus
             _listener.Start();
 
             Task.Run(ListenerThread);
+            WarmAczOnStartup();
         }
 
         // Not a real thread but whatever.

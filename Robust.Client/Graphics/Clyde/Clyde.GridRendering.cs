@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using OpenToolkit.Graphics.OpenGL4;
 using Robust.Client.ResourceManagement;
 using Robust.Shared.Enums;
@@ -31,6 +32,7 @@ namespace Robust.Client.Graphics.Clyde
         private int _indicesPerChunk(MapChunk chunk) => chunk.ChunkSize * chunk.ChunkSize * GetQuadBatchIndexCount();
 
         private List<Entity<MapGridComponent>> _grids = new();
+        private readonly List<(MapChunk Chunk, MapChunkData Data)> _visibleChunks = new();
         private bool _drawTileEdges;
 
         private void RenderTileEdgesChanges(bool value)
@@ -94,12 +96,14 @@ namespace Robust.Client.Graphics.Clyde
                     viewport.Size);
                 gridProgram.SetUniform(UniIModelMatrix, matrix);
                 var enumerator = _mapSystem.GetMapChunks(mapGrid.Owner, mapGrid.Comp, worldBounds);
+                _visibleChunks.Clear();
 
                 // Handle base texture updates.
                 while (enumerator.MoveNext(out var chunk))
                 {
                     DebugTools.Assert(chunk.FilledTiles > 0);
                     var datum = EnsureChunkInitialized(data, chunk, mapGrid);
+                    _visibleChunks.Add((chunk, datum));
 
                     if (!datum.Dirty)
                         continue;
@@ -118,11 +122,9 @@ namespace Robust.Client.Graphics.Clyde
                         {
                             var neighbor = chunk.Indices + new Vector2i(x, y);
 
-                            if (!mapGrid.Comp.Chunks.TryGetValue(neighbor, out var neighborChunk))
-                                continue;
-
-                            var neighborDatum = EnsureChunkInitialized(data, neighborChunk, mapGrid);
-                            neighborDatum.EdgeDirty = true;
+                            // Unseen chunks start edge-dirty when they first get a mesh.
+                            if (data.TryGetValue(neighbor, out var neighborDatum))
+                                neighborDatum.EdgeDirty = true;
                         }
                     }
                 }
@@ -130,21 +132,17 @@ namespace Robust.Client.Graphics.Clyde
                 // Handle edge sprites.
                 if (_drawTileEdges)
                 {
-                    enumerator = _mapSystem.GetMapChunks(mapGrid.Owner, mapGrid.Comp, worldBounds);
-                    while (enumerator.MoveNext(out var chunk))
+                    foreach (var (chunk, datum) in _visibleChunks)
                     {
-                        var datum = data[chunk.Indices];
                         if (datum.EdgeDirty)
                             _updateChunkEdges(mapGrid, chunk, datum);
                     }
                 }
 
-                enumerator = _mapSystem.GetMapChunks(mapGrid.Owner, mapGrid.Comp, worldBounds);
-
                 // Draw chunks
-                while (enumerator.MoveNext(out var chunk))
+                _debugStats.VisibleGridChunks += _visibleChunks.Count;
+                foreach (var (_, datum) in _visibleChunks)
                 {
-                    var datum = data[chunk.Indices];
                     DebugTools.Assert(datum.TileCount > 0);
                     if (datum.TileCount > 0)
                     {
@@ -167,6 +165,7 @@ namespace Robust.Client.Graphics.Clyde
                     }
                 }
 
+                _visibleChunks.Clear();
                 requiresFlush = false;
 
                 foreach (var overlay in gridOverlays)
@@ -281,6 +280,8 @@ namespace Robust.Client.Graphics.Clyde
             datum.VBO.Use();
             datum.EBO.Reallocate(indexSlice);
             datum.VBO.Reallocate(vertSlice);
+            _debugStats.GridMeshesRebuilt++;
+            _debugStats.GridMeshUploadBytes += MemoryMarshal.AsBytes(indexSlice).Length + MemoryMarshal.AsBytes(vertSlice).Length;
 
             datum.TileCount = i;
             datum.Dirty = false;
@@ -363,6 +364,8 @@ namespace Robust.Client.Graphics.Clyde
             datum.EdgeVBO.Use();
             datum.EdgeEBO.Reallocate(indexSlice);
             datum.EdgeVBO.Reallocate(vertSlice);
+            _debugStats.GridEdgeMeshesRebuilt++;
+            _debugStats.GridMeshUploadBytes += MemoryMarshal.AsBytes(indexSlice).Length + MemoryMarshal.AsBytes(vertSlice).Length;
 
             datum.EdgeCount = i;
             datum.EdgeDirty = false;

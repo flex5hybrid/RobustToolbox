@@ -118,6 +118,10 @@ namespace Robust.Client.Graphics.Clyde
                 _prof.WriteValue("Lights", ProfData.Int32(_debugStats.TotalLights));
                 _prof.WriteValue("Shadow Lights", ProfData.Int32(_debugStats.ShadowLights));
                 _prof.WriteValue("Occluders", ProfData.Int32(_debugStats.Occluders));
+                _prof.WriteValue("Visible grid chunks (all views)", ProfData.Int32(_debugStats.VisibleGridChunks));
+                _prof.WriteValue("Grid mesh rebuilds", ProfData.Int32(_debugStats.GridMeshesRebuilt));
+                _prof.WriteValue("Grid edge mesh rebuilds", ProfData.Int32(_debugStats.GridEdgeMeshesRebuilt));
+                _prof.WriteValue("Grid mesh upload bytes", ProfData.Int64(_debugStats.GridMeshUploadBytes));
             }
         }
 
@@ -317,21 +321,38 @@ namespace Robust.Client.Graphics.Clyde
             RenderOverlays(viewport, OverlaySpace.WorldSpaceBelowEntities, worldAABB, worldBounds);
             var worldOverlays = GetOverlaysForSpace(OverlaySpace.WorldSpaceEntities);
 
-            var spriteSystem = _entityManager.System<SpriteSystem>();
-            int[] indexList;
-            using (_prof.Group("Gather Sprites"))
+            SpriteSortItem[]? order = null;
+            try
             {
-                GetSprites(mapId, viewport, eye, worldBounds, out indexList);
-            }
+                using (_prof.Group("Gather Sprites"))
+                {
+                    ProcessSpriteEntities(mapId, viewport, eye, worldBounds, _drawingSpriteList);
+                    order = ArrayPool<SpriteSortItem>.Shared.Rent(_drawingSpriteList.Count);
+                    SortSprites(order.AsSpan(0, _drawingSpriteList.Count));
+                }
 
+                DrawSortedEntities(viewport, eye, worldAABB, worldBounds, worldOverlays, order.AsSpan(0, _drawingSpriteList.Count));
+                _debugStats.Entities += _drawingSpriteList.Count;
+            }
+            finally
+            {
+                _drawingSpriteList.Clear();
+                if (order != null)
+                    ArrayPool<SpriteSortItem>.Shared.Return(order);
+            }
+        }
+
+        private void DrawSortedEntities(Viewport viewport, IEye eye, Box2 worldAABB, Box2Rotated worldBounds,
+            List<Overlay> worldOverlays, ReadOnlySpan<SpriteSortItem> order)
+        {
             var overlayIndex = 0;
 
             bool flushed = false;
             using var _drawZone = _prof.Group("Draw");
-            for (var i = 0; i < _drawingSpriteList.Count; i++)
+            foreach (ref readonly var item in order)
             {
-                ref var entry = ref _drawingSpriteList[indexList[i]];
-                var postShaders = spriteSystem.GetPostShaders(entry.Sprite);
+                ref var entry = ref _drawingSpriteList[item.Index];
+                var postShaders = _spriteSystem.GetPostShaders(entry.Sprite);
 
                 for (; overlayIndex < worldOverlays.Count; overlayIndex++)
                 {
@@ -352,7 +373,7 @@ namespace Robust.Client.Graphics.Clyde
                     RenderSingleWorldOverlay(overlay, viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
                 }
 
-                spriteSystem.RenderSprite(
+                _spriteSystem.RenderSprite(
                     new(entry.Uid, entry.Sprite),
                     _renderHandle.DrawingHandleWorld,
                     eye.Rotation,
@@ -374,10 +395,6 @@ namespace Robust.Client.Graphics.Clyde
                 RenderSingleWorldOverlay(worldOverlays[overlayIndex], viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
             }
 
-            ArrayPool<int>.Shared.Return(indexList);
-
-            _debugStats.Entities += _drawingSpriteList.Count;
-            _drawingSpriteList.Clear();
             FlushRenderQueue();
         }
 
@@ -688,12 +705,16 @@ namespace Robust.Client.Graphics.Clyde
             if (viewport.Eye == null || viewport.Eye.Position.MapId == MapId.Nullspace)
             {
                 if (viewport.ClearWhenMissingEye)
+                {
                     RenderInRenderTarget(viewport.RenderTarget, () => { }, viewport.ClearColor);
+                    viewport.LastInputProjection = default(ViewportInputProjection);
+                }
 
                 return;
             }
 
             using var _ = _prof.Group("Viewport");
+            ViewportInputProjection inputProjection = default;
 
             RenderInRenderTarget(viewport.RenderTarget, () =>
             {
@@ -707,6 +728,7 @@ namespace Robust.Client.Graphics.Clyde
                 // Actual code that isn't just pushing/popping renderer state so we can return safely.
 
                 CalcWorldMatrices(viewport.RenderTarget.Size, viewport.RenderScale, eye, out var proj, out var view);
+                inputProjection = ViewportInputProjection.FromView(eye.Position.MapId, viewport.Size, view);
                 SetProjViewFull(proj, view);
 
                 // Calculate world-space AABB for camera, to cull off-screen things.
@@ -787,6 +809,7 @@ namespace Robust.Client.Graphics.Clyde
 
                 _currentViewport = oldVp;
             }, viewport.ClearColor);
+            viewport.LastInputProjection = inputProjection;
         }
 
         private static Box2 GetAABB(IEye eye, Viewport viewport)

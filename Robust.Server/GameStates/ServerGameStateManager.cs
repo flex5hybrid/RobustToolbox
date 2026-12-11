@@ -40,6 +40,7 @@ namespace Robust.Server.GameStates
         public void Initialize()
         {
             _networkManager.RegisterNetMessage<MsgState>();
+            _networkManager.RegisterNetMessage<MsgMovementShard>();
             _networkManager.RegisterNetMessage<MsgStateLeavePvs>();
             _networkManager.RegisterNetMessage<MsgStateAck>(HandleStateAck);
             _networkManager.RegisterNetMessage<MsgStateRequestFull>(HandleFullStateRequest);
@@ -48,7 +49,7 @@ namespace Robust.Server.GameStates
 
         private void HandleFullStateRequest(MsgStateRequestFull msg)
         {
-            if (!_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session))
+            if (!_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session) || session.Channel != msg.MsgChannel)
                 return;
 
             NetEntity? ent = msg.MissingEntity.IsValid() ? msg.MissingEntity : null;
@@ -57,8 +58,11 @@ namespace Robust.Server.GameStates
 
         private void HandleStateAck(MsgStateAck msg)
         {
-            if (_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session))
-                ClientAck?.Invoke(session, msg.Sequence);
+            if (!_playerManager.TryGetSessionById(msg.MsgChannel.UserId, out var session) || session.Channel != msg.MsgChannel)
+                return;
+
+            _pvs.QueueClientAck(session, msg.Sequence, msg.Applied, msg.MovementShards);
+            ClientAck?.Invoke(session, msg.Sequence);
         }
 
         /// <inheritdoc />

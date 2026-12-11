@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -26,6 +27,48 @@ internal sealed partial class MapMergeTest : RobustIntegrationTest
 - type: testTileDef
   id: {TestTileDefId}
     ";
+
+    [Test]
+    public async Task FailedMapInitRollsBackNestedLoadAndCanRetry()
+    {
+        var server = StartServer(new() { Pool = false });
+        await server.WaitIdleAsync();
+        await server.WaitAssertion(() =>
+        {
+            var entities = server.EntMan;
+            var maps = server.System<SharedMapSystem>();
+            var loader = server.System<MapLoaderSystem>();
+            var callback = server.System<MapLoadCallbackTestSystem>();
+            var path = new ResPath("map-rollback.yml");
+            var source = maps.CreateMap(out var sourceId, runMapInit: false);
+            var original = entities.Spawn(null, new MapCoordinates(1, 1, sourceId));
+            entities.EnsureComponent<EntitySaveTestComponent>(original).Id = "nested loader";
+            Assert.That(loader.TrySaveMap(source, path), Is.True);
+            maps.DeleteMap(sourceId);
+            var target = maps.CreateMap(out var targetId, runMapInit: true);
+            var survivor = entities.Spawn(null, new MapCoordinates(2, 2, targetId));
+            var before = entities.EntityCount;
+            EntityUid nestedMap = default;
+            callback.OnInit = () =>
+            {
+                callback.OnInit = null;
+                Assert.That(loader.TryLoadMap(path, out var map, out _), Is.True);
+                nestedMap = map!.Value.Owner;
+                throw new InvalidOperationException("abort outer map initialization");
+            };
+
+            Assert.That(() => loader.TryMergeMap(targetId, path, out _),
+                Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("abort outer map initialization"));
+            Assert.That(nestedMap.IsValid(), Is.True);
+            Assert.That(entities.EntityExists(nestedMap), Is.False);
+            Assert.That(entities.EntityExists(target), Is.True);
+            Assert.That(entities.EntityExists(survivor), Is.True);
+            Assert.That(entities.EntityCount, Is.EqualTo(before));
+            Assert.That(loader.TryMergeMap(targetId, path, out _), Is.True);
+            Assert.That(entities.Count<EntitySaveTestComponent>(), Is.EqualTo(1));
+            maps.DeleteMap(targetId);
+        });
+    }
 
     [Test]
     public async Task TestMapMerge()
@@ -234,5 +277,15 @@ internal sealed partial class MapMergeTest : RobustIntegrationTest
         AssertPreInit(ent, false);
         await server.WaitPost(() => mapSys.DeleteMap(mapId));
         Assert.That(entMan.Count<EntitySaveTestComponent>(), Is.EqualTo(0));
+    }
+}
+
+public sealed class MapLoadCallbackTestSystem : EntitySystem
+{
+    public Action? OnInit;
+
+    public override void Initialize()
+    {
+        SubscribeLocalEvent<EntitySaveTestComponent, MapInitEvent>((_, _, _) => OnInit?.Invoke());
     }
 }

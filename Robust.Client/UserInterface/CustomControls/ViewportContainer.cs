@@ -121,7 +121,7 @@ namespace Robust.Client.UserInterface.CustomControls
             var ev = new PixelToMapEvent(point, this, Viewport);
             _entityManager.EventBus.RaiseEvent(EventSource.Local, ref ev);
 
-            return Viewport.LocalToWorld(ev.VisiblePosition);
+            return Viewport.RenderedLocalToWorld(ev.VisiblePosition);
         }
 
         public Vector2 WorldToLocalPixel(Vector2 point)

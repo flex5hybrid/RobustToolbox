@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Buffers;
 using System.Numerics;
 using Robust.Client.Graphics;
 using Robust.Client.Input;
@@ -198,9 +199,7 @@ namespace Robust.Client.WebView.Cef
                 // Create the web browser! And by default, we go to about:blank.
                 var browser = CefBrowserHost.CreateBrowserSync(info, client, settings, _startUrl);
 
-                var texture = _clyde.CreateBlankTexture<Rgba32>(Vector2i.One);
-
-                _data = new LiveData(texture, client, browser, renderer);
+                _data = new LiveData(client, browser, renderer);
                 _manager._activeControls.Add(this);
             }
 
@@ -208,7 +207,9 @@ namespace Robust.Client.WebView.Cef
             {
                 DebugTools.AssertNotNull(_data);
 
-                _data!.Texture.Dispose();
+                _data!.Renderer.CloseBuffers();
+                _data.PopupTexture?.Dispose();
+                _data.Texture?.Dispose();
                 _data.Browser.GetHost().CloseBrowser(true);
                 _data = null;
 
@@ -403,8 +404,6 @@ namespace Robust.Client.WebView.Cef
 
                 _data.Browser.GetHost().NotifyMoveOrResizeStarted();
                 _data.Browser.GetHost().WasResized();
-                _data.Texture.Dispose();
-                _data.Texture = _clyde.CreateBlankTexture<Rgba32>((Owner.PixelWidth, Owner.PixelHeight));
                 _data.Browser.GetHost().Invalidate(CefPaintElementType.View);
             }
 
@@ -413,24 +412,40 @@ namespace Robust.Client.WebView.Cef
                 if (_data == null)
                     return;
 
-                // update texture only when CEF has rendered new content
-                if (_data.Renderer.IsDirty)
+                // At fractional UI scales the native paint surface may round differently from Owner.PixelSize.
+                var view = _data.Renderer.Buffer;
+                var viewSize = view.Size;
+                if (viewSize == Vector2i.Zero)
+                    return;
+
+                if (_data.Texture?.Size != viewSize)
                 {
-                    _data.Renderer.IsDirty = false;
-
-                    var bufImg = _data.Renderer.Buffer.Buffer;
-
-                    _data.Texture.SetSubImage(
-                        Vector2i.Zero,
-                        bufImg,
-                        new UIBox2i(
-                            0, 0,
-                            Math.Min(Owner.PixelWidth, bufImg.Width),
-                            Math.Min(Owner.PixelHeight, bufImg.Height)));
+                    var texture = _clyde.CreateBlankTexture<Rgba32>(viewSize);
+                    _data.Texture?.Dispose();
+                    _data.Texture = texture;
                 }
+                view.Upload(_data.Texture);
 
                 handle.UseShader(_shaderInstance);
                 handle.DrawTexture(_data.Texture, Vector2.Zero);
+                var popup = _data.Renderer.Popup;
+                var size = popup?.Size ?? Vector2i.Zero;
+                if (popup == null || size == Vector2i.Zero)
+                {
+                    _data.PopupTexture?.Dispose();
+                    _data.PopupTexture = null;
+                    return;
+                }
+
+                if (_data.PopupTexture?.Size != size)
+                {
+                    var texture = _clyde.CreateBlankTexture<Rgba32>(size);
+                    _data.PopupTexture?.Dispose();
+                    _data.PopupTexture = texture;
+                }
+
+                popup.Upload(_data.PopupTexture);
+                handle.DrawTexture(_data.PopupTexture, _data.Renderer.PopupPosition * Owner.UIScale);
             }
 
             public void StopLoad()
@@ -530,18 +545,17 @@ namespace Robust.Client.WebView.Cef
 
             private sealed class LiveData
             {
-                public OwnedTexture Texture;
+                public OwnedTexture? Texture;
+                public OwnedTexture? PopupTexture;
                 public readonly RobustCefClient Client;
                 public readonly CefBrowser Browser;
                 public readonly ControlRenderHandler Renderer;
 
                 public LiveData(
-                    OwnedTexture texture,
                     RobustCefClient client,
                     CefBrowser browser,
                     ControlRenderHandler renderer)
                 {
-                    Texture = texture;
                     Client = client;
                     Browser = browser;
                     Renderer = renderer;
@@ -551,17 +565,26 @@ namespace Robust.Client.WebView.Cef
 
         private sealed class ControlRenderHandler : CefRenderHandler
         {
-            public ImageBuffer Buffer { get; }
-            private ControlImpl _control;
-            internal volatile bool IsDirty;
+            public DirtyImageBuffer Buffer { get; } = new();
+            public DirtyImageBuffer? Popup { get; private set; }
+            public Vector2 PopupPosition { get; private set; }
+            private readonly ControlImpl _control;
+            private bool _closed;
 
             internal ControlRenderHandler(ControlImpl control)
             {
-                Buffer = new ImageBuffer();
                 _control = control;
             }
 
             protected override CefAccessibilityHandler? GetAccessibilityHandler() => null;
+
+            public void CloseBuffers()
+            {
+                _closed = true;
+                Buffer.Dispose();
+                Popup?.Dispose();
+                Popup = null;
+            }
 
             protected override void GetViewRect(CefBrowser browser, out CefRectangle rect)
             {
@@ -591,24 +614,50 @@ namespace Robust.Client.WebView.Cef
                 return true;
             }
 
-            protected override void OnPopupSize(CefBrowser browser, CefRectangle rect)
+            protected override void OnPopupShow(CefBrowser browser, bool show)
             {
-                if (_control.Owner.Disposed)
+                if (_closed || _control.Owner.Disposed)
                     return;
+
+                Popup?.Dispose();
+                Popup = show ? new DirtyImageBuffer() : null;
             }
 
-            protected override void OnPaint(CefBrowser browser, CefPaintElementType type, CefRectangle[] dirtyRects,
+            protected override void OnPopupSize(CefBrowser browser, CefRectangle rect)
+            {
+                PopupPosition = new Vector2(rect.X, rect.Y);
+            }
+
+            protected override unsafe void OnPaint(CefBrowser browser, CefPaintElementType type, CefRectangle[] dirtyRects,
                 IntPtr buffer, int width, int height)
             {
-                if (_control.Owner.Disposed)
+                if (_closed || _control.Owner.Disposed)
                     return;
 
-                foreach (var dirtyRect in dirtyRects)
-                {
-                    Buffer.UpdateBuffer(width, height, buffer, dirtyRect);
-                }
+                var surface = type == CefPaintElementType.View ? Buffer : Popup;
+                if (surface == null || width <= 0 || height <= 0)
+                    return;
 
-                IsDirty = true;
+                UIBox2i[]? rented = null;
+                Span<UIBox2i> damage = dirtyRects.Length <= 16
+                    ? stackalloc UIBox2i[dirtyRects.Length]
+                    : (rented = ArrayPool<UIBox2i>.Shared.Rent(dirtyRects.Length)).AsSpan(0, dirtyRects.Length);
+                try
+                {
+                    for (var i = 0; i < damage.Length; i++)
+                    {
+                        var rect = dirtyRects[i];
+                        damage[i] = UIBox2i.FromDimensions(rect.X, rect.Y, rect.Width, rect.Height);
+                    }
+
+                    // The shader swizzles CEF's BGRA surface when presenting the texture on GLES.
+                    surface.Update((width, height), new ReadOnlySpan<Rgba32>((void*) buffer, checked(width * height)), damage);
+                }
+                finally
+                {
+                    if (rented != null)
+                        ArrayPool<UIBox2i>.Shared.Return(rented);
+                }
             }
 
             protected override void OnAcceleratedPaint(

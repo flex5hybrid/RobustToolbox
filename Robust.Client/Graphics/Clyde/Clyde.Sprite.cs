@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -23,35 +22,20 @@ internal partial class Clyde
     private readonly RefList<SpriteData> _drawingSpriteList = new();
     private const int _spriteProcessingBatchSize = 25;
 
-    private void GetSprites(MapId map, Viewport view, IEye eye, Box2Rotated worldBounds, out int[] indexList)
+    private void SortSprites(Span<SpriteSortItem> sortItems)
     {
-        ProcessSpriteEntities(map, view, eye, worldBounds, _drawingSpriteList);
-
-        var count = _drawingSpriteList.Count;
-
-        indexList = ArrayPool<int>.Shared.Rent(count);
-        var sortItems = ArrayPool<SpriteSortItem>.Shared.Rent(count);
-
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < sortItems.Length; i++)
         {
             ref var data = ref _drawingSpriteList[i];
             sortItems[i] = new SpriteSortItem(
                 i,
                 data.Sprite.DrawDepth,
                 data.Sprite.RenderOrder,
-                data.SpriteScreenBB.Top,
+                data.ScreenTop,
                 data.Uid);
         }
 
-        // TODO better sorting? parallel merge sort?
-        Array.Sort(sortItems, 0, count);
-
-        for (var i = 0; i < count; i++)
-        {
-            indexList[i] = sortItems[i].Index;
-        }
-
-        ArrayPool<SpriteSortItem>.Shared.Return(sortItems);
+        sortItems.Sort();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -63,7 +47,6 @@ internal partial class Clyde
         var treeData = new BatchData()
         {
             Sys = _entityManager.EntitySysManager.GetEntitySystem<TransformSystem>(),
-            Query = query,
             ViewRotation = eye.Rotation,
             ViewScale = viewScale,
             PreScaleViewOffset = view.Size / 2f / viewScale,
@@ -73,8 +56,8 @@ internal partial class Clyde
         // We need to batch the actual tree query, or alternatively we need just get the list of sprites and then
         // parallelize the rotation & bounding box calculations.
         var index = 0;
-        var added = 0;
-        var opts = new ParallelOptions { MaxDegreeOfParallelism = _parMan.ParallelProcessCount };
+        var gather = (List: list, Sprites: _spriteSystem);
+        ParallelOptions? options = null;
 
         foreach (var (treeOwner, comp) in _spriteTreeSystem.GetIntersectingTrees(map, worldBounds))
         {
@@ -102,31 +85,39 @@ internal partial class Clyde
                 Cos = MathF.Cos((float)treeXform.LocalRotation),
             };
 
-            comp.Tree.QueryAabb(ref list,
-                static (ref RefList<SpriteData> state, in ComponentTreeEntry<SpriteComponent> value) =>
+            comp.Tree.QueryAabb(ref gather,
+                static (ref (RefList<SpriteData> List, SpriteSystem Sprites) state, in ComponentTreeEntry<SpriteComponent> value) =>
                 {
-                    ref var entry = ref state.AllocAdd();
+                    ref var entry = ref state.List.AllocAdd();
                     entry.Uid = value.Uid;
                     entry.Sprite = value.Component;
                     entry.Xform = value.Transform;
+                    // This call may rebuild both sprite and layer bounds. Finish it on the render thread.
+                    if (value.Component.BoundsDirty)
+                        state.Sprites.GetLocalBounds((value.Uid, value.Component));
                     return true;
                 }, bounds, true);
 
             // Get bounding boxes & world positions
-            added = list.Count - index;
-            var batches = added/_spriteProcessingBatchSize;
+            var added = list.Count - index;
+            // This work is CPU-bound. A thread-pool limit can exceed the number of logical CPUs.
+            var workers = Math.Min(_parMan.ParallelProcessCount, Environment.ProcessorCount);
+            var batches = Math.Min(workers, added / _spriteProcessingBatchSize);
 
             // TODO also do sorting here & use a merge sort later on for y-sorting?
             if (batches > 1)
-                Parallel.For(0, batches, opts, (i) => ProcessSprites(list, index + i * _spriteProcessingBatchSize, _spriteProcessingBatchSize, treeData));
-            else
-                batches = 0;
+            {
+                options ??= new ParallelOptions { MaxDegreeOfParallelism = workers };
+                var batchSize = added / batches;
+                var extra = added % batches;
+                Parallel.For(0, batches, options, i =>
+                    ProcessSprites(list, index + i * batchSize + Math.Min(i, extra),
+                        batchSize + (i < extra ? 1 : 0), treeData));
+            }
+            else if (added > 0)
+                ProcessSprites(list, index, added, treeData);
 
-            var remainder = added - _spriteProcessingBatchSize * batches;
-            if (remainder > 0)
-                ProcessSprites(list, index + batches * _spriteProcessingBatchSize, remainder, treeData);
-
-            index += batches * _spriteProcessingBatchSize + remainder;
+            index = list.Count;
         }
     }
 
@@ -191,11 +182,11 @@ internal partial class Clyde
             pos = batch.ViewRotation.RotateVec(pos - batch.ViewPosition);
 
             // special casing angle = n*pi/2 to avoid box rotation & bounding calculations doesn't seem to give significant speedups.
-            data.SpriteScreenBB = TransformCenteredBox(
-                _spriteSystem.GetLocalBounds((data.Uid, data.Sprite)),
+            data.ScreenTop = TransformCenteredBox(
+                data.Sprite._bounds,
                 finalRotation,
                 pos + batch.PreScaleViewOffset,
-                batch.ViewScale);
+                batch.ViewScale).Top;
         }
     }
 
@@ -237,13 +228,12 @@ internal partial class Clyde
         public TransformComponent Xform;
         public Vector2 WorldPos;
         public Angle WorldRot;
-        public Box2 SpriteScreenBB;
+        public float ScreenTop;
     }
 
     private readonly struct BatchData
     {
         public TransformSystem Sys { get; init; }
-        public EntityQuery<TransformComponent> Query { get; init; }
         public Angle ViewRotation { get; init; }
         public Vector2 ViewScale { get; init; }
         public Vector2 PreScaleViewOffset { get; init; }
@@ -255,7 +245,7 @@ internal partial class Clyde
         public float Cos { get;  init; }
     }
 
-    private readonly struct SpriteSortItem : IComparable<SpriteSortItem>
+    internal readonly struct SpriteSortItem : IComparable<SpriteSortItem>
     {
         public readonly int Index;
         private readonly int _drawDepth;

@@ -61,7 +61,7 @@ namespace Robust.Client.GameStates
             set
             {
                 _maxBufferSize = Math.Max(value, MinimumMaxBufferSize);
-                _stateBuffer.EnsureCapacity(value);
+                _stateBuffer.EnsureCapacity(_maxBufferSize);
             }
         }
 
@@ -108,7 +108,9 @@ namespace Robust.Client.GameStates
             if (!WaitingForFull)
             {
                 // This is a good state that we will be using.
-                TryAdd(state);
+                if (!TryAdd(state))
+                    return false;
+
                 if (Logging)
                     _logger.Debug($"Received New GameState: lastRealTick={_timing.LastRealTick}, fSeq={state.FromSequence}, tSeq={state.ToSequence}, sz={state.PayloadSize}, buf={_stateBuffer.Count}");
                 return true;
@@ -132,16 +134,15 @@ namespace Robust.Client.GameStates
                 return false;
             }
 
-            TryAdd(state);
-            return true;
+            return TryAdd(state);
         }
 
-        public void TryAdd(GameState state)
+        private bool TryAdd(GameState state)
         {
             if (_stateBuffer.Count < MaxBufferSize)
             {
                 _stateBuffer.Add(state);
-                return;
+                return true;
             }
 
             // This can happen if a required state gets dropped somehow and the client keeps receiving future
@@ -151,12 +152,9 @@ namespace Robust.Client.GameStates
             // This can seemingly happen when the server sends ""reliable"" game states while the client is paused?
             // For example, when debugging the client, while the server is running:
             // - The client stops sending acks for states that the server sends out.
-            // - Thus the client will exceed the net.force_ack_threshold cvar
-            // - The server starts sending some packets ""reliably"" and just force updates the clients last ack.
+            // - The server starts sending reliably after net.force_ack_threshold ticks.
             //
-            // What should happen is that when the client resumes, it receives the reliably sent states and can just
-            // resume. However, even though the packets are sent ""reliably"", they just seem to get dropped.
-            // I don't quite understand how/why yet, but this ensures the client doesn't get stuck.
+            // Request a full baseline when the retained window no longer covers the missing tick.
 #if FULL_RELEASE
             _logger.Warning(@$"Exceeded maximum state buffer size!
 Tick: {_timing.CurTick}/{_timing.LastProcessedTick}/{_timing.LastRealTick}
@@ -168,6 +166,7 @@ Had full state: {LastFullState != null}"
 #endif
 
             _state.RequestFullState();
+            return false;
         }
 
         /// <summary>
@@ -196,7 +195,7 @@ Had full state: {LastFullState != null}"
             return applyNextState;
         }
 
-        public void UpdateFullRep(GameState state, bool cloneDelta = false)
+        public void UpdateFullRep(GameState state, bool cloneDelta = false, bool requireBaseline = false)
         {
             // Note: the most recently received server state currently doesn't include pvs-leave messages (detaching
             // transform to null-space). This is because a client should never predict an entity being moved back from
@@ -249,6 +248,9 @@ Had full state: {LastFullState != null}"
                         //
                         // Without this, the client won't be able to reset predicted changes made to this component.
                         compData.Remove(change.NetID);
+                        if (requireBaseline)
+                            throw new InvalidOperationException(
+                                $"Missing full state for {entityState.NetEntity} component {change.NetID} on tick {state.ToSequence}.");
                         DebugTools.Assert("Received delta state without having received or constructed an implicit full state");
                         continue;
                     }
@@ -566,7 +568,8 @@ Had full state: {LastFullState != null}"
                     if (state.ToSequence > nextTick && state.FromSequence <= nextTick)
                     {
                         foundState = true;
-                        nextTick += 1;
+                        // This delta covers every tick through ToSequence. Count its coverage in one step.
+                        nextTick = state.ToSequence;
                     }
                 }
 

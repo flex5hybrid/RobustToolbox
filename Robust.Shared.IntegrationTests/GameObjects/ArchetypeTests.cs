@@ -26,6 +26,20 @@ internal sealed partial class ArchetypeTests
     }
 
     [Test]
+    public void MasksPreserveOrderedComponentsAcrossWordBoundaries()
+    {
+        ulong[] sparse = [1UL << 63, 1, 0, 0, 1];
+        var reduced = Archetype.WithBit(sparse, new CompIdx(256), false);
+        Assert.That(reduced, Is.EqualTo(new ulong[] { 1UL << 63, 1 }));
+        Assert.That(sparse[4], Is.EqualTo(1));
+        Assert.That(Archetype.WithBit(reduced, new CompIdx(256), true), Is.EqualTo(sparse));
+        Assert.That(Archetype.WithBit([0, 0, 1], new CompIdx(128), false), Is.Empty);
+
+        var archetype = new Archetype(sparse);
+        Assert.That(archetype.Components, Is.EqualTo(new[] { new CompIdx(63), new CompIdx(64), new CompIdx(256) }));
+    }
+
+    [Test]
     public void SameComponentsShareArchetype()
     {
         var (entMan, _) = Setup();

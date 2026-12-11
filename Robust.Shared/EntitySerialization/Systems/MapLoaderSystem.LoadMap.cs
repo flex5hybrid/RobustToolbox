@@ -308,7 +308,6 @@ public sealed partial class MapLoaderSystem
         {
             Log.Error(
                 $"The {nameof(MapLoadOptions.ForceMapId)} option is only supported when loading a file containing a single map.");
-            Delete(deserializer.Result);
             return false;
         }
 

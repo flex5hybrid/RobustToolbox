@@ -43,10 +43,11 @@ public abstract partial class PrototypeManager
 
         var categoryCount = Count<EntityCategoryPrototype>();
         var categories = new Dictionary<ProtoId<EntityCategoryPrototype>, List<EntityPrototype>>(categoryCount);
+        var entityKind = _kinds[typeof(EntityPrototype)];
 
         foreach (var proto in EnumeratePrototypes<EntityPrototype>())
         {
-            UpdateCategories(proto, cache, autoCategories, categories);
+            UpdateCategories(proto, entityKind, cache, autoCategories, categories);
         }
 
         // Ensure all categories have an entry in the dictionary, even if it is empty.
@@ -93,7 +94,7 @@ public abstract partial class PrototypeManager
         return dict;
     }
 
-    private IReadOnlySet<EntityCategoryPrototype> UpdateCategories(EntProtoId id,
+    private IReadOnlySet<EntityCategoryPrototype> UpdateCategories(EntProtoId id, KindData entityKind,
         Dictionary<EntProtoId, IReadOnlySet<EntityCategoryPrototype>> cache,
         Dictionary<string, HashSet<EntityCategoryPrototype>> autoCategories,
         Dictionary<ProtoId<EntityCategoryPrototype>, List<EntityPrototype>> categories)
@@ -104,7 +105,7 @@ public abstract partial class PrototypeManager
         var set = new HashSet<EntityCategoryPrototype>();
 
         // Get explicitly specified categories
-        if (!TryGetMapping(typeof(EntityPrototype), id, out var mapping))
+        if (!TryGetResolvedMapping(typeof(EntityPrototype), entityKind, id, out var mapping))
             throw new UnknownPrototypeException(id, typeof(EntityPrototype));
 
         // Have to rely on the mapping instead of the instance's data-field to support categories being added
@@ -126,10 +127,17 @@ public abstract partial class PrototypeManager
                           || instance.CategoriesInternal.All(x =>
                               set.Any(y => y.ID == x)));
 
-        // Get inherited categories
-        foreach (var (parentId, _) in EnumerateAllParents<EntityPrototype>(id))
+        // Each parent's cached set already contains its inheritable ancestor categories.
+        // Walking beyond direct parents would revisit every path in a diamond.
+        foreach (var parentId in entityKind.Inheritance!.GetParents(id) ?? [])
         {
-            var parentCategories = UpdateCategories(parentId, cache, autoCategories, categories);
+            if (!entityKind.RawResults.ContainsKey(parentId))
+            {
+                Sawmill.Error($"Encountered invalid prototype while enumerating parents. Kind: {nameof(EntityPrototype)}. Child: {id}. Invalid: {parentId}");
+                continue;
+            }
+
+            var parentCategories = UpdateCategories(parentId, entityKind, cache, autoCategories, categories);
             foreach (var category in parentCategories)
             {
                 if (category.Inheritable)

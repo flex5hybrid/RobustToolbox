@@ -34,6 +34,65 @@ namespace Robust.UnitTesting.Client.GameStates
             Assert.That(result, Is.False);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BufferOverflowRejectsTheDiscardedState(bool waitingForFull)
+        {
+            var timing = new Mock<IClientGameTiming>();
+            var manager = new Mock<IClientGameStateManager>();
+            var logger = new Mock<ISawmill>();
+            var processor = new GameStateProcessor(manager.Object, timing.Object, logger.Object)
+            {
+                MaxBufferSize = GameStateProcessor.MinimumMaxBufferSize
+            };
+            manager.Setup(m => m.RequestFullState(null, null))
+                .Callback(() => processor.OnFullStateRequested(GameTick.Zero));
+
+            if (!waitingForFull)
+                processor.OnFullStateReceived();
+
+            processor.MaxBufferSize = -1;
+            Assert.That(processor.MaxBufferSize, Is.EqualTo(GameStateProcessor.MinimumMaxBufferSize));
+
+            for (var tick = 1u; tick <= processor.MaxBufferSize; tick++)
+                Assert.That(processor.AddNewState(GameStateFactory(tick, tick + 1)), Is.True);
+
+            var finalTick = (uint) processor.MaxBufferSize + 1;
+            Assert.That(processor.AddNewState(GameStateFactory(finalTick, finalTick + 1)), Is.False);
+            manager.Verify(m => m.RequestFullState(null, null), Times.Once);
+            Assert.That(processor.StateCount, Is.Zero);
+            Assert.That(processor.WaitingForFull, Is.True);
+            Assert.That(processor.AddNewState(GameStateFactory(0, finalTick + 2)), Is.True);
+        }
+
+        [Test]
+        public void LiveSnapshotRequiresAFullComponentBeforeItsDelta()
+        {
+            var processor = new GameStateProcessor(Mock.Of<IClientGameStateManager>(),
+                Mock.Of<IClientGameTiming>(), Mock.Of<ISawmill>());
+            var tick = new GameTick(7);
+            var change = new ComponentChange(1, new TransformComponentDeltaState { ChangedFields = 1 }, tick);
+            var entity = new EntityState(new(9), new[] { change }, tick);
+            var state = new GameState(new(6), tick, 0, new[] { entity }, Array.Empty<SessionState>(),
+                Array.Empty<NetEntity>());
+            Assert.Throws<InvalidOperationException>(() => processor.UpdateFullRep(state, requireBaseline: true));
+            Assert.That(processor.GetFullRep()[entity.NetEntity], Is.Empty);
+        }
+
+        [Test]
+        public void ApplicableCountUsesCoverageOfOverlappingOutOfOrderStates()
+        {
+            var (_, processor) = SetupEmptyProcessor();
+            processor.OnFullStateReceived();
+            processor.AddNewState(GameStateFactory(200, 320));
+            processor.AddNewState(GameStateFactory(415, 420));
+            processor.AddNewState(GameStateFactory(90, 110));
+            processor.AddNewState(GameStateFactory(105, 240));
+
+            Assert.That(processor.GetApplicableStateCount(new GameTick(100)), Is.EqualTo(220));
+            Assert.That(processor.GetApplicableStateCount(new GameTick(320)), Is.Zero);
+        }
+
         [Test]
         public void FillBufferAndCalculateFirstState()
         {

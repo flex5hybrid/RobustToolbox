@@ -225,6 +225,8 @@ namespace Robust.Server.GameObjects
 
         private void HandleEntityNetworkMessage(MsgEntity message)
         {
+            if (message.Sequence != 0 && Robust.Shared.GameStates.SnapshotDeliveryTrace.Log.IsEnabled())
+                Robust.Shared.GameStates.SnapshotDeliveryTrace.Log.InputArrived(message.MsgChannel.UserId.UserId, message.Sequence, _gameTiming.CurTick.Value);
             if (_logLateMsgs)
             {
                 var msgT = message.SourceTick;
@@ -284,6 +286,8 @@ namespace Robust.Server.GameObjects
                 // Stale queued messages must not overwrite newer input state.
                 if (!state.MarkProcessed(message.Sequence))
                     return;
+                if (Robust.Shared.GameStates.SnapshotDeliveryTrace.Log.IsEnabled())
+                    Robust.Shared.GameStates.SnapshotDeliveryTrace.Log.InputDispatched(message.MsgChannel.UserId.UserId, message.Sequence, _gameTiming.CurTick.Value);
             }
 
 #if EXCEPTION_TOLERANCE

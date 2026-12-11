@@ -15,11 +15,18 @@ public static class AssetGraph
     /// <param name="passes">All the asset passes to wire up.</param>
     /// <param name="logger">Logger to assign to all asset passes, if they don't have a logger yet.</param>
     public static void CalculateGraph(IReadOnlyCollection<AssetPass> passes, IPackageLogger? logger = null)
+        => CalculateGraph(passes, logger, AssetGraphExecution.DefaultParallelism);
+
+    /// <summary>Wire the graph with an explicit limit on simultaneous asynchronous packaging jobs.</summary>
+    public static void CalculateGraph(IReadOnlyCollection<AssetPass> passes, IPackageLogger? logger, int maxParallelism)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxParallelism);
+        var execution = new AssetGraphExecution(passes.ToArray(), maxParallelism);
         var named = passes.ToDictionary(p => p.Name, p => p);
         // Set up dependents lists on the passes.
         foreach (var pass in passes)
         {
+            pass.GraphExecution = execution;
             pass.Logger ??= logger;
 
             if (pass.DependenciesList.Count == 0)

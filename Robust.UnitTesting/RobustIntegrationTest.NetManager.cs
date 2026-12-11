@@ -257,17 +257,25 @@ namespace Robust.UnitTesting
 
             public void ServerSendMessage(NetMessage message, INetChannel recipient)
             {
+                if (TryServerSendMessage(message, recipient) == ServerSendResult.Disconnected)
+                    throw new InvalidOperationException("Channel is not connected!");
+            }
+
+            public ServerSendResult TryServerSendMessage(NetMessage message, INetChannel recipient)
+            {
                 DebugTools.Assert(IsServer);
 
                 if (recipient is DummyChannel)
-                    return;
+                    return ServerSendResult.Accepted;
 
                 var channel = (IntegrationNetChannel) recipient;
 
                 if (!channel.IsConnected)
-                    throw new InvalidOperationException("Channel is not connected!");
+                    return ServerSendResult.Disconnected;
 
-                channel.OtherChannel.TryWrite(SerializeNetMessage(message, channel.RemoteUid));
+                return channel.OtherChannel.TryWrite(SerializeNetMessage(message, channel.RemoteUid))
+                    ? ServerSendResult.Accepted
+                    : ServerSendResult.Disconnected;
             }
 
             public void ServerSendToMany(NetMessage message, List<INetChannel> recipients)

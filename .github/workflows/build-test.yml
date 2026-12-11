@@ -6,7 +6,7 @@ on:
   merge_group:
   pull_request:
     types: [ opened, reopened, synchronize, ready_for_review ]
-    branches: [master, cmu-297.0.1, codex/rucm-298, 'codex/rucm-upstream-298-*']
+    branches: [master, cmu-297.0.1, codex/rucm-298, codex/rucm-298-upstream-fixes, 'codex/rucm-upstream-298-*']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
@@ -32,6 +32,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Install dependencies
         run: dotnet restore
+      - name: Test release packaging
+        run: python -m unittest discover -s Tools/tests -p test_package_client_build.py -v
       - name: Build
         run: dotnet build --no-restore /p:WarningsAsErrors=nullable
       - name: Run tests

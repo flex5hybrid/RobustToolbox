@@ -13,6 +13,7 @@ using Robust.Shared.IoC;
 using Robust.Shared.Maths;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Advanced;
 using SixLabors.ImageSharp.PixelFormats;
 using Color = Robust.Shared.Maths.Color;
 using OGLTextureWrapMode = OpenToolkit.Graphics.OpenGL.TextureWrapMode;
@@ -341,15 +342,8 @@ namespace Robust.Client.Graphics.Clyde
             in UIBox2i srcBox)
             where T : unmanaged, IPixel<T>
         {
-            if (srcBox.Left < 0 ||
-                srcBox.Top < 0 ||
-                srcBox.Right > srcBox.Width ||
-                srcBox.Bottom > srcBox.Height)
-            {
-                throw new ArgumentOutOfRangeException(nameof(srcBox), "Source rectangle out of bounds.");
-            }
-
-            var size = srcBox.Width * srcBox.Height;
+            ValidateSubImageRegion(img.Width, img.Height, srcBox);
+            var size = checked(srcBox.Width * srcBox.Height);
 
             T[]? pooled = null;
             // C# won't let me use an if due to the stackalloc.
@@ -357,14 +351,16 @@ namespace Robust.Client.Graphics.Clyde
                 ? stackalloc T[size]
                 : (pooled = ArrayPool<T>.Shared.Rent(size)).AsSpan(0, size);
 
-            var srcSpan = img.GetPixelSpan();
-            var w = img.Width;
-            FlipCopySubRegion(srcBox, w, srcSpan, copyBuffer);
-
-            SetSubImageImpl<T>(texture, dstTl, (srcBox.Width, srcBox.Height), copyBuffer);
-
-            if (pooled != null)
-                ArrayPool<T>.Shared.Return(pooled);
+            try
+            {
+                FlipCopySubRegion(srcBox, img, copyBuffer);
+                SetSubImageImpl<T>(texture, dstTl, srcBox.Size, copyBuffer);
+            }
+            finally
+            {
+                if (pooled != null)
+                    ArrayPool<T>.Shared.Return(pooled);
+            }
         }
 
         private unsafe void SetSubImage<T>(
@@ -515,10 +511,15 @@ namespace Robust.Client.Graphics.Clyde
             }
         }
 
-        private static void FlipCopySubRegion<T>(
+        internal static void ValidateSubImageRegion(int width, int height, UIBox2i region)
+        {
+            if (region.Left < 0 || region.Top < 0 || region.Right > width || region.Bottom > height)
+                throw new ArgumentOutOfRangeException(nameof(region), "Source rectangle out of bounds.");
+        }
+
+        internal static void FlipCopySubRegion<T>(
             UIBox2i srcBox,
-            int w,
-            ReadOnlySpan<T> srcSpan,
+            Image<T> image,
             Span<T> copyBuffer)
             where T : unmanaged, IPixel<T>
         {
@@ -528,9 +529,8 @@ namespace Robust.Client.Graphics.Clyde
             var dr = subH - 1;
             for (var r = 0; r < subH; r++, dr--)
             {
-                var si = r * w + srcBox.Left;
                 var di = dr * subW;
-                var srcRow = srcSpan[si..(si + subW)];
+                var srcRow = image.DangerousGetPixelRowMemory(srcBox.Top + r).Span.Slice(srcBox.Left, subW);
                 var dstRow = copyBuffer[di..(di + subW)];
 
                 srcRow.CopyTo(dstRow);

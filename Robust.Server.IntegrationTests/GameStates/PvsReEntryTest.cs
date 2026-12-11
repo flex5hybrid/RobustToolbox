@@ -236,6 +236,21 @@ public sealed class PvsReEntryTest : RobustIntegrationTest
 
         await RunTicksSync(server, client, 10);
 
+        // Initial full states can already be in flight when the first applied ACK reaches
+        // the server. Measure re-entry only after the client has exhausted that startup stream.
+        var established = false;
+        void ObserveDelta(GameStateAppliedArgs args)
+        {
+            if (args.AppliedState.FromSequence != GameTick.Zero)
+                established = true;
+        }
+        var gameStates = client.ResolveDependency<IClientGameStateManager>();
+        await client.WaitPost(() => gameStates.GameStateApplied += ObserveDelta);
+        for (var i = 0; i < 60 && !established; i++)
+            await RunTicksSync(server, client, 1);
+        await client.WaitPost(() => gameStates.GameStateApplied -= ObserveDelta);
+        Assert.That(established, Is.True, "The client did not establish its delta baseline.");
+
         MetaDataComponent? meta = null;
         MetaDataComponent? dirtyMeta = null;
         var initialHandleCount = 0;

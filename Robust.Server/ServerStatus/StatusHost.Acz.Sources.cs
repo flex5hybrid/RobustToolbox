@@ -64,11 +64,15 @@ internal sealed partial class StatusHost
             var compressBuffer = ZStd.CompressBound(manifestData.Length);
             var compressed = ArrayPool<byte>.Shared.Rent(compressBuffer);
 
-            var size = ZStd.Compress(compressed, manifestData, manifestCompressLevel);
-
-            manifestData = compressed[..size];
-
-            ArrayPool<byte>.Shared.Return(compressed);
+            try
+            {
+                var size = ZStd.Compress(compressed, manifestData, manifestCompressLevel);
+                manifestData = compressed[..size];
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(compressed);
+            }
 
             _aczSawmill.Debug(
                 "ACZ manifest compression: {ManifestSize} -> {ManifestSizeCompressed} ({ManifestSizeRatio} ratio)",
@@ -92,15 +96,22 @@ internal sealed partial class StatusHost
         var logger = new PackageLoggerSawmill(_aczPackagingSawmill);
         using var writerPass = new AssetPassAczWriter(blobCompress, blobCompressLevel, blobCompressSaveThresh);
 
-        var result = await SourceAczDictionaryViaFile(writerPass, logger) ||
-                     await SourceAczViaMagic(writerPass, logger);
+        try
+        {
+            var result = await SourceAczDictionaryViaFile(writerPass, logger) ||
+                         await SourceAczViaMagic(writerPass, logger);
+            if (!result)
+                return null;
 
-        if (!result)
-            return null;
-
-        await writerPass.FinishedTask;
-
-        return (writerPass.ManifestContent!, writerPass.ManifestEntries!, writerPass.BlobData!);
+            await writerPass.FinishedTask;
+            return (writerPass.ManifestContent!, writerPass.ManifestEntries!, writerPass.BlobData!);
+        }
+        catch (Exception error)
+        {
+            // A source can fail while workers still own streams or the writer.
+            await writerPass.AbortAsync(error);
+            throw;
+        }
     }
 
     private async Task<bool> SourceAczDictionaryViaFile(AssetPass pass, IPackageLogger logger)

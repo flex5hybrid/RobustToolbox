@@ -2,13 +2,13 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections;
-using System.Threading;
 using System.Threading.Tasks;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using Robust.Shared;
+using Robust.Shared.Log;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using SharpZstd.Interop;
@@ -25,14 +25,7 @@ namespace Robust.Server.ServerStatus
         private const string AczInvalidateReasonCVar = "ACZ CVars changed, invalidating ACZ data.";
         private const string AczInvalidateReasonCall = "InvalidateAcz() called, invalidating ACZ data.";
 
-        // Lock used while working on the ACZ.
-        private readonly SemaphoreSlim _aczLock = new(1, 1);
-
-        // If an attempt has been made to prepare the ACM.
-        private bool _aczPrepareAttempted = false;
-
-        // Automatic Client Manifest
-        private AczManifestInfo? _aczPrepared;
+        private readonly AczBuildCache _aczCache = new();
 
         private void AddAczHandlers()
         {
@@ -58,15 +51,18 @@ namespace Robust.Server.ServerStatus
 
         private void InvalidateAczCore(string reason)
         {
-            using var _ = _aczLock.WaitGuard();
+            if (_aczCache.Invalidate())
+                _aczSawmill.Info(reason);
+        }
 
-            if (_aczPrepared == null)
-                return;
-
-            _aczSawmill.Info(reason);
-
-            _aczPrepared = null;
-            _aczPrepareAttempted = false;
+        private void WarmAczOnStartup()
+        {
+            if (_cfg.GetCVar(CVars.AczPrepareOnStartup)
+                && string.IsNullOrEmpty(_cfg.GetCVar(CVars.BuildDownloadUrl))
+                && string.IsNullOrEmpty(_cfg.GetCVar(CVars.BuildManifestUrl)))
+            {
+                _ = PrepareAcz(background: true);
+            }
         }
 
         private async Task<bool> HandleAczManifest(IStatusHandlerContext context)
@@ -312,54 +308,25 @@ namespace Robust.Server.ServerStatus
         }
 
         // Only call this if the download URL is not available!
-        private async Task<AczManifestInfo?> PrepareAcz(bool optional = false)
+        private Task<AczManifestInfo?> PrepareAcz(bool optional = false, bool background = false)
+            => optional ? Task.FromResult(_aczCache.Prepared) : _aczCache.GetAsync(BuildAcz, background);
+
+        private async Task<AczManifestInfo?> BuildAcz(bool background)
         {
-            // Take the ACZ lock asynchronously
-            await _aczLock.WaitAsync();
             try
             {
-                // Setting this now ensures that it won't fail repeatedly on exceptions/etc.
-                if (_aczPrepareAttempted || optional)
-                    return _aczPrepared;
-
-                _aczPrepareAttempted = true;
-                // ACZ hasn't been prepared, prepare it
-                try
-                {
-                    // Run actual ACZ generation via Task.Run because it's potentially synchronous
-                    var maybeData = await Task.Run(async () =>
-                    {
-                        var sw = RStopwatch.StartNew();
-
-                        var results = await PrepareAczInner();
-                        if (results == null)
-                            return null;
-
-                        _aczSawmill.Info(
-                            "StatusHost synthesized client manifest in {Elapsed} ms!",
-                            sw.Elapsed.TotalMilliseconds);
-
-                        return results;
-                    });
-                    if (maybeData == null)
-                    {
-                        _aczSawmill.Error("StatusHost PrepareAcz failed (server will not be usable from launcher!)");
-                        return null;
-                    }
-
-                    _aczPrepared = maybeData;
-                    return maybeData;
-                }
-                catch (Exception e)
-                {
-                    _aczSawmill.Error(
-                        $"Exception in StatusHost PrepareAcz (server will not be usable from launcher!): {e}");
-                    return null;
-                }
+                var sw = RStopwatch.StartNew();
+                var result = await Task.Run(PrepareAczInner);
+                if (result != null)
+                    _aczSawmill.Info("StatusHost synthesized client manifest in {Elapsed} ms!", sw.Elapsed.TotalMilliseconds);
+                else
+                    _aczSawmill.Log(background ? LogLevel.Warning : LogLevel.Error, "StatusHost could not prepare the client manifest.");
+                return result;
             }
-            finally
+            catch (Exception e)
             {
-                _aczLock.Release();
+                _aczSawmill.Log(background ? LogLevel.Warning : LogLevel.Error, $"Exception preparing the client manifest: {e}");
+                return null;
             }
         }
 

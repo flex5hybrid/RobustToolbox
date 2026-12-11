@@ -159,6 +159,10 @@ internal sealed partial class PvsSystem
 
     private void ClearSendHistory(PvsSession session)
     {
+        session.MinimumAckTick = _gameTiming.CurTick;
+        session.PendingAck = GameTick.Zero;
+        session.Submissions = default;
+        session.SendWindow = default;
         session.StateStream?.Dispose();
         session.StateStream = null;
 

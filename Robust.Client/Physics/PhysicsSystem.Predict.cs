@@ -1,4 +1,4 @@
-using System.Buffers;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Robust.Shared.GameObjects;
@@ -18,6 +18,8 @@ namespace Robust.Client.Physics;
 public sealed partial class PhysicsSystem
 {
     private HashSet<EntityUid> _toUpdate = new();
+    private readonly List<Contact> _resetContacts = new();
+    private readonly HashSet<Contact> _sharedResetContacts = new(ReferenceEqualityComparer.Instance);
 
     public override void Initialize()
     {
@@ -90,22 +92,37 @@ public sealed partial class PhysicsSystem
         // existing collision, and will not raise a new collision started event. Therefore, we first need to update
         // existing contacts for predicted entities before performing any actual prediction.
 
-        var contacts = new List<Contact>();
-
         var enumerator = AllEntityQuery<PredictedPhysicsComponent, PhysicsComponent, TransformComponent>();
         _broadphase.FindNewContacts();
 
-        while (enumerator.MoveNext(out _, out var physics, out var xform))
+        try
         {
-            DebugTools.Assert(physics.Predict);
+            while (enumerator.MoveNext(out _, out var physics, out var xform))
+            {
+                DebugTools.Assert(physics.Predict);
 
-            if (xform.MapUid is not { } map)
-                continue;
+                if (xform.MapUid == null)
+                    continue;
 
-            contacts.AddRange(physics.Contacts);
+                foreach (var contact in physics.Contacts)
+                {
+                    // A shared contact occurs in both bodies' lists. Keep the first occurrence and its order.
+                    if (contact.BodyA is { Predict: true } && contact.BodyB is { Predict: true }
+                        && !_sharedResetContacts.Add(contact))
+                        continue;
+
+                    _resetContacts.Add(contact);
+                }
+            }
+
+            if (_resetContacts.Count > 0)
+                UpdateIsTouching(_resetContacts);
         }
-
-        UpdateIsTouching(contacts);
+        finally
+        {
+            _resetContacts.Clear();
+            _sharedResetContacts.Clear();
+        }
     }
 
     /// <summary>
@@ -115,11 +132,13 @@ public sealed partial class PhysicsSystem
     internal void UpdateIsTouching(List<Contact> toUpdate)
     {
         var xformQuery = GetEntityQuery<TransformComponent>();
-        var contacts = ArrayPool<Contact>.Shared.Rent(toUpdate.Count);
-        var index = 0;
+        // The input is the reset's scratch list. Compact accepted contacts in first-seen order
+        // before firing collision events, which may change the live body contact lists.
+        var accepted = 0;
 
-        foreach (var contact in toUpdate)
+        for (var i = 0; i < toUpdate.Count; i++)
         {
+            var contact = toUpdate[i];
             Fixture fixtureA = contact.FixtureA!;
             Fixture fixtureB = contact.FixtureB!;
             int indexA = contact.ChildIndexA;
@@ -203,14 +222,17 @@ public sealed partial class PhysicsSystem
             }
 
             if (overlap)
-                contacts[index++] = contact;
+                toUpdate[accepted++] = contact;
             else
                 contact.IsTouching = false;
         }
 
-        for (var i = 0; i < index; i++)
+        for (var i = 0; i < accepted; i++)
         {
-            var contact = contacts[i];
+            var contact = toUpdate[i];
+            // An earlier contact's callback can destroy this one after the broadphase check.
+            if ((contact.Flags & (ContactFlags.Deleting | ContactFlags.Deleted)) != 0)
+                continue;
             var uidA = contact.EntityA;
             var uidB = contact.EntityB;
             var bodyATransform = GetPhysicsTransform(uidA, xformQuery.GetComponent(uidA));
@@ -231,7 +253,6 @@ public sealed partial class PhysicsSystem
             RunContactEvents(Contact.GetContactStatus(contact, wasTouching), contact, points);
         }
 
-        ArrayPool<Contact>.Shared.Return(contacts);
     }
 }
 

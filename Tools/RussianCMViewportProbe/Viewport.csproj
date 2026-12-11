@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Content.Client.RussianCMViewportProbe</AssemblyName>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Content.Client" HintPath="$(ContentBin)/Content.Client.dll" Private="false" />
+    <Reference Include="Robust.Shared" HintPath="$(ContentBin)/Robust.Shared.dll" Private="false" />
+    <Reference Include="Robust.Shared.Maths" HintPath="$(ContentBin)/Robust.Shared.Maths.dll" Private="false" />
+    <Reference Include="Robust.Client" HintPath="$(ContentBin)/Robust.Client.dll" Private="false" />
+    <Reference Include="SixLabors.ImageSharp" HintPath="$(ContentBin)/SixLabors.ImageSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

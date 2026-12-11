@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Robust.Shared.GameObjects;
 
@@ -23,8 +24,8 @@ internal sealed class Archetype
     /// <summary>
     ///<see cref="CompIdx.Value"/> -> archetype index.
     /// </summary>
-    public readonly Dictionary<int, int> AddEdges = new();
-    public readonly Dictionary<int, int> RemoveEdges = new();
+    public Dictionary<int, int>? AddEdges;
+    public Dictionary<int, int>? RemoveEdges;
 
     public int DispatchIndex = -1;
 
@@ -32,18 +33,21 @@ internal sealed class Archetype
     {
         Mask = mask;
 
-        var components = new List<CompIdx>();
+        var count = 0;
+        foreach (var bits in mask)
+            count += BitOperations.PopCount(bits);
+
+        Components = count == 0 ? [] : new CompIdx[count];
+        var next = 0;
         for (var word = 0; word < mask.Length; word++)
         {
             var bits = mask[word];
             while (bits != 0)
             {
-                components.Add(new CompIdx(word * 64 + System.Numerics.BitOperations.TrailingZeroCount(bits)));
+                Components[next++] = new CompIdx(word * 64 + BitOperations.TrailingZeroCount(bits));
                 bits &= bits - 1;
             }
         }
-
-        Components = components.ToArray();
     }
 
     public bool Has(CompIdx idx)
@@ -58,21 +62,34 @@ internal sealed class Archetype
     public static ulong[] WithBit(ulong[] mask, CompIdx idx, bool set)
     {
         var word = idx.Value >> 6;
-        var result = new ulong[Math.Max(mask.Length, set ? word + 1 : 0)];
-        mask.AsSpan().CopyTo(result);
-
-        if (set)
-            result[word] |= 1UL << (idx.Value & 63);
-        else if (word < result.Length)
-            result[word] &= ~(1UL << (idx.Value & 63));
-
-        var length = result.Length;
-        while (length > 0 && result[length - 1] == 0)
+        var bit = 1UL << (idx.Value & 63);
+        // Compute the canonical length before copying. Removing a high component
+        // can drop several empty words at once.
+        var length = mask.Length;
+        while (length > 0)
         {
+            var last = mask[length - 1];
+            if (!set && length - 1 == word)
+                last &= ~bit;
+            if (last != 0)
+                break;
             length--;
         }
 
-        return length == result.Length ? result : result[..length];
+        if (set)
+            length = Math.Max(length, word + 1);
+        if (length == 0)
+            return [];
+
+        var result = new ulong[length];
+        mask.AsSpan(0, Math.Min(mask.Length, length)).CopyTo(result);
+
+        if (set)
+            result[word] |= bit;
+        else if (word < result.Length)
+            result[word] &= ~bit;
+
+        return result;
     }
 }
 

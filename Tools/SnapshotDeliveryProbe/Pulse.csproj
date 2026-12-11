@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Content.Shared.SnapshotProbe</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Pulse.cs" />
+    <Reference Include="Robust.Shared" HintPath="$(EngineBin)/Robust.Shared.dll" Private="false" />
+  </ItemGroup>
+</Project>

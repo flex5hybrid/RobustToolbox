@@ -33,6 +33,7 @@ namespace Robust.Client
 
         public static void Start(string[] args, GameControllerOptions options, bool contentStart = false, IMainArgs? loaderArgs=null)
         {
+            ProgramShared.CheckHostRuntime();
             if (_hasStarted)
             {
                 throw new InvalidOperationException("Cannot start twice!");
@@ -75,22 +76,16 @@ namespace Robust.Client
         #region Run
 
         [SuppressMessage("ReSharper", "FunctionNeverReturns")]
-        static unsafe GameController()
+        static GameController()
         {
-            var n = "0" +"H"+"a"+"r"+"m"+ "o"+"n"+"y";
-
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                if (assembly.GetName().Name == n)
-                {
-                    uint fuck;
-                    var you = &fuck;
-                    while (true)
-                    {
-                        *(you++) = 0;
-                    }
-                }
-            }
+                ValidateRuntimeAssembly(assembly.GetName().Name);
+        }
+
+        internal static void ValidateRuntimeAssembly(string? assemblyName)
+        {
+            if (assemblyName == "0Harmony")
+                throw new NotSupportedException($"Cannot start the client while the unsupported assembly '{assemblyName}' is loaded.");
         }
 
         public void Run(DisplayMode mode, GameControllerOptions options, Func<ILogHandler>? logHandlerFactory = null)

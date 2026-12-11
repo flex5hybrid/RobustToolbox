@@ -33,6 +33,7 @@ namespace Robust.Shared.Network.Messages
         internal bool HasWritten;
 
         internal bool ForceSendReliably;
+        internal ArraySegment<byte> PreparedPayload => _cmuCompressedData == null ? default : new(_cmuCompressedData, 0, _cmuCompressedLength);
 
         // CMU14: server-prepared bytes let the packet allocate its exact capacity. These are not wire fields.
         private byte[] _cmuCompressedData;
@@ -88,39 +89,51 @@ namespace Robust.Shared.Network.Messages
             MsgSize = buffer.LengthBytes;
             var uncompressedLength = buffer.ReadVariableInt32();
             var compressedLength = buffer.ReadVariableInt32();
-            MemoryStream finalStream;
+            if (compressedLength < 0 || uncompressedLength < 0)
+                throw new InvalidDataException("Invalid game state length.");
 
-            // State is compressed.
-            if (compressedLength > 0)
+            if (compressedLength == 0)
             {
-                buffer.AssertAtLeastSize(compressedLength);
-                var stream = RobustMemoryManager.GetMemoryStream(compressedLength);
-                buffer.ReadAlignedMemory(stream, compressedLength);
-
-                using var decompressStream = new ZStdDecompressStream(stream);
-                finalStream = RobustMemoryManager.GetMemoryStream(uncompressedLength);
-                finalStream.SetLength(uncompressedLength);
-                decompressStream.CopyTo(finalStream, uncompressedLength);
-                finalStream.Position = 0;
+                var payload = ReadPayload(buffer, uncompressedLength);
+                using var stream = new MemoryStream(payload.Array, payload.Offset, payload.Count, writable: false);
+                serializer.DeserializeDirect(stream, out State);
             }
-            // State is uncompressed.
             else
             {
-                buffer.AssertAtLeastSize(uncompressedLength);
-                finalStream = RobustMemoryManager.GetMemoryStream(uncompressedLength);
-                buffer.ReadAlignedMemory(finalStream, uncompressedLength);
+                var payload = ReadPayload(buffer, compressedLength);
+                State = DecodeCompressed(payload, uncompressedLength, serializer);
             }
+            State.PayloadSize = uncompressedLength;
+        }
 
+        internal static GameState DecodeCompressed(ArraySegment<byte> payload, int uncompressedLength, IRobustSerializer serializer)
+        {
+            var scratch = ArrayPool<byte>.Shared.Rent(uncompressedLength);
             try
             {
-                serializer.DeserializeDirect(finalStream, out State);
+                if (ZStd.Decompress(scratch.AsSpan(0, uncompressedLength), payload.AsSpan()) != uncompressedLength)
+                    throw new InvalidDataException("Decompressed game state length does not match the header.");
+
+                using var stream = new MemoryStream(scratch, 0, uncompressedLength, writable: false);
+                serializer.DeserializeDirect<GameState>(stream, out var state);
+                state.PayloadSize = uncompressedLength;
+                return state;
             }
             finally
             {
-                finalStream.Dispose();
+                ArrayPool<byte>.Shared.Return(scratch);
             }
+        }
 
-            State.PayloadSize = uncompressedLength;
+        private static ArraySegment<byte> ReadPayload(NetIncomingMessage buffer, int length)
+        {
+            if ((buffer.Position & 7) != 0)
+                throw new ArgumentException("Game state payload must be byte-aligned.", nameof(buffer));
+
+            buffer.AssertAtLeastSize(length);
+            var payload = new ArraySegment<byte>(buffer.Data, buffer.PositionInBytes, length);
+            buffer.Position += length * 8;
+            return payload;
         }
 
         public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer)
