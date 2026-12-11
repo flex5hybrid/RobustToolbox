@@ -97,7 +97,8 @@ public static class SpatialMath
         var xAxisLength = new Vector2(matrix.M11, matrix.M12).Length();
         var yAxisLength = new Vector2(matrix.M21, matrix.M22).Length();
         planar = new Matrix3x2(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.M41, matrix.M42);
-        return MathF.Abs(matrix.M13) <= epsilon * xAxisLength &&
+        return float.IsFinite(xAxisLength) && float.IsFinite(yAxisLength) && planar.GetDeterminant() != 0 &&
+               MathF.Abs(matrix.M13) <= epsilon * xAxisLength &&
                MathF.Abs(matrix.M23) <= epsilon * yAxisLength && MathF.Abs(matrix.M43) <= epsilon;
     }
 

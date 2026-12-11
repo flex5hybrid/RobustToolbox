@@ -235,7 +235,15 @@ public abstract partial class SharedTransformSystem
         }
 
         var worldPos = Vector3.Transform(coordinates.Position, GetWorldMatrix(coordinates.EntityId));
-        return TryGetTargetAnchor(new MapCoordinates(worldPos, GetMapId(coordinates)), out grid, out tile);
+        if (_map.TryFindGridAt(GetPhysicsPlane(coordinates.EntityId), worldPos, out var gridUid, out var found))
+        {
+            grid = (gridUid, found);
+            tile = _map.TileIndicesFor(grid, coordinates);
+            return true;
+        }
+        grid = default;
+        tile = default;
+        return false;
     }
 
     private bool TryGetTargetAnchor(MapCoordinates coordinates, out Entity<MapGridComponent> grid, out Vector2i tile)
@@ -333,7 +341,7 @@ public abstract partial class SharedTransformSystem
             else
             {
                 var coords = GetMapCoordinates(xform);
-                if (!_map.TryFindGridAt(coords, out gridUid, out gridComp))
+                if (!_map.TryFindGridAt(GetPhysicsPlane(entity.Owner), coords.Position, out gridUid, out gridComp))
                     return xform.Anchored;
 
                 grid = (gridUid, gridComp);
@@ -342,7 +350,7 @@ public abstract partial class SharedTransformSystem
         else if (grid.Value.Owner != xform.GridUid && grid.Value.Owner != xform.ParentUid)
         {
             var coords = GetMapCoordinates(xform);
-            if (!_map.TryFindGridAt(coords, out var currentGridUid, out _) || currentGridUid != grid.Value.Owner)
+            if (!_map.TryFindGridAt(GetPhysicsPlane(entity.Owner), coords.Position, out var currentGridUid, out _) || currentGridUid != grid.Value.Owner)
             {
                 Log.Error($"Tried to anchor entity {Name(entity)} to a grid ({grid.Value.Owner}) that it is not currently on");
                 return xform.Anchored;
@@ -553,7 +561,7 @@ public abstract partial class SharedTransformSystem
             // Entity may not be directly parented to the grid (e.g., spawned using some relative entity coordinates)
             // in that case, we attempt to attach to a grid.
             var pos = new MapCoordinates(GetWorldPosition(component), component.MapID);
-            if (_map.TryFindGridAt(pos, out var gridUid, out gridComp))
+            if (_map.TryFindGridAt(GetPhysicsPlane(uid), pos.Position, out var gridUid, out gridComp))
                 grid = (gridUid, gridComp);
         }
 

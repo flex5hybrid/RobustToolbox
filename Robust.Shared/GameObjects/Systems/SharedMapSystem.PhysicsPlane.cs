@@ -26,7 +26,8 @@ public abstract partial class SharedMapSystem
             var data = q.tree.Tree.GetUserData(proxy);
             if (q.transforms.GetPhysicsPlane(data.Uid) != q.plane)
                 return true;
-            if (!q.transforms.GetPhysicsPlaneMatrix(data.Uid).TransformBox(data.Grid.LocalAABB).Intersects(q.bounds))
+            if (!q.transforms.TryGetPhysicsPlaneMatrix(data.Uid, out var matrix) ||
+                !matrix.TransformBox(data.Grid.LocalAABB).Intersects(q.bounds))
                 return true;
             return q.callback(data.Uid, data.Grid, ref q.state);
         }, footprint);

@@ -1,3 +1,4 @@
+using Robust.Shared.Maths;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -415,6 +416,9 @@ public abstract partial class SharedPhysicsSystem
                     // Skip sensors.
                     if (contact.FixtureA?.Hard != true || contact.FixtureB?.Hard != true) continue;
 
+                    if (_transform.GetPhysicsPlane(bodyUid) != _transform.GetPhysicsPlane(contact.OtherEnt(bodyUid)))
+                        continue;
+
                     contacts.Add(contact);
                     contact.Flags |= ContactFlags.Island;
                     var other = contact.OtherBody(bodyUid);
@@ -500,7 +504,8 @@ public abstract partial class SharedPhysicsSystem
                 foreach (var (original, joint) in _islandJoints)
                 {
                     // TODO: Same here store physicscomp + transform on the joint, the savings are worth it.
-                    if (!PhysicsQuery.TryComp(joint.BodyAUid, out var bodyA) ||
+                    if (_transform.GetPhysicsPlane(joint.BodyAUid) != _transform.GetPhysicsPlane(joint.BodyBUid) ||
+                        !PhysicsQuery.TryComp(joint.BodyAUid, out var bodyA) ||
                         !PhysicsQuery.TryComp(joint.BodyBUid, out var bodyB) ||
                         !bodyA.CanCollide ||
                         !bodyB.CanCollide)
@@ -750,10 +755,7 @@ public abstract partial class SharedPhysicsSystem
             var bodyEnt = island.Bodies[i];
             var body = bodyEnt.Comp1;
             var xform = bodyEnt.Comp2;
-            var (worldPos, worldRot) =
-                _transform.GetWorldPositionRotation(xform);
-
-            var transform = new Transform(worldPos, worldRot);
+            var transform = GetPhysicsTransform(bodyEnt.Owner, xform);
             var position = Physics.Transform.Mul(transform, body.LocalCenter);
             // DebugTools.Assert(!float.IsNaN(position.X) && !float.IsNaN(position.Y));
             var angle = transform.Quaternion2D.Angle;
@@ -999,17 +1001,15 @@ public abstract partial class SharedPhysicsSystem
             if (!TryComp(xform.ParentUid, out TransformComponent? transform))
                 continue;
 
-            var (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
-            var worldRot = (float) (parentRot + xform._localRotation);
+            var before = GetPhysicsTransform(ent.Owner, xform);
 
             var angle = angles[i];
 
             var q = new Quaternion2D(angle);
             var adjustedPosition = positions[i] - Physics.Transform.Mul(q, body.LocalCenter);
 
-            var solvedPosition = Vector2.Transform(adjustedPosition, parentInvMatrix);
-            solvedPositions[offset + i] = solvedPosition - xform.LocalPosition;
-            solvedAngles[offset + i] = angle - worldRot;
+            solvedPositions[offset + i] = adjustedPosition - before.Position;
+            solvedAngles[offset + i] = angle - before.Quaternion2D.Angle;
         }
     }
 
@@ -1068,10 +1068,11 @@ public abstract partial class SharedPhysicsSystem
             // May reparent object and change body's velocity.
             if (!float.IsNaN(position.X) && !float.IsNaN(position.Y))
             {
-                _transform.SetLocalPositionRotation(uid,
-                    xform.LocalPosition + position,
-                    xform.LocalRotation + angle,
-                    xform);
+                var plane = _transform.GetPhysicsPlaneFrame(_transform.GetPhysicsPlane(uid));
+                var parentInverse = _transform.GetInvWorldMatrix(xform.ParentUid);
+                var localDelta = Vector3.TransformNormal(plane.LiftVector(position), parentInverse);
+                var localOrientation = SpatialMath.Compose(SpatialMath.FromYaw(new Angle(angle)), xform.LocalRotation);
+                _transform.SetLocalPositionRotation(uid, xform.LocalPosition + localDelta, localOrientation, xform);
             }
 
             if (physicsDirtied)

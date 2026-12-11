@@ -42,7 +42,7 @@ namespace Robust.Shared.Physics.Systems
                 collider,
                 broadphase =>
                 {
-                    var gridCollider = _transform.GetInvWorldMatrix(broadphase).TransformBox(collider);
+                    var gridCollider = _transform.GetInvPhysicsPlaneMatrix(broadphase.Owner).TransformBox(collider);
 
                     broadphase.Comp.StaticTree.QueryAabb(ref state,
                         (ref (Box2 collider, MapId map, bool found) state, in FixtureProxy proxy) =>
@@ -295,12 +295,11 @@ namespace Robust.Shared.Physics.Systems
                 rayBox,
                 broadphase =>
                 {
-                    var (_, rot, matrix, invMatrix) =
-                        _transform.GetWorldPositionRotationMatrixWithInv(broadphase.Owner);
+                    var matrix = _transform.GetPhysicsPlaneMatrix(broadphase.Owner);
+                    var invMatrix = _transform.GetInvPhysicsPlaneMatrix(broadphase.Owner);
 
                     var position = Vector2.Transform(ray.Position, invMatrix);
-                    var gridRot = new Angle(-rot.Theta);
-                    var direction = gridRot.RotateVec(ray.Direction);
+                    var direction = Vector2.TransformNormal(ray.Direction, invMatrix);
 
                     var gridRay = new CollisionRay(position, direction, ray.CollisionMask);
 
@@ -425,11 +424,10 @@ namespace Robust.Shared.Physics.Systems
                 rayBox,
                 broadphase =>
                 {
-                    var (_, rot, invMatrix) = _transform.GetWorldPositionRotationInvMatrix(broadphase);
+                    var invMatrix = _transform.GetInvPhysicsPlaneMatrix(broadphase.Owner);
 
                     var position = Vector2.Transform(ray.Position, invMatrix);
-                    var gridRot = new Angle(-rot.Theta);
-                    var direction = gridRot.RotateVec(ray.Direction);
+                    var direction = Vector2.TransformNormal(ray.Direction, invMatrix);
 
                     var gridRay = new CollisionRay(position, direction, ray.CollisionMask);
 
@@ -531,7 +529,8 @@ namespace Robust.Shared.Physics.Systems
             pointA = Vector2.Zero;
             pointB = Vector2.Zero;
 
-            if (!Resolve(uidA, ref managerA, ref bodyA) ||
+            if (_transform.GetPhysicsPlane(uidA) != _transform.GetPhysicsPlane(uidB) ||
+                !Resolve(uidA, ref managerA, ref bodyA) ||
                 !Resolve(uidB, ref managerB,  ref bodyB) ||
                 managerA.FixtureCount == 0 ||
                 managerB.FixtureCount == 0)
@@ -593,7 +592,8 @@ namespace Robust.Shared.Physics.Systems
             TransformComponent? xformA = null, FixturesComponent? manager = null, PhysicsComponent? body = null)
         {
             if (!Resolve(uid, ref xformA) ||
-                xformA.MapID != coordinates.MapId)
+                xformA.MapID != coordinates.MapId ||
+                !_transform.GetPhysicsPlaneFrame(_transform.GetPhysicsPlane(uid)).TryProjectPoint(coordinates.Position, out var localPoint))
             {
                 point = Vector2.Zero;
                 distance = 0f;
@@ -610,7 +610,7 @@ namespace Robust.Shared.Physics.Systems
             }
 
             var xfA = GetPhysicsTransform(uid, xformA);
-            var xfB = new Transform(coordinates.Position, Angle.Zero);
+            var xfB = new Transform(localPoint, Angle.Zero);
 
             distance = float.MaxValue;
             var input = new DistanceInput();
@@ -657,7 +657,7 @@ namespace Robust.Shared.Physics.Systems
             PhysicsComponent? bodyA = null, PhysicsComponent? bodyB = null)
         {
             if (!Resolve(uidA, ref xformA) || !Resolve(uidB, ref xformB) ||
-                xformA.MapID != xformB.MapID)
+                xformA.MapID != xformB.MapID || _transform.GetPhysicsPlane(uidA) != _transform.GetPhysicsPlane(uidB))
             {
                 point = Vector2.Zero;
                 pointB = Vector2.Zero;

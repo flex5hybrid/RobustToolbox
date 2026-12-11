@@ -44,20 +44,26 @@ public abstract partial class SharedMapSystem
     }
 
     /// <summary>Finds a non-empty grid tile on its transformed surface at the supplied map position.</summary>
-    public bool TryFindGridAt(EntityUid mapEnt, Vector3 worldPos, out EntityUid uid, [NotNullWhen(true)] out MapGridComponent? grid)
+    public bool TryFindGridAt(EntityUid plane, Vector3 worldPos, out EntityUid uid, [NotNullWhen(true)] out MapGridComponent? grid)
     {
         uid = EntityUid.Invalid;
         grid = null;
+        if (!_xformQuery.TryGetComponent(plane, out var planeXform) || planeXform.MapUid is not {} mapEnt ||
+            !_transform.GetPhysicsPlaneFrame(plane).TryProjectPoint(worldPos, out _))
+            return false;
         if (_gridTreeQuery.TryGetComponent(mapEnt, out var tree))
         {
             // The XY tree only rejects candidates. The surface/height check below runs in the full grid frame.
             var range = new Vector2(0.2f);
             var footprint = new Box2(worldPos.XY() - range, worldPos.XY() + range);
-            var state = (Map: this, Tree: tree, Position: worldPos, Uid: uid, Grid: grid);
-            tree.Tree.Query(ref state, static (ref (SharedMapSystem Map, GridTreeComponent Tree, Vector3 Position,
+            var state = (Map: this, Tree: tree, Plane: plane, Position: worldPos, Uid: uid, Grid: grid);
+            tree.Tree.Query(ref state, static (ref (SharedMapSystem Map, GridTreeComponent Tree, EntityUid Plane, Vector3 Position,
                 EntityUid Uid, MapGridComponent? Grid) query, DynamicTree.Proxy proxy) =>
             {
                 var data = query.Tree.Tree.GetUserData(proxy);
+                if (query.Map._transform.GetPhysicsPlane(data.Uid) != query.Plane ||
+                    !query.Map._transform.TryGetPhysicsPlaneMatrix(data.Uid, out _))
+                    return true;
                 var inverse = query.Map._transform.GetInvWorldMatrix(data.Uid);
                 if (!SpatialMath.TryGetTileSurfacePoint(inverse, query.Position, out var local))
                     return true;
@@ -78,8 +84,7 @@ public abstract partial class SharedMapSystem
             }
         }
 
-        if (_gridQuery.TryGetComponent(mapEnt, out var mapGrid) &&
-            SpatialMath.TryGetTileSurfacePoint(Matrix4x4.Identity, worldPos, out _))
+        if (plane == mapEnt && _gridQuery.TryGetComponent(mapEnt, out var mapGrid))
         {
             uid = mapEnt;
             grid = mapGrid;
@@ -626,6 +631,7 @@ public abstract partial class SharedMapSystem
             shape,
             transform,
             gridTree.Tree,
+            mapEnt,
             this,
             _transform,
             approx);
@@ -634,6 +640,8 @@ public abstract partial class SharedMapSystem
         {
             // Even for approximate we'll check if any chunks roughly overlap.
             var data = state.Tree.GetUserData(proxy);
+            if (state.TransformSystem.GetPhysicsPlane(data.Uid) != state.Plane)
+                return true;
             var gridInvMatrix = state.TransformSystem.GetInvWorldMatrix(data.Uid);
             // This overload tests planar physics shapes. Grids on other planes can share an XY footprint.
             if (!SpatialMath.TryGetMapPlane(gridInvMatrix, out var mapPlane))
@@ -700,6 +708,7 @@ public abstract partial class SharedMapSystem
         TShape Shape,
         Transform Transform,
         B2DynamicTree<(EntityUid Uid, FixturesComponent Fixtures, MapGridComponent Grid)> Tree,
+        EntityUid Plane,
         SharedMapSystem MapSystem,
         SharedTransformSystem TransformSystem,
         bool Approximate
