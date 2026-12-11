@@ -1172,6 +1172,9 @@ public abstract partial class SharedTransformSystem
                 if ((aspects & (1UL << TransformAnchoredIndex)) != 0)
                     state.Anchored = component.Anchored;
 
+                if (state.IsChanged(TransformLocalScaleIndex))
+                    state.LocalScale = component.LocalScale;
+
                 args.State = state;
                 return;
             }
@@ -1266,6 +1269,7 @@ public abstract partial class SharedTransformSystem
                 var fullState = new TransformComponentState(
                     xform.LocalPosition,
                     xform.LocalRotation,
+                    xform.LocalScale,
                     parent,
                     xform.NoLocalRotation,
                     xform.Anchored);
@@ -1281,11 +1285,33 @@ public abstract partial class SharedTransformSystem
     {
         switch (state)
         {
-            xform.NextPosition = nextTransform.LocalPosition;
-            xform.NextRotation = nextTransform.Rotation;
-            xform.NextScale = nextTransform.LocalScale;
-            ActivateLerp(uid, xform);
+            case TransformComponentState full when full.ParentID == GetNetEntity(xform.ParentUid):
+                xform.NextPosition = full.LocalPosition;
+                xform.NextRotation = full.Rotation;
+                xform.NextScale = full.LocalScale;
+                break;
+            case TransformComponentDeltaState delta:
+                if (delta.IsChanged(TransformParentIndex) && delta.ParentID != GetNetEntity(xform.ParentUid))
+                    return;
+
+                const ulong poseFields = (1UL << TransformLocalPositionIndex) |
+                                         (1UL << TransformLocalRotationIndex) |
+                                         (1UL << TransformLocalScaleIndex);
+                if ((delta.ChangedFields & poseFields) == 0)
+                    return;
+
+                if (delta.IsChanged(TransformLocalPositionIndex))
+                    xform.NextPosition = delta.LocalPosition;
+                if (delta.IsChanged(TransformLocalRotationIndex))
+                    xform.NextRotation = delta.Rotation;
+                if (delta.IsChanged(TransformLocalScaleIndex))
+                    xform.NextScale = delta.LocalScale;
+                break;
+            default:
+                return;
         }
+
+        ActivateLerp(uid, xform);
     }
 
     #endregion
@@ -1980,6 +2006,7 @@ public abstract partial class SharedTransformSystem
         // Stop any active lerps
         xform.NextPosition = null;
         xform.NextRotation = null;
+        xform.NextScale = null;
         xform.LerpParent = EntityUid.Invalid;
 
         if (xform.Anchored

@@ -218,7 +218,7 @@ namespace Robust.Shared.GameObjects
                 var oldScale = _localScale;
                 _localScale = value;
                 MatricesDirty = true;
-                _entMan.Dirty(Owner, this);
+                _entMan.DirtyField(Owner, this, nameof(LocalScale));
 
                 if (Initialized)
                 {

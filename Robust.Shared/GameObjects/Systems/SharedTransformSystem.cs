@@ -37,6 +37,7 @@ namespace Robust.Shared.GameObjects
         internal const int TransformParentIndex = 2;
         internal const int TransformNoLocalRotationIndex = 3;
         internal const int TransformAnchoredIndex = 4;
+        internal const int TransformLocalScaleIndex = 5;
 
         public delegate void MoveEventHandler(ref MoveEvent ev);
 
@@ -70,7 +71,8 @@ namespace Robust.Shared.GameObjects
                 nameof(TransformComponent.LocalRotation),
                 nameof(TransformComponent.ParentUid),
                 nameof(TransformComponent.NoLocalRotation),
-                nameof(TransformComponent.Anchored));
+                nameof(TransformComponent.Anchored),
+                nameof(TransformComponent.LocalScale));
 
             SubscribeLocalEvent<TileChangedEvent>(MapManagerOnTileChanged);
             SubscribeLocalEvent<TransformComponent, ComponentInit>(OnCompInit);
@@ -339,17 +341,17 @@ namespace Robust.Shared.GameObjects
         /// <summary>
         ///     Current position offset of the entity.
         /// </summary>
-        public readonly Vector3 LocalPosition;
+        public Vector3 LocalPosition;
 
         /// <summary>
         ///     Current rotation offset of the entity.
         /// </summary>
-        public readonly Quaternion Rotation;
+        public Quaternion Rotation;
 
         /// <summary>
         ///     Current local scale of the entity.
         /// </summary>
-        public readonly Vector3 LocalScale;
+        public Vector3 LocalScale;
 
         /// <summary>
         /// Is the transform able to be locally rotated?
@@ -366,6 +368,8 @@ namespace Robust.Shared.GameObjects
         /// </summary>
         /// <param name="localPosition">Current position offset of this entity.</param>
         /// <param name="rotation">Current direction offset of this entity.</param>
+        /// <param name="localScale">Current scale along the three local axes.</param>
+        /// <param name="anchored">Whether this transform is anchored.</param>
         /// <param name="parentId">Current parent transform of this entity.</param>
         /// <param name="noLocalRotation"></param>
         public TransformComponentState(Vector3 localPosition, Quaternion rotation, Vector3 localScale, NetEntity parentId, bool noLocalRotation, bool anchored)
@@ -385,10 +389,10 @@ namespace Robust.Shared.GameObjects
         public ulong ChangedFields { get; set; }
 
         [NetworkedDeltaField(SharedTransformSystem.TransformLocalPositionIndex)]
-        public Vector2 LocalPosition;
+        public Vector3 LocalPosition;
 
         [NetworkedDeltaField(SharedTransformSystem.TransformLocalRotationIndex)]
-        public Angle Rotation;
+        public Quaternion Rotation;
 
         [NetworkedDeltaField(SharedTransformSystem.TransformParentIndex)]
         public NetEntity ParentID;
@@ -399,11 +403,15 @@ namespace Robust.Shared.GameObjects
         [NetworkedDeltaField(SharedTransformSystem.TransformAnchoredIndex)]
         public bool Anchored;
 
+        [NetworkedDeltaField(SharedTransformSystem.TransformLocalScaleIndex)]
+        public Vector3 LocalScale;
+
         public TransformComponentState CreateNewFullState(TransformComponentState fullState)
         {
             var newState = new TransformComponentState(
                 fullState.LocalPosition,
                 fullState.Rotation,
+                fullState.LocalScale,
                 fullState.ParentID,
                 fullState.NoLocalRotation,
                 fullState.Anchored);
@@ -419,6 +427,9 @@ namespace Robust.Shared.GameObjects
 
             if (IsChanged(SharedTransformSystem.TransformLocalRotationIndex))
                 fullState.Rotation = Rotation;
+
+            if (IsChanged(SharedTransformSystem.TransformLocalScaleIndex))
+                fullState.LocalScale = LocalScale;
 
             if (IsChanged(SharedTransformSystem.TransformParentIndex))
                 fullState.ParentID = ParentID;
