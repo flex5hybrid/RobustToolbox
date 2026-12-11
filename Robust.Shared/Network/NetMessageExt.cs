@@ -16,7 +16,7 @@ namespace Robust.Shared.Network
         public static NetCoordinates ReadNetCoordinates(this NetIncomingMessage message)
         {
             var entity = message.ReadNetEntity();
-            var vector = message.ReadVector2();
+            var vector = message.ReadVector3();
 
             return new NetCoordinates(entity, vector);
         }
@@ -25,6 +25,18 @@ namespace Robust.Shared.Network
         {
             message.Write(coordinates.NetEntity);
             message.Write(coordinates.Position);
+        }
+
+        public static Vector3 ReadVector3(this NetIncomingMessage message)
+        {
+            return new Vector3(message.ReadFloat(), message.ReadFloat(), message.ReadFloat());
+        }
+
+        public static void Write(this NetOutgoingMessage message, Vector3 vector)
+        {
+            message.Write(vector.X);
+            message.Write(vector.Y);
+            message.Write(vector.Z);
         }
 
         public static Vector2 ReadVector2(this NetIncomingMessage message)
