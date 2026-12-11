@@ -93,26 +93,29 @@ internal partial class Clyde
                     entry.Sprite = value.Component;
                     entry.Xform = value.Transform;
                     // This call may rebuild both sprite and layer bounds. Finish it on the render thread.
-                    entry.LocalBounds = state.Sprites.GetLocalBounds((value.Uid, value.Component));
+                    if (value.Component.BoundsDirty)
+                        state.Sprites.GetLocalBounds((value.Uid, value.Component));
                     return true;
                 }, bounds, true);
 
             // Get bounding boxes & world positions
             var added = list.Count - index;
-            var batches = added/_spriteProcessingBatchSize;
+            // This work is CPU-bound. A thread-pool limit can exceed the number of logical CPUs.
+            var workers = Math.Min(_parMan.ParallelProcessCount, Environment.ProcessorCount);
+            var batches = Math.Min(workers, added / _spriteProcessingBatchSize);
 
             // TODO also do sorting here & use a merge sort later on for y-sorting?
-            if (batches > 1 && _parMan.ParallelProcessCount > 1)
+            if (batches > 1)
             {
-                options ??= new ParallelOptions { MaxDegreeOfParallelism = _parMan.ParallelProcessCount };
-                Parallel.For(0, batches, options, i => ProcessSprites(list, index + i * _spriteProcessingBatchSize, _spriteProcessingBatchSize, treeData));
+                options ??= new ParallelOptions { MaxDegreeOfParallelism = workers };
+                var batchSize = added / batches;
+                var extra = added % batches;
+                Parallel.For(0, batches, options, i =>
+                    ProcessSprites(list, index + i * batchSize + Math.Min(i, extra),
+                        batchSize + (i < extra ? 1 : 0), treeData));
             }
-            else
-                batches = 0;
-
-            var remainder = added - _spriteProcessingBatchSize * batches;
-            if (remainder > 0)
-                ProcessSprites(list, index + batches * _spriteProcessingBatchSize, remainder, treeData);
+            else if (added > 0)
+                ProcessSprites(list, index, added, treeData);
 
             index = list.Count;
         }
@@ -180,7 +183,7 @@ internal partial class Clyde
 
             // special casing angle = n*pi/2 to avoid box rotation & bounding calculations doesn't seem to give significant speedups.
             data.ScreenTop = TransformCenteredBox(
-                data.LocalBounds,
+                data.Sprite._bounds,
                 finalRotation,
                 pos + batch.PreScaleViewOffset,
                 batch.ViewScale).Top;
@@ -225,7 +228,6 @@ internal partial class Clyde
         public TransformComponent Xform;
         public Vector2 WorldPos;
         public Angle WorldRot;
-        public Box2 LocalBounds;
         public float ScreenTop;
     }
 
