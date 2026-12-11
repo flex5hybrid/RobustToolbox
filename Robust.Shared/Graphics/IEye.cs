@@ -1,5 +1,6 @@
 using System.Numerics;
 using JetBrains.Annotations;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
 
@@ -27,6 +28,11 @@ namespace Robust.Shared.Graphics
         /// Current position of the center of the eye in the game world.
         /// </summary>
         MapCoordinates Position { get; }
+
+        /// <summary>Owner of the viewed tile plane. An unbound eye uses its map's default plane.</summary>
+        EntityUid? PhysicsPlane { get; }
+        PhysicsPlaneFrame PlaneFrame { get; }
+        Vector2 PlanePosition { get; }
 
         /// <summary>
         /// Translation offset from <see cref="Position"/>. Does not influence the center of FOV.

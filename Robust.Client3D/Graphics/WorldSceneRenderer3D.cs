@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using Robust.Client3D.Assets;
 using Robust.Shared3D;
 
@@ -8,10 +9,15 @@ namespace Robust.Client3D.Graphics;
 
 public sealed class WorldSceneRenderer3D : IDisposable
 {
-    private readonly Dictionary<string, GpuMesh3D> _meshes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, GpuMesh3D[]> _meshes = new(StringComparer.Ordinal);
     private bool _disposed;
 
     public WorldSceneRenderer3D(WorldDefinition3D definition)
+        : this(definition, path => File.ReadAllBytes(WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, path)))
+    {
+    }
+
+    internal WorldSceneRenderer3D(WorldDefinition3D definition, Func<string, byte[]> readResource)
     {
         ArgumentNullException.ThrowIfNull(definition);
 
@@ -22,12 +28,12 @@ public sealed class WorldSceneRenderer3D : IDisposable
                 if (worldObject.ModelPath is null || _meshes.ContainsKey(worldObject.ModelPath))
                     continue;
 
-                var asset = LoadMesh(worldObject.ModelPath);
-                var gpuMesh = new GpuMesh3D(asset.Mesh, asset.Material);
-                _meshes.Add(worldObject.ModelPath, gpuMesh);
-                Console.WriteLine(
-                    $"Loaded world mesh {worldObject.ModelPath}: vertices={asset.Mesh.Vertices.Length}; " +
-                    $"triangles={asset.Mesh.Indices.Length / 3}; texture={(gpuMesh.HasBaseColorTexture ? "yes" : "no")}");
+                var parts = LoadMesh(worldObject.ModelPath, readResource);
+                var uploaded = new GpuMesh3D[parts.Length];
+                _meshes.Add(worldObject.ModelPath, uploaded);
+                for (var i = 0; i < parts.Length; i++)
+                    uploaded[i] = new GpuMesh3D(parts[i].Mesh, parts[i].Material);
+                Console.WriteLine($"Loaded world mesh {worldObject.ModelPath}: primitives={parts.Length}");
             }
         }
         catch
@@ -38,10 +44,15 @@ public sealed class WorldSceneRenderer3D : IDisposable
     }
 
     public GpuMesh3D GetMesh(string modelPath)
+        => GetPrimitives(modelPath)[0];
+
+    public ReadOnlySpan<GpuMesh3D> GetPrimitives(string modelPath)
     {
         if (_disposed)
             throw new ObjectDisposedException(nameof(WorldSceneRenderer3D));
 
+        if (_meshes.TryGetValue(modelPath, out var cached))
+            return cached;
         var normalized = WorldResourceIdentity3D.NormalizeResourcePath(modelPath);
         return _meshes.TryGetValue(normalized, out var mesh)
             ? mesh
@@ -53,56 +64,30 @@ public sealed class WorldSceneRenderer3D : IDisposable
         if (_disposed)
             return;
 
-        foreach (var mesh in _meshes.Values)
-            mesh.Dispose();
+        foreach (var parts in _meshes.Values)
+        {
+            foreach (var mesh in parts)
+                mesh?.Dispose();
+        }
         _meshes.Clear();
         _disposed = true;
     }
 
-    private static LoadedMeshAsset3D LoadMesh(string resourcePath)
+    internal static (MeshData3D Mesh, MaterialData3D Material)[] LoadMesh(string normalized, Func<string, byte[]> readResource)
     {
-        var normalized = WorldResourceIdentity3D.NormalizeResourcePath(resourcePath);
-        var fullPath = WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, normalized);
-        var bytes = File.ReadAllBytes(fullPath);
-        var extension = Path.GetExtension(fullPath);
+        var bytes = readResource(normalized);
+        var extension = Path.GetExtension(normalized);
 
-        byte[] ResolveExternalResource(string uri)
+        byte[] ResolveExternalResource(string uri) =>
+            readResource(WorldResourceIdentity3D.ResolveModelUri(normalized, uri));
+
+        var chunks = extension.ToLowerInvariant() switch
         {
-            if (string.IsNullOrWhiteSpace(uri))
-                throw new InvalidOperationException($"Model '{normalized}' references an empty external resource URI.");
-            if (Uri.TryCreate(uri, UriKind.Absolute, out _))
-                throw new NotSupportedException($"Model '{normalized}' cannot load an absolute external resource URI.");
-
-            var modelDirectory = Path.GetDirectoryName(fullPath)
-                                 ?? throw new InvalidOperationException($"Model '{normalized}' has no directory.");
-            var relativeDirectory = Path.GetRelativePath(AppContext.BaseDirectory, modelDirectory)
-                .Replace('\\', '/');
-            var combinedResource = relativeDirectory == "."
-                ? uri
-                : $"{relativeDirectory}/{uri}";
-            var resourceFullPath = WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, combinedResource);
-            return File.ReadAllBytes(resourceFullPath);
-        }
-
-        if (extension.Equals(".gltf", StringComparison.OrdinalIgnoreCase))
-        {
-            return new LoadedMeshAsset3D(
-                GltfStaticMeshLoader3D.Load(bytes, ResolveExternalResource),
-                GltfMaterialLoader3D.Load(bytes, ResolveExternalResource));
-        }
-
-        if (extension.Equals(".glb", StringComparison.OrdinalIgnoreCase))
-        {
-            return new LoadedMeshAsset3D(
-                GlbStaticMeshLoader3D.Load(bytes, ResolveExternalResource),
-                MaterialData3D.Default);
-        }
-
-        throw new NotSupportedException(
-            $"Unsupported 3D model extension '{extension}' for resource '{normalized}'.");
+            ".glb" => GlbChunks3D.Read(bytes),
+            ".gltf" => new GlbChunks3D(bytes, null),
+            _ => throw new NotSupportedException($"Unsupported 3D model extension '{extension}' for resource '{normalized}'.")
+        };
+        using var document = JsonDocument.Parse(chunks.Json);
+        return GltfStaticMeshLoader3D.LoadPrimitives(document.RootElement, chunks.Binary, ResolveExternalResource);
     }
-
-    private readonly record struct LoadedMeshAsset3D(
-        MeshData3D Mesh,
-        MaterialData3D Material);
 }

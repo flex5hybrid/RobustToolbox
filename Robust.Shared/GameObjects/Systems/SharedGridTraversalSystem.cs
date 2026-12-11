@@ -58,7 +58,9 @@ public sealed partial class SharedGridTraversalSystem : EntitySystem
         // - Is a grid/map
         // - Is in nullspace
 
-        if ((xform.GridUid != xform.ParentUid && xform.MapUid != xform.ParentUid)
+        var plane = _transform.GetPhysicsPlane(uid);
+        if ((xform.GridUid != xform.ParentUid && xform.MapUid != xform.ParentUid && plane != xform.ParentUid)
+            || plane == uid
             || xform.Anchored
             || uid == xform.GridUid
             || uid == xform.MapUid
@@ -94,10 +96,11 @@ public sealed partial class SharedGridTraversalSystem : EntitySystem
 
         var mapPos = xform.ParentUid == xform.MapUid
             ? xform.LocalPosition
-            : Vector2.Transform(xform.LocalPosition, Transform(xform.ParentUid).LocalMatrix);
+            : _transform.GetWorldPosition(xform);
 
         // Change parent if necessary
-        if (_mapSystem.TryFindGridAt(map, mapPos, out var gridUid, out _))
+        var plane = _transform.GetPhysicsPlane(entity);
+        if (_mapSystem.TryFindGridAt(plane, mapPos, out var gridUid, out _))
         {
             // Some minor duplication here with AttachParent but only happens when going on/off grid so not a big deal ATM.
             if (gridUid != xform.GridUid && !TerminatingOrDeleted(gridUid))
@@ -107,6 +110,6 @@ public sealed partial class SharedGridTraversalSystem : EntitySystem
 
         // Attach them to map / they are on an invalid grid
         if (xform.GridUid != null)
-            _transform.SetParent(entity, xform, map);
+            _transform.SetParent(entity, xform, plane);
     }
 }

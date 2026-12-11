@@ -25,10 +25,10 @@ namespace Robust.Client.Placement.Modes
 
             if (Grid != null && transformSys.GetGrid(MouseCoords) is { } gridUid && gridUid.IsValid())
             {
-                args.WorldHandle.SetTransform(transformSys.GetWorldMatrix(gridUid));
+                args.WorldHandle.SetTransform(transformSys.GetPhysicsPlaneMatrix(gridUid));
 
                 // Draw the tile grid within viewport and grid bounds from grid's position and rotation.
-                var drawBounds = transformSys.GetInvWorldMatrix(gridUid).TransformBox(args.WorldBounds).Intersect(Grid.LocalAABB);
+                var drawBounds = transformSys.GetInvPhysicsPlaneMatrix(gridUid).TransformBox(args.WorldBounds).Intersect(Grid.LocalAABB);
 
                 if (!drawBounds.IsEmpty())
                 {
@@ -78,7 +78,7 @@ namespace Robust.Client.Placement.Modes
                 (float)(MathF.Round((MouseCoords.Position.Y / SnapSize - 0.5f), MidpointRounding.AwayFromZero) + 0.5) * SnapSize);
 
             //Adjust mouseCoords to new calculated position
-            MouseCoords = new EntityCoordinates(MouseCoords.EntityId, mouseLocal + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y));
+            MouseCoords = new EntityCoordinates(MouseCoords.EntityId, (mouseLocal + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y)).WithZ(MouseCoords.Z));
         }
 
         public override bool IsValidPosition(EntityCoordinates position)

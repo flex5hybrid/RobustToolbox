@@ -484,7 +484,7 @@ namespace Robust.Client.Placement
 
         public void HandleRectDeletion(EntityCoordinates start, Box2Rotated rect)
         {
-            var centerCoords = XformSystem.ToCoordinates(new MapCoordinates(rect.Origin, XformSystem.GetMapId(start)));
+            var centerCoords = XformSystem.ToCoordinates(new MapCoordinates(_eyeManager.CurrentEye.PlaneFrame.LiftPoint(rect.Origin), XformSystem.GetMapId(start)));
             var msg = new MsgPlacement
             {
                 PlaceType = PlacementManagerMessage.RequestRectRemove,
@@ -600,8 +600,10 @@ namespace Robust.Client.Placement
                     if (!CurrentEraserMouseCoordinates(out EntityCoordinates end))
                         return;
 
-                    var startPos = XformSystem.ToWorldPosition(StartPoint);
-                    var endPos = XformSystem.ToWorldPosition(end);
+                    var frame = _eyeManager.CurrentEye.PlaneFrame;
+                    if (!frame.TryProjectPoint(XformSystem.ToWorldPosition(StartPoint), out var startPos) ||
+                        !frame.TryProjectPoint(XformSystem.ToWorldPosition(end), out var endPos))
+                        return;
                     var eyeRot = _eyeManager.CurrentEye.Rotation;
 
                     var diff = eyeRot.RotateVec(endPos - startPos);
@@ -656,7 +658,8 @@ namespace Robust.Client.Placement
                 return;
 
             StartPoint = coordinates;
-            var startPos = XformSystem.ToWorldPosition(coordinates);
+            if (!_eyeManager.CurrentEye.PlaneFrame.TryProjectPoint(XformSystem.ToWorldPosition(coordinates), out var startPos))
+                return;
             var eyeRot = _eyeManager.CurrentEye.Rotation;
             EraserRect = new Box2Rotated(new Box2(startPos, startPos), -eyeRot, startPos);
         }
@@ -689,7 +692,8 @@ namespace Robust.Client.Placement
                 PlayerManager.LocalEntity is not {Valid: true} controlled)
                 return;
 
-            var worldPos = XformSystem.GetWorldPosition(controlled);
+            if (args.Viewport.Eye is not {} eye || !eye.PlaneFrame.TryProjectPoint(XformSystem.GetWorldPosition(controlled), out var worldPos))
+                return;
 
             args.WorldHandle.DrawCircle(worldPos, CurrentPermission.Range, new Color(1, 1, 1, 0.25f));
         }

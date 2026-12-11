@@ -7,6 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="SpaceWizards.NetSerializer" />
+    <PackageReference Include="JetBrains.Annotations" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
@@ -15,6 +17,17 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Robust.Shared.Maths\Robust.Shared.Maths.csproj" />
+  </ItemGroup>
+
+  <!-- Run the actual ECS wire contracts and codecs while the planar consumers of Robust.Shared migrate. -->
+  <ItemGroup>
+    <Compile Include="..\Robust.Shared\GameObjects\Components\Transform\TransformComponentState.cs" Link="Wire/TransformComponentState.cs" />
+    <Compile Include="..\Robust.Shared\GameObjects\IComponentState.cs" Link="Wire/IComponentState.cs" />
+    <Compile Include="..\Robust.Shared\GameObjects\NetEntity.cs" Link="Wire/NetEntity.cs" />
+    <Compile Include="..\Robust.Shared\Serialization\Manager\Attributes\CopyByRefAttribute.cs" Link="Wire/CopyByRefAttribute.cs" />
+    <Compile Include="..\Robust.Shared\Serialization\NetSerializableAttribute.cs" Link="Wire/NetSerializableAttribute.cs" />
+    <Compile Include="..\Robust.Shared\Serialization\NetComponentDeltaStateSerializer.cs" Link="Wire/NetComponentDeltaStateSerializer.cs" />
+    <Compile Include="..\Robust.Shared\Serialization\NetMathSerializers.cs" Link="Wire/NetMathSerializers.cs" />
   </ItemGroup>
 
   <Import Project="..\MSBuild\Robust.Properties.targets" />

@@ -62,19 +62,30 @@ namespace Robust.Client.ViewVariables.Editors
 
             hBoxContainer.AddChild(y);
 
+            var z = new LineEdit
+            {
+                Editable = !ReadOnly,
+                HorizontalExpand = true,
+                PlaceHolder = "Z",
+                ToolTip = "Z",
+                Text = coords.Z.ToString(CultureInfo.InvariantCulture)
+            };
+            hBoxContainer.AddChild(z);
+
             void OnEntered(LineEdit.LineEditEventArgs e)
             {
                 var gridVal = EntityUid.Parse(gridId.Text);
                 var xVal = float.Parse(x.Text, CultureInfo.InvariantCulture);
                 var yVal = float.Parse(y.Text, CultureInfo.InvariantCulture);
+                var zVal = float.Parse(z.Text, CultureInfo.InvariantCulture);
 
                 if (!entityManager.HasComponent<MapGridComponent>(gridVal))
                 {
-                    ValueChanged(new EntityCoordinates(EntityUid.Invalid, new(xVal, yVal)));
+                    ValueChanged(new EntityCoordinates(EntityUid.Invalid, new(xVal, yVal, zVal)));
                     return;
                 }
 
-                ValueChanged(new EntityCoordinates(gridVal, new(xVal, yVal)));
+                ValueChanged(new EntityCoordinates(gridVal, new(xVal, yVal, zVal)));
             }
 
             if (!ReadOnly)
@@ -82,6 +93,7 @@ namespace Robust.Client.ViewVariables.Editors
                 gridId.OnTextEntered += OnEntered;
                 x.OnTextEntered += OnEntered;
                 y.OnTextEntered += OnEntered;
+                z.OnTextEntered += OnEntered;
             }
 
             return hBoxContainer;

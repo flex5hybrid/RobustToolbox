@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\MSBuild\Robust.Engine.props" />
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="NUnit.Analyzers" />
+    <ProjectReference Include="../Robust.Shared/Robust.Shared.csproj" />
+    <ProjectReference Include="../Robust.Shared.Maths/Robust.Shared.Maths.csproj" />
+    <ProjectReference Include="../Robust.Server/Robust.Server.csproj" />
+    <ProjectReference Include="..\Robust.Server.Testing\Robust.Server.Testing.csproj" />
+    <Compile Include="..\Robust.Server.IntegrationTests\Light\LightLevelSystemTests.cs" Link="LightLevelSystemTests.cs" />
+  </ItemGroup>
+  <Import Project="..\MSBuild\Robust.Properties.targets" />
+</Project>
+

@@ -211,7 +211,7 @@ public sealed partial class SpriteSystem
         if (!Resolve(entity, ref entity.Comp2))
             return Vector2.Zero;
 
-        var (worldPos, worldRot) = _xforms.GetWorldPositionRotation(entity.Owner);
+        var (worldPos, worldRot) = _xforms.GetPhysicsPlanePose(entity.Owner);
 
         if (!Resolve(entity, ref entity.Comp1, false))
         {
@@ -235,6 +235,6 @@ public sealed partial class SpriteSystem
             return ScreenCoordinates.Invalid;
 
         var spriteCoords = GetSpriteWorldPosition(entity);
-        return _eye.MapToScreen(new MapCoordinates(spriteCoords, entity.Comp2.MapID));
+        return _eye.MapToScreen(new MapCoordinates(_xforms.GetPhysicsPlaneFrame(_xforms.GetPhysicsPlane(entity.Owner)).LiftPoint(spriteCoords), entity.Comp2.MapID));
     }
 }

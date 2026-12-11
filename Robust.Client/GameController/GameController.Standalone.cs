@@ -33,6 +33,7 @@ namespace Robust.Client
 
         public static void Start(string[] args, GameControllerOptions options, bool contentStart = false, IMainArgs? loaderArgs=null)
         {
+            ProgramShared.CheckHostRuntime();
             if (_hasStarted)
             {
                 throw new InvalidOperationException("Cannot start twice!");

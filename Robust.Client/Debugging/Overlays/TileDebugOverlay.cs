@@ -79,7 +79,8 @@ public abstract partial class TileDebugOverlay : Overlay, IPostInjectInit
     protected virtual void DrawScreen(in OverlayDrawArgs args, Entity<MapGridComponent> grid)
     {
         var handle = args.ScreenHandle;
-        var (_, _, matrix, invMatrix) = Transform.GetWorldPositionRotationMatrixWithInv(grid.Owner);
+        var matrix = Transform.GetPhysicsPlaneMatrix(grid.Owner);
+        Matrix3x2.Invert(matrix, out var invMatrix);
         var gridBounds = invMatrix.TransformBox(args.WorldBounds).Enlarged(grid.Comp.TileSize * 2);
         foreach (var tile in Map.GetLocalTilesIntersecting(grid, grid, gridBounds))
         {
@@ -114,7 +115,7 @@ public abstract partial class TileDebugOverlay : Overlay, IPostInjectInit
         var y = (int) Math.Floor(local.Y / comp.TileSize);
         var indices = new Vector2i(x, y);
 
-        DrawTooltip(handle, mousePos.Position, local, indices, (grid, comp));
+        DrawTooltip(handle, mousePos.Position, local.XY(), indices, (grid, comp));
     }
 
     /// <summary>
@@ -143,7 +144,8 @@ public abstract partial class TileDebugOverlay : Overlay, IPostInjectInit
     protected virtual void DrawWorld(in OverlayDrawArgs args, Entity<MapGridComponent> grid)
     {
         var handle = args.WorldHandle;
-        var (_, _, matrix, invMatrix) = Transform.GetWorldPositionRotationMatrixWithInv(grid.Owner);
+        var matrix = Transform.GetPhysicsPlaneMatrix(grid.Owner);
+        Matrix3x2.Invert(matrix, out var invMatrix);
         var gridBounds = invMatrix.TransformBox(args.WorldBounds).Enlarged(grid.Comp.TileSize * 2);
         foreach (var tile in Map.GetLocalTilesIntersecting(grid, grid, gridBounds))
         {

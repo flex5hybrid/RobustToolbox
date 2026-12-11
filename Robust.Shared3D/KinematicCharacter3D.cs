@@ -20,6 +20,7 @@ public sealed class KinematicCharacter3D
     private const float CollisionEpsilon = 0.0001f;
 
     private readonly IReadOnlyList<Box3> _obstacles;
+    private readonly List<int> _candidates = new();
 
     public Vector3 Position { get; private set; }
     public Vector3 Velocity { get; private set; }
@@ -77,23 +78,47 @@ public sealed class KinematicCharacter3D
         var candidate = Position;
         SetAxis(ref candidate, axis, GetAxis(candidate, axis) + distance);
 
-        foreach (var obstacle in _obstacles)
+        var firstUnchecked = 0;
+        if (_obstacles is StaticCollisionIndex3D index && index.Count > StaticCollisionIndex3D.LeafSize)
         {
-            var candidateBounds = Box3.CenteredAround(candidate, HalfExtents * 2f);
-            if (!OverlapsStrict(candidateBounds, obstacle))
-                continue;
+            var swept = Bounds.Union(Box3.CenteredAround(candidate, HalfExtents * 2f));
+            index.Query(swept, _candidates);
+            firstUnchecked = _obstacles.Count;
+            foreach (var id in _candidates)
+            {
+                if (!Resolve(axis, distance, index[id], ref candidate))
+                    continue;
 
-            var resolved = distance > 0f
-                ? GetAxis(obstacle.Min, axis) - GetAxis(HalfExtents, axis) - CollisionEpsilon
-                : GetAxis(obstacle.Max, axis) + GetAxis(HalfExtents, axis) + CollisionEpsilon;
-            SetAxis(ref candidate, axis, resolved);
-            SetVelocityAxis(axis, 0f);
-
-            if (axis == 2 && distance < 0f)
-                IsGrounded = true;
+                // Resolving an initial penetration can move us outside the broadphase query.
+                // Remaining contacts must still be applied in original world order.
+                var resolved = Box3.CenteredAround(candidate, HalfExtents * 2f);
+                if (!swept.Contains(resolved.Min) || !swept.Contains(resolved.Max))
+                {
+                    firstUnchecked = id + 1;
+                    break;
+                }
+            }
         }
 
+        for (var i = firstUnchecked; i < _obstacles.Count; i++)
+            Resolve(axis, distance, _obstacles[i], ref candidate);
+
         Position = candidate;
+    }
+
+    private bool Resolve(int axis, float distance, Box3 obstacle, ref Vector3 candidate)
+    {
+        if (!OverlapsStrict(Box3.CenteredAround(candidate, HalfExtents * 2f), obstacle))
+            return false;
+
+        var resolved = distance > 0f
+            ? GetAxis(obstacle.Min, axis) - GetAxis(HalfExtents, axis) - CollisionEpsilon
+            : GetAxis(obstacle.Max, axis) + GetAxis(HalfExtents, axis) + CollisionEpsilon;
+        SetAxis(ref candidate, axis, resolved);
+        SetVelocityAxis(axis, 0f);
+        if (axis == 2 && distance < 0f)
+            IsGrounded = true;
+        return true;
     }
 
     private static bool OverlapsStrict(Box3 left, Box3 right)

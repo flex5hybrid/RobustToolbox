@@ -114,10 +114,10 @@ namespace Robust.Shared.Physics.Systems
                 var xform = _xformQuery.GetComponent(gridUid);
 
                 // Moved to nullspace?
-                if (!_broadphaseQuery.TryComp(xform.MapUid, out var mapBroadphase))
+                if (!_broadphaseQuery.TryComp(_transform.GetPhysicsPlane(gridUid), out var mapBroadphase))
                     continue;
 
-                var worldAABB = _transform.GetWorldMatrix(xform).TransformBox(grid.LocalAABB);
+                var worldAABB = _transform.GetPhysicsPlaneMatrix(gridUid).TransformBox(grid.LocalAABB);
                 var enlargedAABB = worldAABB.Enlarged(GetBroadphaseExpand(_physicsQuery.GetComponent(gridUid), _frameTime));
                 var state = (moveBuffer, _gridMoveBuffer);
 
@@ -261,16 +261,11 @@ namespace Robust.Shared.Physics.Systems
                 if (xform.MapID == MapId.Nullspace)
                     continue;
 
-                var (worldPos, worldRot, gridAToWorld, worldToGridA) = _transform.GetWorldPositionRotationMatrixWithInv(xform);
-
-                var aabb = new Box2Rotated(gridAMapComp.LocalAABB, worldRot).CalcBoundingBox().Translated(worldPos);
-
-                // TODO: Need to handle grids colliding with non-grid entities with the same layer
-                // (nothing in SS14 does this yet).
-                var fixture = _fixturesQuery.Comp(gridAUid);
-                var physics = _physicsQuery.Comp(gridAUid);
-
-                // This is just a rigid transform, exactly the same as gridAToWorld //TODO: Really shouldn't need this!
+                var gridAToWorld = _transform.GetPhysicsPlaneMatrix(gridAUid);
+                var worldToGridA = _transform.GetInvPhysicsPlaneMatrix(gridAUid);
+                var aabb = gridAToWorld.TransformBox(gridAMapComp.LocalAABB);
+                var fixture = _fixturesQuery.GetComponent(gridAUid);
+                var physics = _physicsQuery.GetComponent(gridAUid);
                 var gridAToWorldRigid = _physicsSystem.GetPhysicsTransform(gridAUid);
                 var state = (
                     new Entity<FixturesComponent, MapGridComponent, PhysicsComponent, TransformComponent>(gridAUid, fixture, gridAMapComp, physics, xform),
@@ -284,7 +279,7 @@ namespace Robust.Shared.Physics.Systems
                     _physicsQuery,
                     _xformQuery);
 
-                _map.FindGridsIntersecting(xform.MapID, aabb, ref state,
+                _map.FindGridsOnPhysicsPlane(_transform.GetPhysicsPlane(gridAUid), aabb, ref state,
                     static (EntityUid gridBUid, MapGridComponent gridBMapComp,
                         ref (Entity<FixturesComponent, MapGridComponent, PhysicsComponent, TransformComponent> gridA,
                             Transform gridAToWorldRigid,
@@ -309,7 +304,8 @@ namespace Robust.Shared.Physics.Systems
                             return true;
                         }
 
-                        var (_, _, gridBToWorld, worldToGridB) =  tuple.xformSystem.GetWorldPositionRotationMatrixWithInv(collidingXform);
+                        var gridBToWorld = tuple.xformSystem.GetPhysicsPlaneMatrix(gridBUid);
+                        var worldToGridB = tuple.xformSystem.GetInvPhysicsPlaneMatrix(gridBUid);
                         var gridBAabbInWorld = gridBToWorld.TransformBox(gridBMapComp.LocalAABB);
                         // Same as gridBToWorld, just a rigid transform:
                         var gridBToWorldRigid = tuple._physicsSystem.GetPhysicsTransform(gridBUid);
@@ -381,7 +377,7 @@ namespace Robust.Shared.Physics.Systems
                         }
 
                         return true;
-                    }, approx: true, includeMap: false);
+                    }, includeMap: false);
             }
         }
 
@@ -418,7 +414,7 @@ namespace Robust.Shared.Physics.Systems
             }
             else
             {
-                aabb = _transform.GetInvWorldMatrix(broadphase).TransformBox(worldAABB);
+                aabb = _transform.GetInvPhysicsPlaneMatrix(broadphase).TransformBox(worldAABB);
             }
 
             var broadphaseComp = _broadphaseQuery.GetComponent(broadphase);
@@ -552,60 +548,36 @@ namespace Robust.Shared.Physics.Systems
 
         internal void GetBroadphases(MapId mapId, Box2 aabb, BroadphaseCallback callback)
         {
-            var internalState = (callback, _broadphaseQuery);
+            if (_map.TryGetMap(mapId, out var map))
+                GetBroadphases(map.Value, aabb, callback);
+        }
 
-            if (!_map.TryGetMap(mapId, out var map))
-                return;
-
-            if (_broadphaseQuery.TryGetComponent(map.Value, out var mapBroadphase))
-                callback((map.Value, mapBroadphase));
-
-            _map.FindGridsIntersecting(map.Value,
-                aabb,
-                ref internalState,
-                static (
-                    EntityUid uid,
-                    MapGridComponent _,
-                    ref (BroadphaseCallback callback, EntityQuery<BroadphaseComponent> _broadphaseQuery) tuple) =>
-                {
-                    if (tuple._broadphaseQuery.TryComp(uid, out var broadphase))
-                        tuple.callback((uid, broadphase));
-
-                    return true;
-                },
-                // Approx because we don't really need accurate checks for these most of the time.
-                approx: true,
-                includeMap: false);
+        internal void GetBroadphases(EntityUid plane, Box2 aabb, BroadphaseCallback callback)
+        {
+            GetBroadphases(plane, aabb, ref callback,
+                static (Entity<BroadphaseComponent> broadphase, ref BroadphaseCallback action) => action(broadphase));
         }
 
         internal void GetBroadphases<TState>(MapId mapId, Box2 aabb, ref TState state, BroadphaseCallback<TState> callback)
         {
-            var internalState = (state, callback, _broadphaseQuery);
+            if (_map.TryGetMap(mapId, out var map))
+                GetBroadphases(map.Value, aabb, ref state, callback);
+        }
 
-            if (!_map.TryGetMap(mapId, out var map))
-                return;
+        internal void GetBroadphases<TState>(EntityUid plane, Box2 aabb, ref TState state, BroadphaseCallback<TState> callback)
+        {
+            if (_broadphaseQuery.TryGetComponent(plane, out var root))
+                callback((plane, root), ref state);
 
-            // Use the same copy as the grids, as that is what gets written back to the caller's state.
-            if (_broadphaseQuery.TryGetComponent(map.Value, out var mapBroadphase))
-                callback((map.Value, mapBroadphase), ref internalState.state);
-
-            _map.FindGridsIntersecting(map.Value,
-                aabb,
-                ref internalState,
-                static (
-                    EntityUid uid,
-                    MapGridComponent _,
-                    ref (TState state, BroadphaseCallback<TState> callback, EntityQuery<BroadphaseComponent> _broadphaseQuery) tuple) =>
-                {
-                    if (tuple._broadphaseQuery.TryComp(uid, out var broadphase))
-                        tuple.callback((uid, broadphase), ref tuple.state);
-                    return true;
-                },
-                // Approx because we don't really need accurate checks for these most of the time.
-                approx: true,
-                includeMap: false);
-
-            state = internalState.state;
+            var query = (plane, state, callback, _broadphaseQuery);
+            _map.FindGridsOnPhysicsPlane(plane, aabb, ref query, static (EntityUid uid, MapGridComponent _,
+                ref (EntityUid plane, TState state, BroadphaseCallback<TState> callback, EntityQuery<BroadphaseComponent> trees) q) =>
+            {
+                if (q.plane != uid && q.trees.TryComp(uid, out var tree))
+                    q.callback((uid, tree), ref q.state);
+                return true;
+            });
+            state = query.state;
         }
 
         internal delegate void BroadphaseCallback(Entity<BroadphaseComponent> entity);
@@ -634,9 +606,9 @@ namespace Robust.Shared.Physics.Systems
             {
                 var proxy = MoveBuffer[index];
                 var broadphaseUid = XformQuery.GetComponent(proxy.Entity).Broadphase?.Uid;
-                var worldAABB = TransformSys.GetWorldMatrix(broadphaseUid!.Value).TransformBox(proxy.AABB);
+                var worldAABB = TransformSys.GetPhysicsPlaneMatrix(broadphaseUid!.Value).TransformBox(proxy.AABB);
 
-                var mapUid = XformQuery.GetComponent(proxy.Entity).MapUid ?? EntityUid.Invalid;
+                var plane = TransformSys.GetPhysicsPlane(proxy.Entity);
 
                 var broadphaseExpand = System.GetBroadphaseExpand(proxy.Body, FrameTime);
 
@@ -646,22 +618,12 @@ namespace Robust.Shared.Physics.Systems
                 var state = (System, proxy, worldAABB, Pairs);
 
                 // Get every broadphase we may be intersecting.
-                MapSys.FindGridsIntersecting(mapUid, worldAABB.Enlarged(broadphaseExpand), ref state,
-                    static (EntityUid uid, MapGridComponent _, ref (
-                        SharedBroadphaseSystem system,
-                        FixtureProxy proxy,
-                        Box2 worldAABB,
-                        List<(FixtureProxy, FixtureProxy, PairFlag)> pairBuffer) tuple) =>
+                System.GetBroadphases(plane, worldAABB.Enlarged(broadphaseExpand), ref state,
+                    static (Entity<BroadphaseComponent> tree, ref (SharedBroadphaseSystem System, FixtureProxy proxy,
+                        Box2 worldAABB, List<(FixtureProxy, FixtureProxy, PairFlag)> Pairs) q) =>
                     {
-                        ref var buffer = ref tuple.pairBuffer;
-                        tuple.system.FindPairs(tuple.proxy, tuple.worldAABB, uid, buffer);
-                        return true;
-                    },
-                    approx: true,
-                    includeMap: false);
-
-                // Struct ref moment, I have no idea what's fastest.
-                System.FindPairs(proxy, worldAABB, mapUid, Pairs);
+                        q.System.FindPairs(q.proxy, q.worldAABB, tree.Owner, q.Pairs);
+                    });
             }
         }
 

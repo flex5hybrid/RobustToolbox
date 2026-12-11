@@ -4,9 +4,19 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RobustNet10RuntimeMinimum>10.0.16</RobustNet10RuntimeMinimum>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <RTCullDotnetAnalyzers Condition="'$(RTCullDotnetAnalyzers)' == ''">true</RTCullDotnetAnalyzers>
   </PropertyGroup>
+
+  <!-- The framework-dependent host reads DefaultRuntimeFrameworkVersion from
+       the runtimeconfig. Self-contained publishing uses LatestRuntimeFrameworkVersion. -->
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
+    <KnownFrameworkReference Update="Microsoft.NETCore.App">
+      <DefaultRuntimeFrameworkVersion Condition="'%(TargetFramework)' == 'net10.0' and $([MSBuild]::VersionLessThan('%(DefaultRuntimeFrameworkVersion)', '$(RobustNet10RuntimeMinimum)'))">$(RobustNet10RuntimeMinimum)</DefaultRuntimeFrameworkVersion>
+      <LatestRuntimeFrameworkVersion Condition="'%(TargetFramework)' == 'net10.0' and $([MSBuild]::VersionLessThan('%(LatestRuntimeFrameworkVersion)', '$(RobustNet10RuntimeMinimum)'))">$(RobustNet10RuntimeMinimum)</LatestRuntimeFrameworkVersion>
+    </KnownFrameworkReference>
+  </ItemGroup>
 
   <Import Project="Robust.Custom.targets" Condition="Exists('Robust.Custom.targets')"/>
 

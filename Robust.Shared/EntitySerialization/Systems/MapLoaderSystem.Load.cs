@@ -388,7 +388,8 @@ public sealed partial class MapLoaderSystem
         if (opts.MergeMap != null)
             return;
 
-        var matrix = Matrix3Helpers.CreateTransform(opts.Offset, opts.Rotation);
+        var rotation = SpatialMath.FromYaw(opts.Rotation);
+        var matrix = SpatialMath.CreateTransform(opts.Offset.WithZ(), rotation, Vector3.One);
 
         // We want to apply the transforms to all children of any loaded maps. However, we can't just iterate over the
         // children of loaded maps, as transform component has not yet been initialized. I.e. xform.Children is empty.
@@ -407,10 +408,10 @@ public sealed partial class MapLoaderSystem
             if (_gridQuery.HasComponent(xform.ParentUid))
                 continue;
 
-            var rot = xform.LocalRotation + opts.Rotation;
-            var pos = Vector2.Transform(xform.LocalPosition, matrix);
+            var rot = SpatialMath.Compose(xform.LocalRotation, rotation);
+            var pos = Vector3.Transform(xform.LocalPosition, matrix);
             _xform.SetLocalPositionRotation(uid, pos, rot, xform);
-            DebugTools.Assert(!xform.NoLocalRotation || xform.LocalRotation == 0);
+            DebugTools.Assert(!xform.NoLocalRotation || xform.LocalRotation.EqualsApprox(Quaternion.Identity));
         }
     }
 }

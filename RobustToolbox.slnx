@@ -129,6 +129,8 @@
   <Project Path="Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj" />
   <Project Path="Robust.Server.Testing/Robust.Server.Testing.csproj" />
   <Project Path="Robust.Server/Robust.Server.csproj" />
+  <Project Path="Robust.Server3D.Tests/Robust.Server3D.Tests.csproj" />
+  <Project Path="Robust.Server.Spatial.Tests/Robust.Server.Spatial.Tests.csproj" />
   <Project Path="Robust.Server3D/Robust.Server3D.csproj" />
   <Project Path="Robust.Shared.IntegrationTests/Robust.Shared.IntegrationTests.csproj" />
   <Project Path="Robust.Shared.Maths.Testing/Robust.Shared.Maths.Testing.csproj" />

@@ -62,7 +62,21 @@ public sealed partial class EyeSystem : SharedEyeSystem
                 eyeComponent.Target = null;
             }
 
-            eyeComponent.Eye.Position = TransformSystem.GetMapCoordinates(xform);
+            var plane = TransformSystem.GetPhysicsPlane(eyeComponent.Target ?? uid);
+            var position = TransformSystem.GetMapCoordinates(xform);
+            var eye = eyeComponent.Eye;
+            var frame = plane.IsValid() ? TransformSystem.GetPhysicsPlaneFrame(plane) : Robust.Shared.Maths.PhysicsPlaneFrame.Identity;
+            if (!plane.IsValid() || !frame.TryProjectPoint(position.Position, out _))
+            {
+                eye.PhysicsPlane = null;
+                eye.PlaneFrame = Robust.Shared.Maths.PhysicsPlaneFrame.Identity;
+                eye.Position = default;
+                continue;
+            }
+
+            eye.PhysicsPlane = plane;
+            eye.PlaneFrame = frame;
+            eye.Position = position;
         }
     }
 }

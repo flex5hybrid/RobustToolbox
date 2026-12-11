@@ -8,6 +8,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Localization;
 using Robust.Shared.Map;
+using Robust.Shared.Maths;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Player;
@@ -29,22 +30,28 @@ internal sealed partial class TeleportCommand : LocalizedEntityCommands
         if (shell.Player is not { AttachedEntity: { } entity })
             return;
 
-        if (args.Length < 2 || !float.TryParse(args[0], out var posX) || !float.TryParse(args[1], out var posY))
+        var transform = _entityManager.GetComponent<TransformComponent>(entity);
+        var mapId = transform.MapID;
+        var z = _transform.GetWorldPosition(transform).Z;
+        if (args.Length is < 2 or > 4 ||
+            !float.TryParse(args[0], CultureInfo.InvariantCulture, out var posX) ||
+            !float.TryParse(args[1], CultureInfo.InvariantCulture, out var posY) ||
+            args.Length == 4 && !float.TryParse(args[3], CultureInfo.InvariantCulture, out z) ||
+            !float.IsFinite(posX) || !float.IsFinite(posY) || !float.IsFinite(z))
         {
             shell.WriteError(Help);
             return;
         }
-
-        var transform = _entityManager.GetComponent<TransformComponent>(entity);
-        var position = new Vector2(posX, posY);
-
-        _transform.AttachToGridOrMap(entity, transform);
-
-        MapId mapId;
-        if (args.Length == 3 && int.TryParse(args[2], out var intMapId))
-            mapId = new MapId(intMapId);
-        else
-            mapId = transform.MapID;
+        if (args.Length >= 3)
+        {
+            if (!int.TryParse(args[2], out var selectedMap))
+            {
+                shell.WriteError(Help);
+                return;
+            }
+            mapId = new MapId(selectedMap);
+        }
+        var position = new Vector3(posX, posY, z);
 
         if (!_mapSystem.MapExists(mapId))
         {
@@ -54,20 +61,15 @@ internal sealed partial class TeleportCommand : LocalizedEntityCommands
 
         if (_mapSystem.TryFindGridAt(mapId, position, out var gridUid, out var grid))
         {
-            var gridPos = Vector2.Transform(position, _transform.GetInvWorldMatrix(gridUid));
-
-            _transform.SetCoordinates(entity, transform, new EntityCoordinates(gridUid, gridPos));
+            var local = _mapSystem.WorldToLocal(gridUid, grid, position);
+            _transform.SetCoordinates(entity, transform, new EntityCoordinates(gridUid, local));
         }
-        else
+        else if (_mapSystem.TryGetMap(mapId, out var mapEnt))
         {
-            if (_mapSystem.TryGetMap(mapId, out var mapEnt))
-            {
-                _transform.SetWorldPosition((entity, transform), position);
-                _transform.SetParent(entity, transform, mapEnt.Value);
-            }
+            _transform.SetCoordinates(entity, transform, new EntityCoordinates(mapEnt.Value, position));
         }
 
-        shell.WriteLine($"Teleported {shell.Player} to {mapId}:{posX},{posY}.");
+        shell.WriteLine($"Teleported {shell.Player} to {mapId}:{posX},{posY},{z}.");
     }
 
     public override CompletionResult GetCompletion(IConsoleShell shell, string[] args)
@@ -77,6 +79,7 @@ internal sealed partial class TeleportCommand : LocalizedEntityCommands
             1 => CompletionResult.FromHint("<x>"),
             2 => CompletionResult.FromHint("<y>"),
             3 => CompletionResult.FromHintOptions(CompletionHelper.MapIds(_entityManager), "[MapId]"),
+            4 => CompletionResult.FromHint("[z]"),
             _ => CompletionResult.Empty
         };
     }
@@ -101,11 +104,11 @@ public sealed partial class TeleportToCommand : LocalizedEntityCommands
         if (!TryGetTransformFromUidOrUsername(target, shell, out var targetUid, out _))
             return;
 
-        var targetCoords = new EntityCoordinates(targetUid.Value, Vector2.Zero);
+        var targetCoords = new EntityCoordinates(targetUid.Value, Vector3.Zero);
 
         if (_entities.TryGetComponent(targetUid, out PhysicsComponent? targetPhysics))
         {
-            targetCoords = targetCoords.Offset(targetPhysics.LocalCenter);
+            targetCoords = targetCoords.Offset(targetPhysics.LocalCenter.WithZ());
         }
 
         var victims = new List<(EntityUid Entity, TransformComponent Transform)>();
@@ -208,7 +211,7 @@ sealed partial class LocationCommand : LocalizedEntityCommands
         var mapId = _transform.GetMapId(pos);
         var gridUid = _transform.GetGrid(pos);
 
-        shell.WriteLine($"MapID:{mapId} GridUid:{gridUid} X:{pos.X:N2} Y:{pos.Y:N2}");
+        shell.WriteLine($"MapID:{mapId} GridUid:{gridUid} X:{pos.X:N2} Y:{pos.Y:N2} Z:{pos.Z:N2}");
     }
 }
 
@@ -222,7 +225,7 @@ sealed partial class TpGridCommand : LocalizedEntityCommands
 
     public override void Execute(IConsoleShell shell, string argStr, string[] args)
     {
-        if (args.Length is < 3 or > 4)
+        if (args.Length is < 3 or > 5)
         {
             shell.WriteError(Loc.GetString("cmd-invalid-arg-number-error"));
             return;
@@ -242,10 +245,17 @@ sealed partial class TpGridCommand : LocalizedEntityCommands
             return;
         }
 
-        var xPos = float.Parse(args[1], CultureInfo.InvariantCulture);
-        var yPos = float.Parse(args[2], CultureInfo.InvariantCulture);
-
         var gridXform = _ent.GetComponent<TransformComponent>(uid.Value);
+        var transforms = _ent.System<SharedTransformSystem>();
+        var zPos = transforms.GetWorldPosition(gridXform).Z;
+        if (!float.TryParse(args[1], CultureInfo.InvariantCulture, out var xPos) ||
+            !float.TryParse(args[2], CultureInfo.InvariantCulture, out var yPos) ||
+            args.Length == 5 && !float.TryParse(args[4], CultureInfo.InvariantCulture, out zPos) ||
+            !float.IsFinite(xPos) || !float.IsFinite(yPos) || !float.IsFinite(zPos))
+        {
+            shell.WriteError(Help);
+            return;
+        }
 
         var mapId = gridXform.MapID;
 
@@ -267,8 +277,8 @@ sealed partial class TpGridCommand : LocalizedEntityCommands
             return;
         }
 
-        var pos = new EntityCoordinates(id, new Vector2(xPos, yPos));
-        _ent.System<SharedTransformSystem>().SetCoordinates(uid.Value, pos);
+        var pos = new EntityCoordinates(id, new Vector3(xPos, yPos, zPos));
+        transforms.SetCoordinates(uid.Value, pos);
     }
 
     public override CompletionResult GetCompletion(IConsoleShell shell, string[] args)
@@ -279,6 +289,7 @@ sealed partial class TpGridCommand : LocalizedEntityCommands
             2 => CompletionResult.FromHint("<x>"),
             3 => CompletionResult.FromHint("<y>"),
             4 => CompletionResult.FromHintOptions(CompletionHelper.MapIds(_ent), "[MapId]"),
+            5 => CompletionResult.FromHint("[z]"),
             _ => CompletionResult.Empty
         };
     }

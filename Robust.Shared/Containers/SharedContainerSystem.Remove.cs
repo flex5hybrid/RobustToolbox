@@ -1,3 +1,4 @@
+using System.Numerics;
 using System;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -33,6 +34,14 @@ public abstract partial class SharedContainerSystem
         bool force = false,
         EntityCoordinates? destination = null,
         Angle? localRotation = null)
+    {
+        return Remove(toRemove, container, localRotation is {} yaw ? SpatialMath.FromYaw(yaw) : null,
+            reparent, force, destination);
+    }
+
+    /// <summary>Removes an entity from a container with an optional three-dimensional orientation.</summary>
+    public bool Remove(Entity<TransformComponent?, MetaDataComponent?> toRemove, BaseContainer container,
+        Quaternion? orientation, bool reparent = true, bool force = false, EntityCoordinates? destination = null)
     {
         var (uid, xform, meta) = toRemove;
 
@@ -78,14 +87,14 @@ public abstract partial class SharedContainerSystem
         if (destination != null)
         {
             // Container ECS when.
-            _transform.SetCoordinates(toRemove, xform, destination.Value, localRotation);
+            _transform.SetCoordinates(toRemove, xform, destination.Value, orientation);
         }
         else if (reparent)
         {
             // Container ECS when.
             AttachParentToContainerOrGrid((toRemove, xform));
-            if (localRotation != null)
-                _transform.SetLocalRotation(uid, localRotation.Value, xform);
+            if (orientation != null)
+                _transform.SetLocalRotation(uid, orientation.Value, xform);
         }
 
         // Add to new broadphase

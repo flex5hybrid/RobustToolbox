@@ -218,7 +218,7 @@ namespace Robust.Shared.GameObjects
                 var oldScale = _localScale;
                 _localScale = value;
                 MatricesDirty = true;
-                _entMan.Dirty(Owner, this);
+                _entMan.DirtyField(Owner, this, nameof(LocalScale));
 
                 if (Initialized)
                 {
@@ -470,24 +470,7 @@ namespace Robust.Shared.GameObjects
         [Obsolete("Use SharedTransformSystem.GetWorldPositionRotationMatrix() instead")]
         public (Vector3 WorldPosition, Quaternion WorldRotation, Matrix4x4 WorldMatrix) GetWorldPositionRotationMatrix(EntityQuery<TransformComponent> xforms)
         {
-            var parent = _parent;
-            var worldRot = _localRotation;
-            var worldMatrix = LocalMatrix;
-
-            // By doing these all at once we can elide multiple IsValid + GetComponent calls
-            while (parent.IsValid())
-            {
-                var xform = xforms.GetComponent(parent);
-                worldRot = Quaternion.Normalize(Quaternion.Concatenate(worldRot, xform.LocalRotation));
-                var parentMatrix = xform.LocalMatrix;
-                var result = Matrix4x4.Multiply(worldMatrix, parentMatrix);
-                worldMatrix = result;
-                parent = xform.ParentUid;
-            }
-
-            var worldPosition = worldMatrix.Translation;
-
-            return (worldPosition, worldRot, worldMatrix);
+            return _entMan.System<SharedTransformSystem>().GetWorldPositionRotationMatrix(this, xforms);
         }
 
         /// <summary>
@@ -526,31 +509,7 @@ namespace Robust.Shared.GameObjects
         [Obsolete("Use SharedTransformSystem.GetWorldPositionRotationMatrixWithInv() instead")]
         public (Vector3 WorldPosition, Quaternion WorldRotation, Matrix4x4 WorldMatrix, Matrix4x4 InvWorldMatrix) GetWorldPositionRotationMatrixWithInv(EntityQuery<TransformComponent> xformQuery)
         {
-            var parent = _parent;
-            var worldRot = _localRotation;
-            var invMatrix = InvLocalMatrix;
-            var worldMatrix = LocalMatrix;
-
-            // By doing these all at once we can avoid multiple IsValid + GetComponent calls
-            while (parent.IsValid())
-            {
-                var xform = xformQuery.GetComponent(parent);
-                worldRot = Quaternion.Normalize(Quaternion.Concatenate(worldRot, xform.LocalRotation));
-
-                var parentMatrix = xform.LocalMatrix;
-                var result = Matrix4x4.Multiply(worldMatrix, parentMatrix);
-                worldMatrix = result;
-
-                var parentInvMatrix = xform.InvLocalMatrix;
-                var invResult = Matrix4x4.Multiply(parentInvMatrix, invMatrix);
-                invMatrix = invResult;
-
-                parent = xform.ParentUid;
-            }
-
-            var worldPosition = worldMatrix.Translation;
-
-            return (worldPosition, worldRot, worldMatrix, invMatrix);
+            return _entMan.System<SharedTransformSystem>().GetWorldPositionRotationMatrixWithInv(this, xformQuery);
         }
 
         public void RebuildMatrices()
@@ -561,6 +520,7 @@ namespace Robust.Shared.GameObjects
             {
                 _localMatrix = Matrix4x4.Identity;
                 _invLocalMatrix = Matrix4x4.Identity;
+                return;
             }
 
             _localMatrix = SpatialMath.CreateTransform(_localPosition, _localRotation, _localScale);

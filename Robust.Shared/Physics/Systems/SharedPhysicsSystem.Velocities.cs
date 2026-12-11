@@ -31,7 +31,8 @@ public abstract partial class SharedPhysicsSystem
             return Vector2.Zero;
 
         var velocity = component.LinearVelocity;
-        var angVelocity = xform.LocalRotation.RotateVec(Vector2Helpers.Cross(component.AngularVelocity, point - component.LocalCenter));
+        var matrix = _transform.GetPhysicsPlaneMatrix(uid);
+        var angVelocity = Vector2.TransformNormal(Vector2Helpers.Cross(component.AngularVelocity, point - component.LocalCenter), matrix);
         return velocity + angVelocity;
     }
 
@@ -45,31 +46,10 @@ public abstract partial class SharedPhysicsSystem
         if (!coordinates.IsValid(EntityManager))
             return Vector2.Zero;
 
-        var mapUid = _transform.GetMap(coordinates);
-        var parent = coordinates.EntityId;
-        var localPos = coordinates.Position;
-
-        var velocity = Vector2.Zero;
-        var angularComponent = Vector2.Zero;
-
-        while (parent != mapUid && parent.IsValid())
-        {
-            // Could make this a method with the below one but ehh
-            // then you get a method bigger than this block with a billion out args and who wants that.
-            var xform = XformQuery.GetComponent(parent);
-
-            if (PhysicsQuery.TryGetComponent(parent, out var body))
-            {
-                velocity += body.LinearVelocity;
-                angularComponent += Vector2Helpers.Cross(body.AngularVelocity, localPos - body.LocalCenter);
-                angularComponent = xform.LocalRotation.RotateVec(angularComponent);
-            }
-
-            localPos = xform.LocalPosition + xform.LocalRotation.RotateVec(localPos);
-            parent = xform.ParentUid;
-        }
-
-        return velocity;
+        var plane = _transform.GetPhysicsPlane(coordinates.EntityId);
+        var world = _transform.ToMapCoordinates(coordinates).Position;
+        return GetAncestorVelocities(coordinates.EntityId, plane,
+            _transform.GetPhysicsPlaneFrame(plane).ProjectPoint(world)).Linear;
     }
 
     /// <summary>
@@ -86,38 +66,7 @@ public abstract partial class SharedPhysicsSystem
         PhysicsComponent? component = null,
         TransformComponent? xform = null)
     {
-        if (!XformQuery.Resolve(uid, ref xform))
-            return Vector2.Zero;
-
-        PhysicsQuery.Resolve(uid, ref component, false);
-
-        var parent = xform.ParentUid;
-        var localPos = xform.LocalPosition;
-
-        var velocity = component?.LinearVelocity ?? Vector2.Zero;
-        Vector2 angularComponent = Vector2.Zero;
-
-        while (parent != xform.MapUid && parent.IsValid())
-        {
-            xform = XformQuery.GetComponent(parent);
-
-            if (PhysicsQuery.TryGetComponent(parent, out var body))
-            {
-                // add linear velocity of parent relative to it's own parent (again, in map coordinates)
-                velocity += body.LinearVelocity;
-
-                // add angular velocity that results from the parent's rotation (NOT in map coordinates, but in the parentXform.Parent's frame)
-                angularComponent += Vector2Helpers.Cross(body.AngularVelocity, localPos - body.LocalCenter);
-                angularComponent = xform.LocalRotation.RotateVec(angularComponent);
-            }
-
-            localPos = xform.LocalPosition + xform.LocalRotation.RotateVec(localPos);
-            parent = xform.ParentUid;
-        }
-
-        // angular component of the velocity should now be in terms of map coordinates and can be added onto the sum of
-        // linear velocities.
-        return velocity + angularComponent;
+        return GetMapVelocities(uid, component, xform).Item1;
     }
 
     /// <summary>
@@ -140,7 +89,8 @@ public abstract partial class SharedPhysicsSystem
 
         var angularVelocity = component?.AngularVelocity ?? 0;
 
-        while (xform.ParentUid != xform.MapUid && xform.ParentUid.IsValid())
+        var plane = _transform.GetPhysicsPlane(uid);
+        while (uid != plane && xform.ParentUid != plane && xform.ParentUid.IsValid())
         {
             if (PhysicsQuery.TryGetComponent(xform.ParentUid, out var body))
                 angularVelocity += body.AngularVelocity;
@@ -166,36 +116,26 @@ public abstract partial class SharedPhysicsSystem
 
         PhysicsQuery.Resolve(uid, ref component, false);
 
-        var parent = xform.ParentUid;
+        var plane = _transform.GetPhysicsPlane(uid);
+        var parents = uid == plane ? default : GetAncestorVelocities(xform.ParentUid, plane, _transform.GetPhysicsPlaneMatrix(uid).Translation);
+        return (parents.Linear + (component?.LinearVelocity ?? Vector2.Zero), parents.Angular + (component?.AngularVelocity ?? 0));
+    }
 
-        var localPos = xform.LocalPosition;
-
-        var linearVelocity = component?.LinearVelocity ?? Vector2.Zero;
-        var angularVelocity = component?.AngularVelocity ?? 0;
-        Vector2 linearVelocityAngularContribution = Vector2.Zero;
-
-        while (parent != xform.MapUid && parent.IsValid())
+    private (Vector2 Linear, float Angular) GetAncestorVelocities(EntityUid parent, EntityUid plane, Vector2 point)
+    {
+        var linear = Vector2.Zero;
+        var angular = 0f;
+        while (parent.IsValid() && parent != plane && XformQuery.TryGetComponent(parent, out var xform))
         {
-            xform = XformQuery.GetComponent(parent);
-
             if (PhysicsQuery.TryGetComponent(parent, out var body))
             {
-                angularVelocity += body.AngularVelocity;
-
-                // add linear velocity of parent relative to it's own parent (again, in map coordinates)
-                linearVelocity += body.LinearVelocity;
-
-                // add the component of the linear velocity that results from the parent's rotation. This is NOT in map
-                // coordinates, this is the velocity in the parentXform.Parent's frame.
-                linearVelocityAngularContribution += Vector2Helpers.Cross(body.AngularVelocity, localPos - body.LocalCenter);
-                linearVelocityAngularContribution = xform.LocalRotation.RotateVec(linearVelocityAngularContribution);
+                var center = Vector2.Transform(body.LocalCenter, _transform.GetPhysicsPlaneMatrix(parent));
+                linear += body.LinearVelocity + Vector2Helpers.Cross(body.AngularVelocity, point - center);
+                angular += body.AngularVelocity;
             }
-
-            localPos = xform.LocalPosition + xform.LocalRotation.RotateVec(localPos);
             parent = xform.ParentUid;
         }
-
-        return (linearVelocity + linearVelocityAngularContribution, angularVelocity);
+        return (linear, angular);
     }
 
     private void HandleParentChangeVelocity(EntityUid uid, PhysicsComponent physics, EntityUid oldParent, TransformComponent xform)
@@ -232,36 +172,20 @@ public abstract partial class SharedPhysicsSystem
             return;
         }
 
-        var parent = oldParent;
-        TransformComponent? parentXform = XformQuery.GetComponent(parent);
-        var localPos = Vector2.Transform(_transform.GetWorldPosition(xform), _transform.GetInvWorldMatrix(parentXform));
-
-        var oldLinear = physics.LinearVelocity;
-        var oldAngular = physics.AngularVelocity;
-        Vector2 linearAngularContribution = Vector2.Zero;
-
-        do
+        var oldPlane = _transform.GetPhysicsPlane(oldParent);
+        var newPlane = _transform.GetPhysicsPlane(uid);
+        if (oldPlane != newPlane)
         {
-            if (PhysicsQuery.TryGetComponent(parent, out var body))
-            {
-                oldAngular += body.AngularVelocity;
+            // A transfer starts an independent simulation. Normal momentum cannot be represented in the destination.
+            SetLinearVelocity(uid, Vector2.Zero, manager: manager, body: physics);
+            SetAngularVelocity(uid, 0, manager: manager, body: physics);
+            return;
+        }
 
-                // add linear velocity of parent relative to it's own parent (again, in map coordinates)
-                oldLinear += body.LinearVelocity;
-
-                // add the component of the linear velocity that results from the parent's rotation. This is NOT in map
-                // coordinates, this is the velocity in the parentXform.Parent's frame.
-                linearAngularContribution += Vector2Helpers.Cross(body.AngularVelocity, localPos - body.LocalCenter);
-                linearAngularContribution = parentXform.LocalRotation.RotateVec(linearAngularContribution);
-            }
-
-            localPos = parentXform.LocalPosition + parentXform.LocalRotation.RotateVec(localPos);
-            parent = parentXform.ParentUid;
-
-        } while (parent.IsValid() && XformQuery.TryGetComponent(parent, out parentXform));
-
-        oldLinear += linearAngularContribution;
-
+        var point = _transform.GetPhysicsPlaneMatrix(uid).Translation;
+        var parents = GetAncestorVelocities(oldParent, oldPlane, point);
+        var oldLinear = physics.LinearVelocity + parents.Linear;
+        var oldAngular = physics.AngularVelocity + parents.Angular;
         // Finally we can update the Velocities. linear velocity is already in terms of map-coordinates, so no
         // world-rotation is required
         SetLinearVelocity(uid, physics.LinearVelocity + oldLinear - newLinear, manager: manager, body: physics);

@@ -78,7 +78,7 @@ namespace Robust.Client.GameObjects
             _mapSystem.FindGridsIntersecting(currentMap, viewport, ref _grids);
             foreach (var grid in _grids)
             {
-                var worldMatrix = _transformSystem.GetWorldMatrix(grid);
+                var worldMatrix = _transformSystem.GetPhysicsPlaneMatrix(grid);
                 worldHandle.SetTransform(worldMatrix);
                 var transform = new Transform(Vector2.Zero, Angle.Zero);
                 var fixtures = fixturesQuery.Comp(grid.Owner);

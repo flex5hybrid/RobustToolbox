@@ -55,7 +55,7 @@ public abstract partial class SharedMapSystem
             return EntityCoordinates.Invalid;
         }
 
-        return new EntityCoordinates(gridUid, tile * gridComponent.TileSize);
+        return new EntityCoordinates(gridUid, TileToVector((gridUid, gridComponent), tile).WithZ());
     }
 
     /// <summary>
@@ -78,6 +78,6 @@ public abstract partial class SharedMapSystem
             return EntityCoordinates.Invalid;
         }
 
-        return new EntityCoordinates(gridUid, tile * gridComponent.TileSize + gridComponent.TileSizeHalfVector);
+        return new EntityCoordinates(gridUid, TileCenterToVector((gridUid, gridComponent), tile).WithZ());
     }
 }

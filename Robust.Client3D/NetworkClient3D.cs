@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Sockets;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -18,11 +18,17 @@ internal sealed class NetworkClient3D : IDisposable
     private readonly Channel<InputMessage3D> _outgoing = Channel.CreateBounded<InputMessage3D>(
         new BoundedChannelOptions(256)
         {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+            SingleWriter = true,
+        });
+    private readonly Channel<SnapshotMessage3D> _snapshots = Channel.CreateBounded<SnapshotMessage3D>(
+        new BoundedChannelOptions(RemoteSnapshotBuffer3D.Capacity)
+        {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
             SingleWriter = true,
         });
-    private readonly ConcurrentQueue<SnapshotMessage3D> _snapshots = new();
     private readonly TaskCompletionSource<HelloMessage3D> _hello = new(
         TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _readerTask;
@@ -31,8 +37,7 @@ internal sealed class NetworkClient3D : IDisposable
 
     public int PlayerId { get; private set; }
     public float FixedDelta { get; private set; } = AuthoritativeWorld3D.FixedDelta;
-    public string WorldResource { get; private set; } = string.Empty;
-    public string WorldSha256 { get; private set; } = string.Empty;
+    public WorldDependencyManifest3D Manifest { get; private set; } = default!;
     public bool Connected => Volatile.Read(ref _disposed) == 0 &&
                              _socket.Connected &&
                              !_cancellation.IsCancellationRequested;
@@ -52,29 +57,32 @@ internal sealed class NetworkClient3D : IDisposable
         CancellationToken cancellationToken)
     {
         var socket = new TcpClient { NoDelay = true };
-        await socket.ConnectAsync(host, port, cancellationToken);
-        var client = new NetworkClient3D(socket);
+        NetworkClient3D? client = null;
 
         try
         {
+            await socket.ConnectAsync(host, port, cancellationToken);
+            client = new NetworkClient3D(socket);
             var hello = await client._hello.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             if (hello.ProtocolVersion != NetworkProtocol3D.Version)
             {
                 throw new InvalidOperationException(
                     $"3D protocol mismatch: server={hello.ProtocolVersion}, client={NetworkProtocol3D.Version}");
             }
-            if (string.IsNullOrWhiteSpace(hello.WorldResource) || string.IsNullOrWhiteSpace(hello.WorldSha256))
-                throw new InvalidOperationException("Server3D did not identify its authoritative world resource.");
+            if (hello.Manifest?.World is null)
+                throw new InvalidDataException("Server3D did not supply the authoritative world dependency manifest.");
 
             client.PlayerId = hello.PlayerId;
             client.FixedDelta = hello.FixedDelta > 0f ? hello.FixedDelta : AuthoritativeWorld3D.FixedDelta;
-            client.WorldResource = hello.WorldResource;
-            client.WorldSha256 = hello.WorldSha256;
+            client.Manifest = hello.Manifest;
             return client;
         }
         catch
         {
-            client.Dispose();
+            if (client is null)
+                socket.Dispose();
+            else
+                client.Dispose();
             throw;
         }
     }
@@ -86,7 +94,7 @@ internal sealed class NetworkClient3D : IDisposable
 
     public bool TryReadSnapshot(out SnapshotMessage3D snapshot)
     {
-        if (_snapshots.TryDequeue(out var next))
+        if (_snapshots.Reader.TryRead(out var next))
         {
             snapshot = next;
             return true;
@@ -111,27 +119,33 @@ internal sealed class NetworkClient3D : IDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var line = await _reader.ReadLineAsync(cancellationToken);
+                var line = await _reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
                 if (line is null)
-                    break;
+                    throw new EndOfStreamException("Server3D closed the connection.");
 
-                switch (NetworkProtocol3D.ReadKind(line))
+                using var document = JsonDocument.Parse(line);
+                var frame = document.RootElement;
+                if (frame.ValueKind != JsonValueKind.Object ||
+                    !frame.TryGetProperty("kind", out var kind) || kind.ValueKind != JsonValueKind.String)
+                    throw new JsonException("Invalid 3D protocol message kind.");
+                switch (kind.GetString())
                 {
                     case "hello":
-                        var hello = NetworkProtocol3D.Deserialize<HelloMessage3D>(line);
+                        var hello = frame.Deserialize<HelloMessage3D>(NetworkProtocol3D.JsonOptions);
                         if (hello is not null)
                             _hello.TrySetResult(hello);
                         break;
 
                     case "snapshot":
-                        var snapshot = NetworkProtocol3D.Deserialize<SnapshotMessage3D>(line);
+                        var snapshot = frame.Deserialize<SnapshotMessage3D>(NetworkProtocol3D.JsonOptions);
                         if (snapshot is not null)
-                            _snapshots.Enqueue(snapshot);
+                            _snapshots.Writer.TryWrite(snapshot);
                         break;
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or
+                                                 JsonException or
                                                  SocketException or
                                                  OperationCanceledException or
                                                  ObjectDisposedException)
@@ -149,11 +163,11 @@ internal sealed class NetworkClient3D : IDisposable
     {
         try
         {
-            await foreach (var input in _outgoing.Reader.ReadAllAsync(cancellationToken))
+            await foreach (var input in _outgoing.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
                 await _writer.WriteLineAsync(
                     NetworkProtocol3D.Serialize(input).AsMemory(),
-                    cancellationToken);
+                    cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception exception) when (exception is IOException or
@@ -176,17 +190,22 @@ internal sealed class NetworkClient3D : IDisposable
         _cancellation.Cancel();
         _outgoing.Writer.TryComplete();
         _socket.Dispose();
-        _reader.Dispose();
-        _writer.Dispose();
-
         try
         {
-            Task.WaitAll(new[] { _readerTask, _writerTask }, TimeSpan.FromSeconds(1));
+            Task.WhenAll(_readerTask, _writerTask).GetAwaiter().GetResult();
         }
-        catch (AggregateException)
+        finally
         {
+            _reader.Dispose();
+            try
+            {
+                _writer.Dispose();
+            }
+            catch (IOException)
+            {
+                // An interrupted frame may still be buffered when the peer disconnects.
+            }
+            _cancellation.Dispose();
         }
-
-        _cancellation.Dispose();
     }
 }

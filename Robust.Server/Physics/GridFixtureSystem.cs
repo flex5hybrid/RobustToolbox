@@ -311,7 +311,9 @@ namespace Robust.Server.Physics
                 grids.Sort(_splitGridSizeComparison);
 
                 var oldGridXform = _xformQuery.GetComponent(oldGridUid);
-                var (gridPos, gridRot) = _xformSystem.GetWorldPositionRotation(oldGridXform);
+                var plane = _xformSystem.GetPhysicsPlane(oldGridUid);
+                var gridToPlane = _xformSystem.GetPhysicsPlaneMatrix(oldGridUid);
+                var gridRotation = SpatialMath.FromYaw(PhysicsPlaneFrame.GetRigidAngle(gridToPlane));
                 var mapBody = _bodyQuery.GetComponent(oldGridUid);
                 var oldGridComp = grid;
                 var newGrids = new EntityUid[grids.Count - 1];
@@ -327,10 +329,10 @@ namespace Robust.Server.Physics
                     newGrids[i] = newGridUid;
 
                     var tileOffset = GetSplitTileOffset(group);
-                    var worldOffset = gridRot.RotateVec(tileOffset * oldGrid.TileSize);
+                    var planePosition = Vector2.Transform(tileOffset * oldGrid.TileSize, gridToPlane);
 
                     // Keep the same velocity and preserve world tile positions while moving the new grid origin close to its tiles.
-                    _xformSystem.SetWorldPositionRotation(newGridUid, gridPos + worldOffset, gridRot, newGridXform);
+                    _xformSystem.SetCoordinates(newGridUid, newGridXform, new EntityCoordinates(plane, planePosition.WithZ()), gridRotation);
                     var splitBody = _bodyQuery.GetComponent(newGridUid);
                     _physics.SetLinearVelocity(newGridUid, mapBody.LinearVelocity, body: splitBody);
                     _physics.SetAngularVelocity(newGridUid, mapBody.AngularVelocity, body: splitBody);
@@ -378,7 +380,7 @@ namespace Robust.Server.Physics
                                     tilePos, tilePos - tileOffset,
                                     oldGridUid, newGridUid,
                                     oldGridXform, newGridXform,
-                                    Angle.Zero);
+                                    Quaternion.Identity);
                                 DebugTools.Assert(xform.Anchored);
                             }
                         }
@@ -414,7 +416,7 @@ namespace Robust.Server.Physics
                             if (!_splitTilePositions.Contains(entTile))
                                 continue;
 
-                            _xformSystem.SetCoordinates(ent, entXform, new EntityCoordinates(newGridUid, entXform.LocalPosition - tileOffset),
+                            _xformSystem.SetCoordinates(ent, entXform, new EntityCoordinates(newGridUid, entXform.LocalPosition - ((Vector2)(tileOffset * oldGrid.TileSize)).WithZ()),
                                 oldParent: oldGridXform, newParent: newGridXform);
                         }
 

@@ -36,6 +36,6 @@ public sealed class AlignPixel : SnapgridCenter
             MathF.Round(MouseCoords.Position.Y / step) * step);
 
         // Adjust mouseCoords to new calculated position
-        MouseCoords = new EntityCoordinates(MouseCoords.EntityId, mouseLocal + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y));
+        MouseCoords = new EntityCoordinates(MouseCoords.EntityId, (mouseLocal + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y)).WithZ(MouseCoords.Z));
     }
 }

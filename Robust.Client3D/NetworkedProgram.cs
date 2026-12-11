@@ -82,7 +82,7 @@ internal static class NetworkedProgram
         ClientWorldSession3D worldSession;
         try
         {
-            worldSession = ClientWorldSession3D.LoadAndVerify(network.WorldResource, network.WorldSha256);
+            worldSession = ClientWorldSession3D.LoadAndVerify(AppContext.BaseDirectory, network.Manifest);
         }
         catch (Exception exception)
         {
@@ -95,8 +95,8 @@ internal static class NetworkedProgram
             $"Connected to Server3D at {host}:{port} as player {network.PlayerId}; " +
             $"fixedDelta={network.FixedDelta:F6}");
         Console.WriteLine(
-            $"World loaded: {worldDefinition.Name} ({worldSession.Identity.ResourcePath}, " +
-            $"sha256={worldSession.Identity.Sha256})");
+            $"World loaded: {worldDefinition.Name} ({network.Manifest.World.Path}, " +
+            $"contentSha256={network.Manifest.ContentSha256})");
 
         if (!SDL.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO | SDL.SDL_InitFlags.SDL_INIT_EVENTS))
         {
@@ -175,7 +175,7 @@ internal static class NetworkedProgram
 
             GL.UseProgram(program);
             GL.Uniform1(shader.BaseColorTexture, 0);
-            worldRenderer = new WorldSceneRenderer3D(worldDefinition);
+            worldRenderer = worldSession.CreateRenderer();
 
             var interactive = frameLimit is null && !autoPlay;
             if (interactive && !SDL.SDL_SetWindowRelativeMouseMode(window, true))
@@ -185,6 +185,8 @@ internal static class NetworkedProgram
                 worldDefinition.GetPlayerSpawnPosition(network.PlayerId),
                 worldDefinition.CollisionBounds);
             var remotePlayers = new Dictionary<int, RemoteSnapshotBuffer3D>();
+            var activeRemotePlayers = new HashSet<int>();
+            var stalePlayers = new List<int>();
             long latestServerTick = 0;
 
             var yaw = MathF.PI;
@@ -198,6 +200,7 @@ internal static class NetworkedProgram
             var autoJumpSent = false;
             var previousTimestamp = Stopwatch.GetTimestamp();
             var simulationAccumulator = 0f;
+            InputMessage3D? unsentInput = null;
             var frame = 0;
             var running = true;
 
@@ -250,7 +253,7 @@ internal static class NetworkedProgram
                 while (network.TryReadSnapshot(out var snapshot))
                 {
                     latestServerTick = Math.Max(latestServerTick, snapshot.ServerTick);
-                    var activeRemotePlayers = new HashSet<int>();
+                    activeRemotePlayers.Clear();
 
                     foreach (var player in snapshot.Players)
                     {
@@ -270,8 +273,14 @@ internal static class NetworkedProgram
                         buffer.Push(snapshot.ServerTick, player);
                     }
 
-                    foreach (var staleId in remotePlayers.Keys.Where(id => !activeRemotePlayers.Contains(id)).ToArray())
-                        remotePlayers.Remove(staleId);
+                    stalePlayers.Clear();
+                    foreach (var id in remotePlayers.Keys)
+                    {
+                        if (!activeRemotePlayers.Contains(id))
+                            stalePlayers.Add(id);
+                    }
+                    foreach (var id in stalePlayers)
+                        remotePlayers.Remove(id);
                 }
 
                 var currentTimestamp = Stopwatch.GetTimestamp();
@@ -288,6 +297,13 @@ internal static class NetworkedProgram
 
                 while (simulationAccumulator >= network.FixedDelta)
                 {
+                    if (unsentInput != null && !network.QueueInput(unsentInput))
+                    {
+                        // Pause prediction until the previously simulated input can enter the send queue.
+                        simulationAccumulator = network.FixedDelta;
+                        break;
+                    }
+                    unsentInput = null;
                     var stepMovement = movement;
                     var stepJump = jumpRequested;
                     if (autoPlay)
@@ -304,7 +320,8 @@ internal static class NetworkedProgram
                     }
 
                     var input = predictor.Step(stepMovement, stepJump, yaw, network.FixedDelta);
-                    network.QueueInput(input);
+                    if (!network.QueueInput(input))
+                        unsentInput = input;
                     jumpRequested = false;
                     simulationAccumulator -= network.FixedDelta;
                 }
@@ -323,7 +340,7 @@ internal static class NetworkedProgram
                     MathF.Sin(pitch)));
                 var cameraTarget = predictor.Position + Vector3.UnitZ * 0.35f;
                 var cameraDirection = -lookDirection;
-                var cameraDistance = ResolveCameraDistance(
+                var cameraDistance = CameraCollision3D.ResolveDistance(
                     cameraTarget,
                     cameraDirection,
                     3.5f,
@@ -410,22 +427,7 @@ internal static class NetworkedProgram
         }
     }
 
-    private static float ResolveCameraDistance(
-        Vector3 target,
-        Vector3 direction,
-        float desiredDistance,
-        IReadOnlyList<Box3> collisionBounds)
-    {
-        var ray = new Ray3(target, direction);
-        var distance = desiredDistance;
-        foreach (var bounds in collisionBounds)
-        {
-            if (ray.TryIntersect(bounds, out var hitDistance) && hitDistance <= desiredDistance)
-                distance = MathF.Min(distance, MathF.Max(0.4f, hitDistance - 0.08f));
-        }
 
-        return distance;
-    }
 
     private static unsafe void DrawWorld(
         WorldDefinition3D world,
@@ -442,20 +444,18 @@ internal static class NetworkedProgram
             {
                 var model = worldObject.Transform.Matrix;
                 var mvp = model * view * projection;
-                var mesh = renderer.GetMesh(worldObject.ModelPath);
                 GL.UniformMatrix4(shader.Model, 1, false, (float*) &model);
                 GL.UniformMatrix4(shader.Mvp, 1, false, (float*) &mvp);
                 GL.Uniform3(shader.Tint, tint.X, tint.Y, tint.Z);
-                GL.Uniform4(
-                    shader.BaseColorFactor,
-                    mesh.BaseColorFactor.X,
-                    mesh.BaseColorFactor.Y,
-                    mesh.BaseColorFactor.Z,
-                    mesh.BaseColorFactor.W);
-                GL.Uniform1(shader.UseTexture, mesh.HasBaseColorTexture ? 1 : 0);
                 GL.Uniform1(shader.UseLighting, 1);
-                mesh.BindBaseColorTexture();
-                mesh.Draw();
+                foreach (var mesh in renderer.GetPrimitives(worldObject.ModelPath))
+                {
+                    var color = mesh.BaseColorFactor;
+                    GL.Uniform4(shader.BaseColorFactor, color.X, color.Y, color.Z, color.W);
+                    GL.Uniform1(shader.UseTexture, mesh.HasBaseColorTexture ? 1 : 0);
+                    mesh.BindBaseColorTexture();
+                    mesh.Draw();
+                }
                 continue;
             }
 

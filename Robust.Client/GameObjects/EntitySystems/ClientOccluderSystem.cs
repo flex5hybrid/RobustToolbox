@@ -224,7 +224,7 @@ public sealed partial class ClientOccluderSystem : OccluderSystem
     private Matrix3x2 GetTreeTransform(TransformComponent xform, EntityUid treeUid)
     {
         var (position, rotation) = XformSystem.GetRelativePositionRotation(xform, treeUid);
-        return Matrix3Helpers.CreateTransform(position, rotation);
+        return SpatialMath.RequireMapPlane(SpatialMath.CreateTransform(position, rotation, Vector3.One));
     }
 
     private static byte CalculateSharedEdgeMask(ReadOnlySpan<Vector4> edges, ReadOnlySpan<Vector4> otherEdges)

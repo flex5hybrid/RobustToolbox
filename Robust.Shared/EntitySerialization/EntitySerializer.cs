@@ -1,3 +1,5 @@
+using Robust.Shared.Maths;
+using System.Numerics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -537,10 +539,10 @@ public sealed partial class EntitySerializer : ISerializationContext,
         }
 
         var components = new SequenceDataNode();
-        if (xform.NoLocalRotation && xform.LocalRotation != 0)
+        if (xform.NoLocalRotation && !xform.LocalRotation.EqualsApprox(Quaternion.Identity))
         {
             _log.Error($"Encountered a no-rotation entity with non-zero local rotation: {EntMan.ToPrettyString(uid)}");
-            xform._localRotation = 0;
+            xform._localRotation = Quaternion.Identity;
         }
 
         try

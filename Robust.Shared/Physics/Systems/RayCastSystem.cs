@@ -26,6 +26,7 @@ public sealed partial class RayCastSystem : EntitySystem
      */
 
     [Dependency] private SharedBroadphaseSystem _broadphase = default!;
+    [Dependency] private SharedMapSystem _map = default!;
     [Dependency] private SharedPhysicsSystem _physics = default!;
 
     private readonly RayComparer _rayComparer = new();
@@ -96,6 +97,9 @@ public sealed partial class RayCastSystem : EntitySystem
     /// </summary>
     [Pure]
     public RayResult CastRay(MapId mapId, Vector2 origin, Vector2 translation, QueryFilter filter)
+        => _map.TryGetMap(mapId, out var map) ? CastRay(map.Value, origin, translation, filter) : new RayResult();
+
+    public RayResult CastRay(EntityUid plane, Vector2 origin, Vector2 translation, QueryFilter filter)
     {
         DebugTools.Assert(origin.IsValid());
         DebugTools.Assert(translation.IsValid());
@@ -115,7 +119,7 @@ public sealed partial class RayCastSystem : EntitySystem
         var aabb = new Box2(Vector2.Min(start, end), Vector2.Max(start, end));
         var state = (input, filter, result, this, _physics);
 
-        _broadphase.GetBroadphases(mapId, aabb, ref state,
+        _broadphase.GetBroadphases(plane, aabb, ref state,
             static (Entity<BroadphaseComponent> entity, ref (RayCastInput input, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem Physics) tuple) =>
             {
                 var transform = tuple.Physics.GetPhysicsTransform(entity.Owner);
@@ -174,6 +178,9 @@ public sealed partial class RayCastSystem : EntitySystem
     /// Returns the closest entity hit, if any.
     /// </summary>
     public RayResult CastRayClosest(MapId mapId, Vector2 origin, Vector2 translation, QueryFilter filter)
+        => _map.TryGetMap(mapId, out var map) ? CastRayClosest(map.Value, origin, translation, filter) : new RayResult();
+
+    public RayResult CastRayClosest(EntityUid plane, Vector2 origin, Vector2 translation, QueryFilter filter)
     {
         DebugTools.Assert(origin.IsValid());
         DebugTools.Assert(translation.IsValid());
@@ -192,7 +199,7 @@ public sealed partial class RayCastSystem : EntitySystem
         var aabb = new Box2(Vector2.Min(origin, end), Vector2.Max(origin, end));
         var state = (input, filter, result, this, _physics);
 
-        _broadphase.GetBroadphases(mapId, aabb, ref state,
+        _broadphase.GetBroadphases(plane, aabb, ref state,
             static (Entity<BroadphaseComponent> entity, ref (RayCastInput input, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem _physics) tuple) =>
             {
                 var transform = tuple._physics.GetPhysicsTransform(entity.Owner);
@@ -229,6 +236,15 @@ public sealed partial class RayCastSystem : EntitySystem
         Vector2 translation,
         QueryFilter filter,
         CastResult callback)
+        => _map.TryGetMap(mapId, out var map) ? CastShape(map.Value, shape, originTransform, translation, filter, callback) : new RayResult();
+
+    public RayResult CastShape(
+        EntityUid plane,
+        IPhysShape shape,
+        Transform originTransform,
+        Vector2 translation,
+        QueryFilter filter,
+        CastResult callback)
     {
         DebugTools.Assert(originTransform.Position.IsValid());
         DebugTools.Assert(originTransform.Quaternion2D.IsValid());
@@ -242,7 +258,7 @@ public sealed partial class RayCastSystem : EntitySystem
         var result = new RayResult();
         var state = (originTransform, translation, shape: shape, filter, result, this, _physics, callback);
 
-        _broadphase.GetBroadphases(mapId, aabb, ref state,
+        _broadphase.GetBroadphases(plane, aabb, ref state,
             static (
                 Entity<BroadphaseComponent> entity,
                 ref (Transform origin, Vector2 translation, IPhysShape shape, QueryFilter filter, RayResult result, RayCastSystem system, SharedPhysicsSystem _physics, CastResult callback

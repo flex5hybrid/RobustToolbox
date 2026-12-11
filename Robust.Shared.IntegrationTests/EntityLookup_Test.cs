@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -22,6 +23,7 @@ namespace Robust.UnitTesting.Shared
         private const string FixtureId = "fix1";
         private const int FixtureLayer = 1;
         private const int FixtureMask = 2;
+
 
         private static readonly TestCaseData[] IntersectingCases = new[]
         {

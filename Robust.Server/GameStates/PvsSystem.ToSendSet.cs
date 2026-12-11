@@ -31,7 +31,7 @@ internal sealed partial class PvsSystem
         // Each root nodes should simply be a map or a grid entity.
         DebugTools.Assert(Exists(chunk.Root), $"Chunk root does not exist!");
         DebugTools.Assert(Exists(chunk.Map), $"Map does not exist!.");
-        DebugTools.Assert(HasComp<MapComponent>(chunk.Root) || HasComp<MapGridComponent>(chunk.Root));
+        DebugTools.Assert(HasComp<MapComponent>(chunk.Root) || HasComp<MapGridComponent>(chunk.Root) || _planes.HasComponent(chunk.Root.Owner));
 
         var fromTick = session.FromTick;
         var mask = session.VisMask;
@@ -41,7 +41,8 @@ internal sealed partial class PvsSystem
             return;
 
         // Send the grid
-        if (chunk.Map.Owner != chunk.Root.Owner && !AddEntity(session, chunk.Root, fromTick))
+        if (chunk.Map.Owner != chunk.Root.Owner &&
+            !RecursivelyAddOverride(session, chunk.Root.Owner, fromTick, addChildren: false, mask))
             return;
 
         // Get the number of entities to send (i.e., basic LOD restrictions)

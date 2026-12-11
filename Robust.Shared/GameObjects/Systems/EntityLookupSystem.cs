@@ -124,6 +124,10 @@ public sealed partial class EntityLookupSystem : EntitySystem
         SubscribeLocalEvent<BroadphaseComponent, ComponentAdd>(OnBroadphaseAdd);
         SubscribeLocalEvent<BroadphaseComponent, ComponentInit>(OnBroadphaseInit);
         SubscribeLocalEvent<GridAddEvent>(OnGridAdd);
+        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentAdd>(OnPhysicsPlaneAdd);
+        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentStartup>((uid, _, _) =>
+            RaiseLocalEvent(new PhysicsPlaneChangedEvent(uid, true)));
+        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentRemove>(OnPhysicsPlaneRemove);
         SubscribeLocalEvent<MapCreatedEvent>(OnMapChange);
 
         _transform.OnBeforeMoveEvent += OnMove;
@@ -204,7 +208,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
             if (!_xformQuery.TryGetComponent(child, out var childXform))
                 continue;
 
-            if (childXform.GridUid == child)
+            if (_broadQuery.HasComp(child))
                 continue;
 
             if (childXform.Broadphase == null)
@@ -224,6 +228,27 @@ public sealed partial class EntityLookupSystem : EntitySystem
         {
             EnsureComp<BroadphaseComponent>(ev.Uid);
         }
+    }
+
+    private void OnPhysicsPlaneAdd(Entity<PhysicsPlaneComponent> plane, ref ComponentAdd args)
+    {
+        if (_broadQuery.HasComp(plane.Owner))
+            return;
+
+        var xform = Transform(plane.Owner);
+        if (TryGetCurrentBroadphase(xform, out var previous))
+            RemoveFromEntityTree(previous.Owner, previous, plane.Owner, xform);
+        EnsureComp<BroadphaseComponent>(plane.Owner);
+    }
+
+    private void OnPhysicsPlaneRemove(Entity<PhysicsPlaneComponent> plane, ref ComponentRemove args)
+    {
+        if (!TerminatingOrDeleted(plane.Owner) && !_mapQuery.HasComp(plane.Owner) && !_gridQuery.HasComp(plane.Owner))
+        {
+            RemComp<BroadphaseComponent>(plane.Owner);
+            FindAndAddToEntityTree(plane.Owner);
+        }
+        RaiseLocalEvent(new PhysicsPlaneChangedEvent(plane.Owner, false));
     }
 
     private void OnGridAdd(GridAddEvent ev)
@@ -302,17 +327,20 @@ public sealed partial class EntityLookupSystem : EntitySystem
             return default;
         }
 
-        if (xform.ParentUid == tree)
-            return GetAABBNoContainer(entity, xform.LocalPosition, xform.LocalRotation);
-
-        if (!_xformQuery.TryGetComponent(tree, out var treeXform))
-        {
-            Log.Error($"Entity tree has no transform? Tree Uid: {tree}");
-            return default;
-        }
-
-        return _transform.GetInvWorldMatrix(treeXform).TransformBox(GetWorldAABB(entity, xform));
+        var relative = xform.ParentUid == tree
+            ? xform.LocalMatrix
+            : _transform.GetWorldMatrix(xform) * _transform.GetInvWorldMatrix(tree);
+        return GetAABBInTree(entity, SpatialMath.RequireMapPlane(relative));
     }
+
+    private Box2 GetAABBInTree(EntityUid uid, Matrix3x2 pose)
+    {
+        // Transform the local fixture bounds into the tree's coordinate system.
+        return pose.TransformBox(GetAABBNoContainer(uid, Vector2.Zero, Angle.Zero));
+    }
+
+    private static Transform GetRigidTransform(Matrix3x2 matrix)
+        => new(matrix.Translation, PhysicsPlaneFrame.GetRigidAngle(matrix));
 
     internal void CreateProxies(EntityUid uid, string fixtureId, Fixture fixture, TransformComponent xform,
         PhysicsComponent body)
@@ -320,11 +348,11 @@ public sealed partial class EntityLookupSystem : EntitySystem
         if (!TryGetCurrentBroadphase(xform, out var broadphase))
             return;
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-        var mapTransform = new Transform(worldPos, worldRot);
+        var relative = _transform.GetWorldMatrix(xform) * _transform.GetInvWorldMatrix(broadphase.Owner);
+        if (!SpatialMath.TryGetMapPlane(relative, out var matrix))
+            return;
 
-        var (_, broadWorldRot, _, broadInvMatrix) = _transform.GetWorldPositionRotationMatrixWithInv(broadphase.Owner);
-        var broadphaseTransform = new Transform(Vector2.Transform(mapTransform.Position, broadInvMatrix), mapTransform.Quaternion2D.Angle - broadWorldRot);
+        var broadphaseTransform = GetRigidTransform(matrix);
         var tree = body.BodyType == BodyType.Static ? broadphase.StaticTree : broadphase.DynamicTree;
         DebugTools.Assert(fixture.ProxyCount == 0);
 
@@ -461,12 +489,11 @@ public sealed partial class EntityLookupSystem : EntitySystem
         xform.Broadphase ??= new(broadUid, body.CanCollide, body.BodyType == BodyType.Static);
         var tree = body.BodyType == BodyType.Static ? broadphase.StaticTree : broadphase.DynamicTree;
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-        var mapTransform = new Transform(worldPos, worldRot);
+        var relative = _transform.GetWorldMatrix(xform) * _transform.GetInvWorldMatrix(broadUid);
+        if (!SpatialMath.TryGetMapPlane(relative, out var matrix))
+            return;
 
-        // TODO BROADPHASE PARENTING this just assumes local = world
-        var broadphaseTransform = new Transform(Vector2.Transform(mapTransform.Position, broadphaseXform.InvLocalMatrix), mapTransform.Quaternion2D.Angle - broadphaseXform.LocalRotation);
-
+        var broadphaseTransform = GetRigidTransform(matrix);
         AddOrUpdatePhysicsTree(uid, broadUid, xform, body, manager, tree, broadphaseTransform);
     }
 
@@ -555,7 +582,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
 
     private void OnEntityInit(Entity<MetaDataComponent> uid)
     {
-        if (_container.IsEntityOrParentInContainer(uid, uid) || _mapQuery.HasComp(uid) || _gridQuery.HasComp(uid))
+        if (_container.IsEntityOrParentInContainer(uid, uid) || _broadQuery.HasComp(uid))
             return;
 
         // TODO can this just be done implicitly via transform startup?
@@ -565,7 +592,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
 
     private void OnMove(ref MoveEvent args)
     {
-        if (args.Component.GridUid == args.Sender)
+        if (args.Component.GridUid == args.Sender || HasComp<PhysicsPlaneComponent>(args.Sender))
         {
             // If grid changes map MoveBuffer will have incorrect worldpositions for all children.
             if (args.ParentChanged)
@@ -581,7 +608,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
             return;
         DebugTools.Assert(!_mapQuery.HasComp(args.Sender));
 
-        if (args.ParentChanged)
+        if (args.ParentChanged || args.Component.Broadphase == null)
             UpdateParent(args.Sender, args.Component);
         else
             UpdateEntityTree(args.Sender, args.Component);
@@ -602,9 +629,8 @@ public sealed partial class EntityLookupSystem : EntitySystem
         }
 
         // We need to recursively update the cached data and remove children from the move buffer
-        DebugTools.Assert(HasComp<MapGridComponent>(grid));
+        DebugTools.Assert(_broadQuery.HasComp(grid));
         DebugTools.Assert(newMap == null || HasComp<MapComponent>(newMap));
-        DebugTools.Assert(!oldMap.IsValid() || HasComp<MapComponent>(oldMap));
 
         // Grid-local fixture proxies are stored in the grid broadphase and remain valid across map
         // transitions, but queued global move-buffer entries depend on a valid map context. Clear those before
@@ -625,8 +651,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
         // Rebuild cached lookup state against the grid broadphase and touch preserved proxies after the grid has a
         // valid destination map. This updates any local moves that happened while the grid was outside a map without
         // forcing proxy recreation.
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-        CleanupGridMapTransitionRecursive(grid, xform, grid, gridBroadphase, xform, worldPos, worldRot);
+        CleanupGridMapTransitionRecursive(grid, xform, grid, gridBroadphase, xform, Matrix4x4.Identity);
     }
 
     private void CleanupGridMapTransitionRecursive(
@@ -649,8 +674,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
         EntityUid broadUid,
         BroadphaseComponent broadphase,
         TransformComponent broadphaseXform,
-        Vector2 worldPos,
-        Angle worldRot,
+        Matrix4x4 relative,
         bool updateLookup = false)
     {
         CleanupGridMapTransition(uid, xform);
@@ -663,14 +687,13 @@ public sealed partial class EntityLookupSystem : EntitySystem
                 broadphaseXform,
                 uid,
                 xform,
-                worldPos,
-                worldRot,
+                relative,
                 recursive: false);
         }
 
         foreach (var child in xform._children)
         {
-            if (_xformQuery.TryGetComponent(child, out var childXform))
+            if (!_broadQuery.HasComp(child) && _xformQuery.TryGetComponent(child, out var childXform))
             {
                 var updateChild = updateLookup || uid == broadUid;
                 if (updateChild &&
@@ -686,8 +709,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
                     broadUid,
                     broadphase,
                     broadphaseXform,
-                    worldRot.RotateVec(childXform.LocalPosition) + worldPos,
-                    worldRot + childXform.LocalRotation,
+                    childXform.LocalMatrix * relative,
                     updateChild);
             }
         }
@@ -710,7 +732,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
         if (_physicsQuery.TryGetComponent(uid, out var body))
             _physics.DestroyContacts(body);
 
-        if (invalidateLookup && xform.GridUid != uid)
+        if (invalidateLookup && !_broadQuery.HasComp(uid))
             xform.Broadphase = null;
     }
 
@@ -815,16 +837,10 @@ public sealed partial class EntityLookupSystem : EntitySystem
         TransformComponent xform,
         bool recursive = true)
     {
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-        AddOrUpdateEntityTreeDown(
-            broadUid,
-            broadphase,
-            broadphaseXform,
-            uid,
-            xform,
-            worldPos,
-            worldRot,
-            recursive);
+        var relative = xform.ParentUid == broadUid
+            ? xform.LocalMatrix
+            : _transform.GetWorldMatrix(xform) * _transform.GetInvWorldMatrix(broadphaseXform);
+        AddOrUpdateEntityTreeDown(broadUid, broadphase, broadphaseXform, uid, xform, relative, recursive);
     }
 
     private void AddOrUpdateEntityTreeDown(
@@ -833,73 +849,42 @@ public sealed partial class EntityLookupSystem : EntitySystem
         TransformComponent broadphaseXform,
         EntityUid uid,
         TransformComponent xform,
-        Vector2 worldPos,
-        Angle worldRot,
-        bool recursive = true)
+        Matrix4x4 relative,
+        bool recursive)
     {
-        if (xform.Broadphase != null && !xform.Broadphase.Value.IsValid())
-        {
-            // This entity was explicitly removed from lookup trees, possibly because it is in a container or has
-            // been detached by the PVS system. Do nothing.
+        if (_broadQuery.HasComp(uid) || xform.Broadphase is { Valid: false })
             return;
-        }
 
-        var relativePosition = Vector2.Transform(worldPos, broadphaseXform.InvLocalMatrix);
-        var relativeRotation = worldRot - broadphaseXform.LocalRotation;
-
-        if (!_physicsQuery.TryGetComponent(uid, out var body) || !body.CanCollide)
+        if (!SpatialMath.TryGetMapPlane(relative, out var matrix))
         {
-            var aabb = GetAABBNoContainer(uid, relativePosition, relativeRotation);
-            AddOrUpdateSundriesTree(broadUid, broadphase, uid, xform, body?.BodyType == BodyType.Static, aabb);
+            // Moving away from the surface removes the old proxy. A descendant
+            // can still lie on it or own a separate broadphase.
+            if (TryGetCurrentBroadphase(xform, out var previous))
+                RemoveFromEntityTree(previous.Owner, previous, uid, xform, recursive: false);
+        }
+        else if (!_physicsQuery.TryGetComponent(uid, out var body) || !body.CanCollide)
+        {
+            AddOrUpdateSundriesTree(broadUid, broadphase, uid, xform, body?.BodyType == BodyType.Static,
+                GetAABBInTree(uid, matrix));
         }
         else
         {
             var tree = body.BodyType == BodyType.Static ? broadphase.StaticTree : broadphase.DynamicTree;
-            var broadphaseTransform = new Transform(relativePosition, relativeRotation);
-            AddOrUpdatePhysicsTree(uid, broadUid, xform, body, _fixturesQuery.GetComponent(uid), tree, broadphaseTransform);
+            AddOrUpdatePhysicsTree(uid, broadUid, xform, body, _fixturesQuery.GetComponent(uid), tree, GetRigidTransform(matrix));
         }
 
-        if (xform.ChildCount == 0 || !recursive)
+        if (!recursive)
             return;
 
-        if (!_containerQuery.HasComponent(uid))
-        {
-            foreach (var child in xform._children)
-            {
-                var childXform = _xformQuery.GetComponent(child);
-                var childWorldPos = worldRot.RotateVec(childXform.LocalPosition) + worldPos;
-                var childWorldRot = worldRot + childXform.LocalRotation;
-                AddOrUpdateEntityTreeDown(
-                    broadUid,
-                    broadphase,
-                    broadphaseXform,
-                    child,
-                    childXform,
-                    childWorldPos,
-                    childWorldRot,
-                    recursive);
-            }
-
-            return;
-        }
-
+        var checkContainers = _containerQuery.HasComponent(uid);
         foreach (var child in xform._children)
         {
-            if ((_metaQuery.GetComponent(child).Flags & MetaDataFlags.InContainer) != 0x0)
+            if (checkContainers && (_metaQuery.GetComponent(child).Flags & MetaDataFlags.InContainer) != 0)
                 continue;
 
             var childXform = _xformQuery.GetComponent(child);
-            var childWorldPos = worldRot.RotateVec(childXform.LocalPosition) + worldPos;
-            var childWorldRot = worldRot + childXform.LocalRotation;
-            AddOrUpdateEntityTreeDown(
-                broadUid,
-                broadphase,
-                broadphaseXform,
-                child,
-                childXform,
-                childWorldPos,
-                childWorldRot,
-                recursive);
+            AddOrUpdateEntityTreeDown(broadUid, broadphase, broadphaseXform, child, childXform,
+                childXform.LocalMatrix * relative, true);
         }
     }
 
@@ -1114,9 +1099,8 @@ public sealed partial class EntityLookupSystem : EntitySystem
     {
         var xformQuery = GetEntityQuery<TransformComponent>();
         xform ??= xformQuery.GetComponent(uid);
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform, xformQuery);
-
-        return GetAABB(uid, worldPos, worldRot, xform, xformQuery);
+        var pose = _transform.GetPhysicsPlaneMatrix(uid);
+        return GetAABB(uid, pose.Translation, PhysicsPlaneFrame.GetRigidAngle(pose), xform, xformQuery);
     }
 
     #endregion

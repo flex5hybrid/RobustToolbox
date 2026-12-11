@@ -121,8 +121,9 @@ namespace Robust.Client.Placement
             {
                 if (!coordinate.IsValid(pManager.EntityManager))
                     return; // Just some paranoia just in case
-                var worldPos = transformSys.ToMapCoordinates(coordinate).Position;
-                var worldRot = transformSys.GetWorldRotation(coordinate.EntityId) + dirAng;
+                if (args.Viewport.Eye is not {} eye || !eye.PlaneFrame.TryProjectPoint(transformSys.ToMapCoordinates(coordinate).Position, out var worldPos))
+                    continue;
+                var worldRot = transformSys.GetPhysicsPlanePose(coordinate.EntityId).Rotation + dirAng;
 
                 sprite.Color = IsValidPosition(coordinate) ? ValidPlaceColor : InvalidPlaceColor;
                 var rot = args.Viewport.Eye?.Rotation ?? default;
@@ -144,7 +145,9 @@ namespace Robust.Client.Placement
             if (mousePos.MapId == MapId.Nullspace)
                 yield break;
 
-            var (_, (x, y)) = transformSys.ToCoordinates(pManager.StartPoint.EntityId, mousePos) - pManager.StartPoint;
+            var delta = transformSys.ToCoordinates(pManager.StartPoint.EntityId, mousePos) - pManager.StartPoint;
+            var x = delta.X;
+            var y = delta.Y;
             float iterations;
             Vector2 distance;
             if (Math.Abs(x) > Math.Abs(y))
@@ -162,7 +165,7 @@ namespace Robust.Client.Placement
 
             for (var i = 0; i < iterations; i++)
             {
-                yield return new EntityCoordinates(pManager.StartPoint.EntityId, pManager.StartPoint.Position + distance * i);
+                yield return new EntityCoordinates(pManager.StartPoint.EntityId, pManager.StartPoint.Position + distance.WithZ() * i);
             }
         }
 
@@ -187,7 +190,7 @@ namespace Robust.Client.Placement
             {
                 for (var y = 0; y < iterationsY; y++)
                 {
-                    yield return new EntityCoordinates(pManager.StartPoint.EntityId, pManager.StartPoint.Position + new Vector2(x * xSign, y * ySign) * GridDistancing);
+                    yield return new EntityCoordinates(pManager.StartPoint.EntityId, pManager.StartPoint.Position + new Vector3(x * xSign, y * ySign, 0) * GridDistancing);
                 }
             }
         }
@@ -240,7 +243,9 @@ namespace Robust.Client.Placement
             var bounds = pManager.ColliderAABB;
             var transformSys = pManager.EntityManager.System<SharedTransformSystem>();
             var mapCoords = transformSys.ToMapCoordinates(coordinates);
-            var (x, y) = mapCoords.Position;
+            if (!pManager.EyeManager.CurrentEye.PlaneFrame.TryProjectPoint(mapCoords.Position, out var position))
+                return false;
+            var (x, y) = position;
 
             var collisionBox = Box2.FromDimensions(
                 bounds.Left + x,
@@ -250,12 +255,12 @@ namespace Robust.Client.Placement
 
             return pManager.EntityManager
                 .System<SharedPhysicsSystem>()
-                .TryCollideRect(collisionBox, mapCoords.MapId);
+                .TryCollideRect(collisionBox, transformSys.GetPhysicsPlane(coordinates.EntityId));
         }
 
         protected Vector2 ScreenToWorld(Vector2 point)
         {
-            return pManager.EyeManager.ScreenToMap(point).Position;
+            return pManager.EyeManager.CurrentEye.PlaneFrame.ProjectPoint(pManager.EyeManager.ScreenToMap(point).Position);
         }
 
         protected Vector2 WorldToScreen(Vector2 point)

@@ -260,6 +260,9 @@ public abstract partial class SharedPhysicsSystem
         PhysicsComponent bodyA, PhysicsComponent bodyB,
         ContactFlags flags = ContactFlags.None)
     {
+        if (_transform.GetPhysicsPlane(entA.Owner) != _transform.GetPhysicsPlane(entB.Owner))
+            return;
+
         // Broadphase has already done the faster check for collision mask / layers
         // so no point duplicating
 
@@ -459,6 +462,13 @@ public abstract partial class SharedPhysicsSystem
                 contact.Flags &= ~ContactFlags.Filter;
             }
 
+            if (xformA.MapUid == null || xformA.MapUid != xformB.MapUid ||
+                _transform.GetPhysicsPlane(uidA) != _transform.GetPhysicsPlane(uidB))
+            {
+                DestroyContact(contact);
+                continue;
+            }
+
             bool activeA = bodyA.Awake && bodyA.BodyType != BodyType.Static;
             bool activeB = bodyB.Awake && bodyB.BodyType != BodyType.Static;
 
@@ -469,11 +479,6 @@ public abstract partial class SharedPhysicsSystem
             }
 
 
-            if (xformA.MapUid == null || xformA.MapUid != xformB.MapUid)
-            {
-                DestroyContact(contact);
-                continue;
-            }
 
             // Special-case grid contacts.
             if ((contact.Flags & ContactFlags.Grid) != 0x0)
@@ -532,8 +537,8 @@ public abstract partial class SharedPhysicsSystem
                     // Instead of transforming both boxes (which enlarges both aabbs), maybe just transform one box.
                     // I.e. use (matrixA * invMatrixB).TransformBox(). Or (invMatrixB * matrixA), whichever is correct.
                     // Alternatively, maybe just directly construct the relative transform matrix?
-                    var proxyAWorldAABB = _transform.GetWorldMatrix(XformQuery.GetComponent(broadphaseA.Value)).TransformBox(proxyA.AABB);
-                    var proxyBWorldAABB = _transform.GetWorldMatrix(XformQuery.GetComponent(broadphaseB.Value)).TransformBox(proxyB.AABB);
+                    var proxyAWorldAABB = _transform.GetPhysicsPlaneMatrix(broadphaseA.Value).TransformBox(proxyA.AABB);
+                    var proxyBWorldAABB = _transform.GetPhysicsPlaneMatrix(broadphaseB.Value).TransformBox(proxyB.AABB);
                     overlap = proxyAWorldAABB.Intersects(proxyBWorldAABB);
                 }
             }

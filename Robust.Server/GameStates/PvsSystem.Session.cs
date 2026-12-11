@@ -81,7 +81,7 @@ internal sealed partial class PvsSystem
         // Update visibility masks & viewer positions
         // TODO PVS do this before sending state.
         // I,e, we already enumerate over all eyes when computing visible chunks.
-        Span<(MapCoordinates pos, float scale)> positions = stackalloc (MapCoordinates, float)[session.Viewers.Length];
+        Span<(MapCoordinates pos, float scale, EntityUid plane)> positions = stackalloc (MapCoordinates, float, EntityUid)[session.Viewers.Length];
         int i = 0;
         foreach (var viewer in session.Viewers)
         {
@@ -89,9 +89,11 @@ internal sealed partial class PvsSystem
                 session.VisMask |= viewer.Comp2.VisibilityMask;
 
             var mapCoordinates = _transform.GetMapCoordinates(viewer.Owner, viewer.Comp1);
-            mapCoordinates = mapCoordinates.Offset(viewer.Comp2?.Offset ?? Vector2.Zero);
+            var plane = _transform.GetPhysicsPlane(viewer.Owner);
+            if (plane.IsValid() && viewer.Comp2 is { } eye)
+                mapCoordinates = mapCoordinates.Offset(_transform.GetPhysicsPlaneFrame(plane).LiftVector(eye.Offset));
             var scale = MathF.Max((viewer.Comp2?.PvsScale ?? 1), 0.1f);
-            positions[i++] = (mapCoordinates, scale);
+            positions[i++] = (mapCoordinates, scale, plane);
         }
 
         if (!CullingEnabled || session.DisableCulling)
@@ -116,14 +118,15 @@ internal sealed partial class PvsSystem
             DebugTools.Assert(!chunk.UpdateQueued);
             DebugTools.Assert(!chunk.Dirty);
 
-            foreach (var (pos, scale) in positions)
+            foreach (var (pos, scale, plane) in positions)
             {
-                if (pos.MapId != chunk.Position.MapId)
+                if (pos.MapId != chunk.Position.MapId || plane != chunk.Plane)
                     continue;
 
                 dist = Math.Min(dist, (pos.Position - chunk.Position.Position).LengthSquared());
 
-                var relative = Vector2.Transform(pos.Position, chunk.InvWorldMatrix)  - chunk.Centre;
+                var local = Vector3.Transform(pos.Position, chunk.InvWorldMatrix);
+                var relative = new Vector2(local.X, local.Y) - chunk.Centre;
 
                 relative = Vector2.Abs(relative);
                 chebDist = Math.Min(chebDist, Math.Max(relative.X, relative.Y) / scale);

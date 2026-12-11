@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Threading;
 using TerraFX.Interop.Windows;
 
@@ -21,7 +22,7 @@ internal abstract class PrecisionSleep : IDisposable
     public static PrecisionSleep Create()
     {
         // Check Windows 10 1803
-        if (OperatingSystem.IsWindows() && Environment.OSVersion.Version.Build >= 17134)
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17134))
             return new PrecisionSleepWindowsHighResolution();
 
         if (OperatingSystem.IsLinux())
@@ -49,6 +50,7 @@ internal sealed class PrecisionSleepUniversal : PrecisionSleep
 /// <summary>
 /// High-precision implementation of <see cref="PrecisionSleep"/> that is available since Windows 10 1803.
 /// </summary>
+[SupportedOSPlatform("windows10.0.17134")]
 internal sealed unsafe class PrecisionSleepWindowsHighResolution : PrecisionSleep
 {
     private HANDLE _timerHandle;

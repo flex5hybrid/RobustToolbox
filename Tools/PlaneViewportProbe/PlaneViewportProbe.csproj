@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Content.Client.PlaneViewportProbe</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Robust.Shared" HintPath="$(EngineBin)/Robust.Shared.dll" Private="false" />
+    <Reference Include="Robust.Shared.Maths" HintPath="$(EngineBin)/Robust.Shared.Maths.dll" Private="false" />
+    <Reference Include="Robust.Client" HintPath="$(EngineBin)/Robust.Client.dll" Private="false" />
+    <Reference Include="SixLabors.ImageSharp" HintPath="$(EngineBin)/SixLabors.ImageSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -58,6 +58,29 @@ public sealed class GlbStaticMeshLoader3DTests
     }
 
     [Test]
+    public void UnusedBinaryDataDoesNotAllocateInProportionToContainerSize()
+    {
+        var binary = new byte[512 * 1024];
+        var json = $$"""
+            {
+              "asset": { "version": "2.0" },
+              "buffers": [{ "byteLength": {{binary.Length}} }],
+              "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+              "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" }],
+              "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }]
+            }
+            """;
+        var glb = BuildGlb(json, binary);
+        GlbStaticMeshLoader3D.Load(glb);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var mesh = GlbStaticMeshLoader3D.Load(glb);
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(mesh.Vertices.Length, Is.EqualTo(3));
+        Assert.That(bytes, Is.LessThan(binary.Length / 4));
+        TestContext.Out.WriteLine($"Allocated {bytes} bytes to read a triangle from {glb.Length} bytes of GLB.");
+    }
+
+    [Test]
     public void RejectsIncorrectContainerLength()
     {
         var glb = BuildGlb(
@@ -78,7 +101,7 @@ public sealed class GlbStaticMeshLoader3DTests
             Throws.TypeOf<InvalidOperationException>());
     }
 
-    private static byte[] BuildGlb(string json, byte[] binary)
+    internal static byte[] BuildGlb(string json, byte[] binary)
     {
         var jsonBytes = Encoding.UTF8.GetBytes(json);
         var paddedJsonLength = Align4(jsonBytes.Length);

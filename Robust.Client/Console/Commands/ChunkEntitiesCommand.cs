@@ -99,7 +99,7 @@ internal sealed partial class ChunkEntitiesCommand : LocalizedCommands
             if (gridXform.MapID != mapId)
                 continue;
 
-            var localAabb = transform.GetInvWorldMatrix(gridUid).TransformBox(viewport);
+            var localAabb = transform.GetInvPhysicsPlaneMatrix(gridUid).TransformBox(viewport);
             if (!grid.LocalAABB.Intersects(localAabb))
                 continue;
 

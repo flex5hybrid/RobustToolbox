@@ -12,6 +12,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Map.Enumerators;
 using Robust.Shared.Maths;
 using Robust.Shared.Player;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
@@ -32,8 +33,9 @@ internal sealed partial class PvsSystem
 
     // Store chunks grouped by the root node, for when maps/grids get deleted.
     private readonly Dictionary<EntityUid, HashSet<PvsChunkLocation>> _chunkSets = new();
+    private EntityQuery<PhysicsPlaneComponent> _planes;
+    private readonly HashSet<EntityUid> _changedPlanes = new();
 
-    private List<Entity<MapGridComponent>> _grids = new();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2i GetChunkIndices(Vector2 coordinates) => (coordinates / ChunkSize).Floored();
@@ -47,7 +49,7 @@ internal sealed partial class PvsSystem
         DebugTools.Assert(chunk.Dirty);
         DebugTools.Assert(chunk.UpdateQueued);
 
-        if (!chunk.PopulateContents(_metaQuery, _xformQuery))
+        if (!chunk.PopulateContents(_metaQuery, _xformQuery, _planes))
             return; // Failed to populate a dirty chunk.
 
         UpdateChunkPosition(chunk);
@@ -77,8 +79,9 @@ internal sealed partial class PvsSystem
 
         var xform = Transform(chunk.Root);
         DebugTools.AssertEqual(chunk.Map.Owner, xform.MapUid);
-        chunk.InvWorldMatrix = xform.InvLocalMatrix;
-        var worldPos = Vector2.Transform(chunk.Centre, xform.LocalMatrix);
+        chunk.Plane = _transform.GetPhysicsPlane(chunk.Root.Owner);
+        chunk.InvWorldMatrix = _transform.GetInvWorldMatrix(xform);
+        var worldPos = Vector3.Transform(chunk.Centre.WithZ(), _transform.GetWorldMatrix(xform));
         chunk.Position = new(worldPos, xform.MapID);
         chunk.UpdateQueued = false;
     }
@@ -89,6 +92,15 @@ internal sealed partial class PvsSystem
     internal void GetVisibleChunks()
     {
         using var _= Histogram.WithLabels("Get Chunks").NewTimer();
+        foreach (var root in _changedPlanes)
+        {
+            if (!_xformQuery.TryGetComponent(root, out var transform) || TerminatingOrDeleted(root))
+                continue;
+            if (!_planes.HasComponent(root) && transform.GridUid != root && root != transform.MapUid)
+                RemoveRoot(root);
+            RefreshPlaneMembership(root, transform);
+        }
+        _changedPlanes.Clear();
 
         DebugTools.Assert(!_chunks.Values.Any(x=> x.UpdateQueued));
         _dirtyChunks.Clear();
@@ -114,53 +126,38 @@ internal sealed partial class PvsSystem
     private void GetVisibleChunks(Entity<TransformComponent, EyeComponent?> eye,
         HashSet<PvsChunk> chunks)
     {
-        var (viewPos, range, mapUid) = CalcViewBounds(eye);
-        if (mapUid is not {} map)
+        var (viewPos, range, selection) = CalcViewBounds(eye);
+        if (selection is not {} plane)
             return;
-
-        var mapChunkEnumerator = new ChunkIndicesEnumerator(viewPos, range, ChunkSize);
-        while (mapChunkEnumerator.MoveNext(out var chunkIndices))
+        var bounds = Box2.CenteredAround(viewPos, new Vector2(range * 2));
+        // Grid and plane chunks cover vertical columns in their root's local coordinates.
+        var rootBounds = _transform.GetInvPhysicsPlaneMatrix(plane).TransformBox(bounds);
+        AddVisibleRoot(plane, rootBounds, chunks);
+        var query = (pvs: this, bounds, chunks, plane);
+        _maps.FindGridsOnPhysicsPlane(plane, bounds, ref query, static (EntityUid grid, MapGridComponent _,
+            ref (PvsSystem pvs, Box2 bounds, HashSet<PvsChunk> chunks, EntityUid plane) state) =>
         {
-            var loc = new PvsChunkLocation(map, chunkIndices.Value);
-            if (!_chunks.TryGetValue(loc, out var chunk))
-                continue;
+            if (grid != state.plane)
+            {
+                var local = state.pvs._transform.GetInvPhysicsPlaneMatrix(grid).TransformBox(state.bounds);
+                state.pvs.AddVisibleRoot(grid, local, state.chunks);
+            }
+            return true;
+        });
+    }
 
+    private void AddVisibleRoot(EntityUid root, Box2 localBounds, HashSet<PvsChunk> chunks)
+    {
+        var indices = new ChunkIndicesEnumerator(localBounds, ChunkEntitySystem.ChunkSize);
+        while (indices.MoveNext(out var index))
+        {
+            if (!_chunks.TryGetValue(new PvsChunkLocation(root, index.Value), out var chunk))
+                continue;
             chunks.Add(chunk);
             if (chunk.UpdateQueued)
                 continue;
-
             chunk.UpdateQueued = true;
-            if (chunk.Dirty)
-                _dirtyChunks.Add(chunk);
-            else
-                _cleanChunks.Add(chunk);
-        }
-
-        _grids.Clear();
-        var rangeVec = new Vector2(range, range);
-        var box = new Box2(viewPos - rangeVec, viewPos + rangeVec);
-        _maps.FindGridsIntersecting(map, box, ref _grids, approx: true, includeMap: false);
-
-        foreach (var (grid, _) in _grids)
-        {
-            var localPos = Vector2.Transform(viewPos, _transform.GetInvWorldMatrix(grid));
-            var gridChunkEnumerator = new ChunkIndicesEnumerator(localPos, range, ChunkSize);
-            while (gridChunkEnumerator.MoveNext(out var gridChunkIndices))
-            {
-                var loc = new PvsChunkLocation(grid, gridChunkIndices.Value);
-                if (!_chunks.TryGetValue(loc, out var chunk))
-                    continue;
-
-                chunks.Add(chunk);
-                if (chunk.UpdateQueued)
-                    continue;
-
-                chunk.UpdateQueued = true;
-                if (chunk.Dirty)
-                    _dirtyChunks.Add(chunk);
-                else
-                    _cleanChunks.Add(chunk);
-            }
+            (chunk.Dirty ? _dirtyChunks : _cleanChunks).Add(chunk);
         }
     }
 

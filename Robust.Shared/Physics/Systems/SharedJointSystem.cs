@@ -247,8 +247,8 @@ public abstract partial class SharedJointSystem : EntitySystem
         anchorA ??= Vector2.Zero;
         anchorB ??= Vector2.Zero;
 
-        var vecA = Vector2.Transform(anchorA.Value, _transform.GetWorldMatrix(xformA));
-        var vecB = Vector2.Transform(anchorB.Value, _transform.GetWorldMatrix(xformB));
+        var vecA = Vector2.Transform(anchorA.Value, _transform.GetPhysicsPlaneMatrix(bodyA));
+        var vecB = Vector2.Transform(anchorB.Value, _transform.GetPhysicsPlaneMatrix(bodyB));
         var length = (vecA - vecB).Length();
         if (minimumDistance != null)
             length = Math.Max(minimumDistance.Value, length);
@@ -347,7 +347,7 @@ public abstract partial class SharedJointSystem : EntitySystem
         if (!Resolve(uid, ref xform))
             return Vector2.Zero;
 
-        return Physics.Transform.MulT(new Quaternion2D((float) _transform.GetWorldRotation(xform).Theta), worldVector);
+        return Vector2.TransformNormal(worldVector, _transform.GetInvPhysicsPlaneMatrix(uid));
     }
 
     #endregion
@@ -412,6 +412,9 @@ public abstract partial class SharedJointSystem : EntitySystem
     protected void AddJoint(Joint joint, PhysicsComponent? bodyA = null, PhysicsComponent? bodyB = null)
     {
         if (!_physicsQuery.Resolve(joint.BodyAUid, ref bodyA) || !_physicsQuery.Resolve(joint.BodyBUid, ref bodyB))
+            return;
+
+        if (_transform.GetPhysicsPlane(joint.BodyAUid) != _transform.GetPhysicsPlane(joint.BodyBUid))
             return;
 
         if (!joint.CollideConnected)

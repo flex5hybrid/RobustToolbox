@@ -1,14 +1,16 @@
 # Robust.Client3D
 
 `Robust.Client3D` is the visual client for the server-authoritative 3D multiplayer slice.
-The normal network path is now data-driven: `Robust.Server3D` loads a world JSON, sends
-its resource path and SHA-256 during the protocol v2 handshake, and every client verifies
-and loads the same world before entering the render loop.
+On startup, `Robust.Server3D` builds a version 1 dependency manifest from its packaged
+world JSON. The protocol v3 Hello sends the world's digest, the package identity and an
+ordinal-sorted list of dependencies with their paths, sizes and SHA-256 digests. Both
+programs ship with the same `Worlds` and `Assets/Models` layouts in build and publish output.
 
 The world definition provides player spawn points, static object transforms, model resource
 paths and collision boxes. The server simulation, client prediction and third-person camera
-all use the same collision bounds. Objects with `.gltf` or `.glb` model resources are uploaded
-to OpenGL and rendered as indexed meshes; objects without a model remain procedural cubes.
+all use the same collision bounds. For a static glTF or GLB model, the renderer draws all triangle
+primitives of the first mesh in file order. Each primitive uses its own base-color factor and
+texture. Images can be external, data URIs or buffer views. Objects without a model use procedural cubes.
 
 Build and test from the RobustToolbox directory:
 
@@ -26,6 +28,12 @@ bin\Server3D\Robust.Server3D.exe
 
 The default resource is `Worlds/bootstrap-world3d.json`. A different packaged world can be
 selected with `--world=Worlds/<name>.json`.
+
+A model path is relative to the package root. External glTF and GLB buffer and image URIs
+are relative to the model. Embedded data contributes to the model digest. When deploying a
+custom scene, install its JSON and all referenced files in both packages with identical
+path casing. The client verifies those files during connection and uploads the verified
+bytes. A mismatch reports the path, byte lengths and hashes before the client opens a window.
 
 Then start one or more clients:
 

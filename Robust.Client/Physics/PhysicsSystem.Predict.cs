@@ -187,10 +187,10 @@ public sealed partial class PhysicsSystem
             else
             {
                 var proxyAWorldAABB = _transform
-                    .GetWorldMatrix(xformQuery.GetComponent(broadphaseA.Value), xformQuery)
+                    .GetPhysicsPlaneMatrix(broadphaseA.Value)
                     .TransformBox(proxyA.AABB);
                 var proxyBWorldAABB = _transform
-                    .GetWorldMatrix(xformQuery.GetComponent(broadphaseB.Value), xformQuery)
+                    .GetPhysicsPlaneMatrix(broadphaseB.Value)
                     .TransformBox(proxyB.AABB);
                 overlap = proxyAWorldAABB.Intersects(proxyBWorldAABB);
             }
