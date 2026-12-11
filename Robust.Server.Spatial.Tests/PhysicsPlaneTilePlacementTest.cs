@@ -14,6 +14,7 @@ public sealed class PhysicsPlaneTilePlacementTest
     [TestCase(0f, 0f)]
     [TestCase(4f, 0f)]
     [TestCase(4f, 0.6f)]
+    [TestCase(4f, MathF.PI / 2)]
     public void PlacementUsesTheSelectedPlaneForOverlappingGrids(float height, float pitch)
     {
         var simulation = RobustServerSimulation.NewSimulation().InitializeInstance();

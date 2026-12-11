@@ -15,6 +15,7 @@ public sealed class PlaneContactTests
 {
     [TestCase(0f)]
     [TestCase(0.7f)]
+    [TestCase(MathF.PI / 2)]
     public void CoincidentFixturesOnlyContactWithinTheSamePlane(float tilt)
     {
         var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
@@ -31,7 +32,7 @@ public sealed class PlaneContactTests
             return plane;
         }
 
-        PhysicsComponent Body(EntityUid plane, BodyType type)
+        Entity<PhysicsComponent> Body(EntityUid plane, BodyType type)
         {
             var body = em.SpawnAttachedTo(null, new EntityCoordinates(plane, Vector3.Zero));
             var component = em.AddComponent<PhysicsComponent>(body);
@@ -40,7 +41,7 @@ public sealed class PlaneContactTests
             physics.SetCanCollide(body, true);
             if (type == BodyType.Dynamic)
                 physics.WakeBody(body, body: component);
-            return component;
+            return (body, component);
         }
 
         var first = Plane();
@@ -49,12 +50,23 @@ public sealed class PlaneContactTests
         var onSecond = Body(second, BodyType.Static);
         var onMap = Body(map, BodyType.Static);
         var onFirst = Body(first, BodyType.Static);
-        em.System<SharedBroadphaseSystem>().FindNewContacts();
+        var broadphase = em.System<SharedBroadphaseSystem>();
+        broadphase.FindNewContacts();
         physics.CollideContacts();
-        Assert.That(onMap.ContactCount, Is.Zero);
-        Assert.That(onSecond.ContactCount, Is.Zero);
-        Assert.That(onFirst.ContactCount, Is.EqualTo(1));
-        Assert.That(moving.ContactCount, Is.EqualTo(1));
-        Assert.That(moving.Contacts.First!.Value.IsTouching, Is.True);
+        Assert.That(onMap.Comp.ContactCount, Is.Zero);
+        Assert.That(onSecond.Comp.ContactCount, Is.Zero);
+        Assert.That(onFirst.Comp.ContactCount, Is.EqualTo(1));
+        Assert.That(moving.Comp.ContactCount, Is.EqualTo(1));
+        Assert.That(moving.Comp.Contacts.First!.Value.IsTouching, Is.True);
+
+        var transform = em.System<SharedTransformSystem>();
+        transform.SetCoordinates(moving.Owner, em.GetComponent<TransformComponent>(moving.Owner),
+            new EntityCoordinates(second, Vector3.Zero), rotation: Quaternion.Identity);
+        broadphase.FindNewContacts();
+        physics.CollideContacts();
+        Assert.That(onMap.Comp.ContactCount, Is.Zero);
+        Assert.That(onFirst.Comp.ContactCount, Is.Zero);
+        Assert.That(onSecond.Comp.ContactCount, Is.EqualTo(1));
+        Assert.That(moving.Comp.Contacts.First!.Value.IsTouching, Is.True);
     }
 }
