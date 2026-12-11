@@ -705,12 +705,16 @@ namespace Robust.Client.Graphics.Clyde
             if (viewport.Eye == null || viewport.Eye.Position.MapId == MapId.Nullspace)
             {
                 if (viewport.ClearWhenMissingEye)
+                {
                     RenderInRenderTarget(viewport.RenderTarget, () => { }, viewport.ClearColor);
+                    viewport.LastInputProjection = default(ViewportInputProjection);
+                }
 
                 return;
             }
 
             using var _ = _prof.Group("Viewport");
+            ViewportInputProjection inputProjection = default;
 
             RenderInRenderTarget(viewport.RenderTarget, () =>
             {
@@ -724,6 +728,7 @@ namespace Robust.Client.Graphics.Clyde
                 // Actual code that isn't just pushing/popping renderer state so we can return safely.
 
                 CalcWorldMatrices(viewport.RenderTarget.Size, viewport.RenderScale, eye, out var proj, out var view);
+                inputProjection = ViewportInputProjection.FromView(eye.Position.MapId, viewport.Size, view);
                 SetProjViewFull(proj, view);
 
                 // Calculate world-space AABB for camera, to cull off-screen things.
@@ -804,6 +809,7 @@ namespace Robust.Client.Graphics.Clyde
 
                 _currentViewport = oldVp;
             }, viewport.ClearColor);
+            viewport.LastInputProjection = inputProjection;
         }
 
         private static Box2 GetAABB(IEye eye, Viewport viewport)

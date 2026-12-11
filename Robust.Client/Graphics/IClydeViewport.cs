@@ -76,6 +76,12 @@ namespace Robust.Client.Graphics
         MapCoordinates LocalToWorld(Vector2 point);
 
         /// <summary>
+        /// Projects a pixel using the camera that last rendered this target. Before its first render,
+        /// uses the live eye. Returns nullspace if the eye has since switched maps.
+        /// </summary>
+        MapCoordinates RenderedLocalToWorld(Vector2 point) => LocalToWorld(point);
+
+        /// <summary>
         ///     Matrix equivalent of <see cref="LocalToWorld(Vector2)"/>.
         /// </summary>
         Matrix3x2 GetWorldToLocalMatrix();

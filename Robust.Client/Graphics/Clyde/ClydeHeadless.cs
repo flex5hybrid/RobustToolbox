@@ -544,25 +544,45 @@ namespace Robust.Client.Graphics.Clyde
             public event Action<ClearCachedViewportResourcesEvent>? ClearCachedResources;
             public Color? ClearColor { get; set; } = Color.Black;
             public bool ClearWhenMissingEye { get; set; }
-            public Vector2 RenderScale { get; set; }
+            public Vector2 RenderScale { get; set; } = Vector2.One;
             public bool AutomaticRender { get; set; }
+            private ViewportInputProjection? _lastProjection;
 
             public void Render()
             {
-                // Nada
+                if (Eye != null && Eye.Position.MapId != MapId.Nullspace)
+                    _lastProjection = CurrentProjection();
+                else if (ClearWhenMissingEye)
+                    _lastProjection = default(ViewportInputProjection);
             }
 
             public MapCoordinates LocalToWorld(Vector2 point)
             {
-                return default;
+                return CurrentProjection().Project(point, Eye?.Position.MapId ?? MapId.Nullspace);
             }
 
-            public Matrix3x2 GetWorldToLocalMatrix() => default;
-
-            public Vector2 WorldToLocal(Vector2 point)
+            private ViewportInputProjection CurrentProjection()
             {
-                return default;
+                if (Eye == null)
+                    return default;
+                Eye.GetViewMatrix(out var view, RenderScale);
+                return ViewportInputProjection.FromView(Eye.Position.MapId, Size, view);
             }
+
+            public MapCoordinates RenderedLocalToWorld(Vector2 point) =>
+                (_lastProjection ?? CurrentProjection()).Project(point, Eye?.Position.MapId ?? MapId.Nullspace);
+
+            public Matrix3x2 GetWorldToLocalMatrix()
+            {
+                if (Eye == null)
+                    return Matrix3x2.Identity;
+                Eye.GetViewMatrix(out var view, RenderScale);
+                return view * Matrix3x2.CreateScale(EyeManager.PixelsPerMeter, -EyeManager.PixelsPerMeter)
+                    * Matrix3x2.CreateTranslation(Size / 2f);
+            }
+
+            public Vector2 WorldToLocal(Vector2 point) =>
+                Eye == null ? default : Vector2.Transform(point, GetWorldToLocalMatrix());
 
             public void RenderScreenOverlaysBelow(
                 IRenderHandle handle,
