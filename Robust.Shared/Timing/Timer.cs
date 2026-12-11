@@ -91,9 +91,12 @@ namespace Robust.Shared.Timing
         /// <returns>The task that can be awaited.</returns>
         public static Task Delay(int milliseconds, CancellationToken cancellationToken = default)
         {
-            var tcs = new TaskCompletionSource<object?>();
-            Spawn(milliseconds, () => tcs.SetResult(null), cancellationToken);
-            return tcs.Task;
+            if (cancellationToken.IsCancellationRequested)
+                return Task.FromCanceled(cancellationToken);
+
+            var completion = new TaskCompletionSource();
+            Spawn(milliseconds, completion.SetResult, cancellationToken);
+            return completion.Task.WaitAsync(cancellationToken);
         }
 
         /// <summary>
