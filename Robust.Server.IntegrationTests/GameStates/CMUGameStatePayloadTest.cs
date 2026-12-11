@@ -9,7 +9,7 @@ using Robust.Shared.Serialization;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
-namespace Robust.Shared.Tests.Network;
+namespace Robust.UnitTesting.Server.GameStates;
 
 public sealed class CMUGameStatePayloadTest
 {

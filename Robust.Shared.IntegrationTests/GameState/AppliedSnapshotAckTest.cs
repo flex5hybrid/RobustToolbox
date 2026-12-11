@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using System.Diagnostics.Tracing;
 using System.Numerics;
 using Robust.Client.GameStates;
 using Robust.Server.GameStates;
@@ -13,8 +14,11 @@ namespace Robust.UnitTesting.Shared.GameState;
 
 public sealed class AppliedSnapshotAckTest : RobustIntegrationTest
 {
-    [Test]
-    public async Task SlowObserverCoalescesMotionAndRecoversTheLatestPose()
+    [TestCase(1, 0)]
+    [TestCase(1, 512)]
+    [TestCase(600, 0)]
+    [TestCase(600, 32768)]
+    public async Task SlowObserverCoalescesMotionAndRecoversTheLatestPose(int actorCount, int budget)
     {
         using var server = StartServer(new ServerIntegrationOptions { Pool = false });
         using var fast = StartClient(new ClientIntegrationOptions { Pool = false });
@@ -30,17 +34,23 @@ public sealed class AppliedSnapshotAckTest : RobustIntegrationTest
             server.CfgMan.SetCVar(CVars.NetForceAckThreshold, 180);
         });
 
-        EntityUid actor = default;
-        NetEntity netActor = default;
+        var actors = new EntityUid[actorCount];
+        var netActors = new NetEntity[actorCount];
+        var slowId = Guid.Empty;
         await server.WaitPost(() =>
         {
             var map = server.System<SharedMapSystem>().CreateMap();
             var coordinates = new EntityCoordinates(map, default);
-            actor = server.EntMan.SpawnAttachedTo(null, coordinates);
-            netActor = server.EntMan.GetNetEntity(actor);
+            for (var i = 0; i < actorCount; i++)
+            {
+                actors[i] = server.EntMan.SpawnAttachedTo(null, coordinates);
+                netActors[i] = server.EntMan.GetNetEntity(actors[i]);
+            }
             Assert.That(server.PlayerMan.Sessions, Has.Length.EqualTo(2));
             foreach (var user in server.PlayerMan.Sessions)
             {
+                if (user.Name == "Slow")
+                    slowId = user.UserId.UserId;
                 var viewer = server.EntMan.SpawnAttachedTo(null, coordinates);
                 server.PlayerMan.SetAttachedEntity(user, viewer);
                 server.PlayerMan.JoinGame(user);
@@ -52,18 +62,24 @@ public sealed class AppliedSnapshotAckTest : RobustIntegrationTest
             await server.WaitRunTicks(1);
             await Task.WhenAll(fast.WaitRunTicks(1), slow.WaitRunTicks(1));
         }
-        for (var i = 0; i < 24; i++)
+        for (var i = 0; i < (actorCount == 1 ? 24 : 128); i++)
             await TickBoth();
-        await slow.WaitPost(() => Assert.That(slow.EntMan.TryGetEntity(netActor, out _), Is.True));
-        await server.WaitPost(() => server.CfgMan.SetCVar(CVars.NetPvsUnackedByteBudget, 512));
+        await slow.WaitPost(() => Assert.That(netActors.All(id => slow.EntMan.TryGetEntity(id, out _)), Is.True));
+        await server.WaitPost(() => server.CfgMan.SetCVar(CVars.NetPvsUnackedByteBudget, budget));
+        using var trace = new ObserverTrace(slowId);
 
         var deferred = 0;
         var lastWasDeferred = false;
         const int steps = 80;
         for (var i = 1; i <= steps; i++)
         {
-            var position = new Vector2(i / 128f, 0);
-            await server.WaitPost(() => server.System<SharedTransformSystem>().SetLocalPosition(actor, position));
+            var step = i;
+            await server.WaitPost(() =>
+            {
+                var transforms = server.System<SharedTransformSystem>();
+                for (var j = 0; j < actors.Length; j++)
+                    transforms.SetLocalPosition(actors[j], Position(j, step));
+            });
             await server.WaitRunTicks(1);
             await Task.WhenAll(fast.WaitRunTicks(1), slow.WaitPost(slow.NetMan.ProcessPackets));
             await server.WaitPost(() =>
@@ -79,18 +95,60 @@ public sealed class AppliedSnapshotAckTest : RobustIntegrationTest
                 lastWasDeferred = stalled.DeferredMovement;
             });
         }
-        TestContext.Out.WriteLine($"Deferred {deferred} of {steps} movement updates for the stalled observer.");
-        Assert.That(deferred, Is.GreaterThan(0));
+        TestContext.Out.WriteLine($"{actorCount} actors, budget {budget}, deferred {deferred}/{steps}, " +
+                                  $"{trace.Submitted} submissions, {trace.EncodedBytes} encoded bytes.");
+        Assert.That(deferred > 0, Is.EqualTo(budget > 0));
+        Assert.That(trace.Captured, Is.EqualTo(steps));
+        Assert.That(trace.Submitted + deferred, Is.EqualTo(steps));
+        Assert.That(trace.EncodedBytes, Is.Positive);
+        Assert.That(trace.Buffered, Is.Positive);
+        Assert.That(trace.Applied, Is.Zero);
         for (var i = 0; i < steps + 12; i++)
             await TickBoth();
         await slow.WaitPost(() =>
         {
-            var uid = slow.EntMan.GetEntity(netActor);
-            Assert.That(slow.EntMan.GetComponent<TransformComponent>(uid).LocalPosition,
-                Is.EqualTo(new Vector2(steps / 128f, 0)));
+            for (var i = 0; i < netActors.Length; i++)
+            {
+                var uid = slow.EntMan.GetEntity(netActors[i]);
+                Assert.That(slow.EntMan.GetComponent<TransformComponent>(uid).LocalPosition, Is.EqualTo(Position(i, steps)));
+            }
         });
+        Assert.That(trace.Applied, Is.Positive);
         await DisconnectClient(server, fast);
         await DisconnectClient(server, slow);
+    }
+
+    private static Vector2 Position(int actor, int step) => new((actor % 24) / 16f + step / 128f, (actor / 24) / 16f);
+
+    private sealed class ObserverTrace(Guid session) : EventListener
+    {
+        public int Captured;
+        public int Submitted;
+        public int Buffered;
+        public int Applied;
+        public long EncodedBytes;
+
+        protected override void OnEventSourceCreated(EventSource source)
+        {
+            if (source.Name == "Robust.SnapshotDelivery")
+                EnableEvents(source, EventLevel.Informational);
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs ev)
+        {
+            if (ev.Payload is not { Count: > 0 } args || args[0] is not Guid id || id != session)
+                return;
+            switch (ev.EventId)
+            {
+                case 1: Interlocked.Increment(ref Captured); break;
+                case 2:
+                    Interlocked.Increment(ref Submitted);
+                    Interlocked.Add(ref EncodedBytes, (int) args[2]!);
+                    break;
+                case 3: Interlocked.Increment(ref Buffered); break;
+                case 4: Interlocked.Increment(ref Applied); break;
+            }
+        }
     }
 
     [TestCase(true, true)]
