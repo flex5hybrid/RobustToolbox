@@ -191,11 +191,16 @@ namespace Robust.Server.Placement
 
             var mapSystem = _maps;
 
-            MapGridComponent? grid;
-
-            EntityUid gridId = coordinates.EntityId;
-            if (_entityManager.TryGetComponent(coordinates.EntityId, out grid)
-                || mapSystem.TryFindGridAt(_xformSystem.ToMapCoordinates(coordinates), out gridId, out grid))
+            var plane = _xformSystem.GetPhysicsPlane(coordinates.EntityId);
+            if (!plane.IsValid())
+                return;
+            var world = _xformSystem.ToMapCoordinates(coordinates);
+            var frame = _xformSystem.GetPhysicsPlaneFrame(plane);
+            if (!frame.TryProjectPoint(world.Position, out _))
+                return;
+            var snapped = coordinates.AlignWithClosestGridTile(searchBoxSize: 0f, entityManager: _entityManager);
+            var gridId = snapped.EntityId;
+            if (_entityManager.TryGetComponent<MapGridComponent>(gridId, out var grid))
             {
                 mapSystem.SetTile(gridId, grid, coordinates, new Tile(tileType, rotationMirroring: (byte)(direction + (mirrored ? 4 : 0))));
 
@@ -205,13 +210,10 @@ namespace Robust.Server.Placement
             else if (tileType != 0) // create a new grid
             {
                 var newGrid = mapSystem.CreateGridEntity(_xformSystem.GetMapId(coordinates));
-                var newGridXform = new Entity<TransformComponent>(
-                    newGrid.Owner,
-                    _entityManager.GetComponent<TransformComponent>(newGrid));
-
-                _xformSystem.SetWorldPosition(newGridXform, coordinates.Position - newGrid.Comp.TileSizeHalfVector); // assume bottom left tile origin
-                var tilePos = mapSystem.WorldToTile(newGrid.Owner, newGrid.Comp, coordinates.Position);
-                mapSystem.SetTile(newGrid.Owner, newGrid.Comp, tilePos, new Tile(tileType, rotationMirroring: (byte)(direction + (mirrored ? 4 : 0))));
+                // Tile (0,0) is centered on the requested point, with the grid axes inherited from the plane.
+                var local = Vector3.Transform(world.Position, _xformSystem.GetInvWorldMatrix(plane));
+                _xformSystem.SetCoordinates(newGrid.Owner, new EntityCoordinates(plane, local - newGrid.Comp.TileSizeHalfVector.WithZ()));
+                mapSystem.SetTile(newGrid, Vector2i.Zero, new Tile(tileType, rotationMirroring: (byte)(direction + (mirrored ? 4 : 0))));
 
                 var placementEraseEvent = new PlacementTileEvent(tileType, coordinates, placingUserId);
                 _entityManager.EventBus.RaiseEvent(EventSource.Local, placementEraseEvent);
@@ -245,13 +247,26 @@ namespace Robust.Server.Placement
         /// <param name="msg"></param>
         private void HandleRectRemoveReq(MsgPlacement msg)
         {
-            var centerCoords = _xformSystem.ToMapCoordinates(msg.NetCoordinates);
-            var centerPos = centerCoords.Position;
+            var center = _entityManager.GetCoordinates(msg.NetCoordinates);
+            if (!center.IsValid(_entityManager))
+                return;
+            var plane = _xformSystem.GetPhysicsPlane(center.EntityId);
+            if (!plane.IsValid() || !_xformSystem.GetPhysicsPlaneFrame(plane)
+                .TryProjectPoint(_xformSystem.ToMapCoordinates(center).Position, out var centerPos))
+                return;
 
             var box = Box2.CenteredAround(centerPos, msg.RectSize);
             var boxRotated = new Box2Rotated(box, msg.RectRotation, centerPos);
 
-            foreach (var entity in _lookup.GetEntitiesIntersecting(centerCoords.MapId, boxRotated))
+            var matches = _lookup.GetEntitiesIntersecting(plane, boxRotated);
+            var query = (lookup: _lookup, matches, boxRotated);
+            _maps.FindGridsOnPhysicsPlane(plane, boxRotated.CalcBoundingBox(), ref query,
+                static (EntityUid grid, MapGridComponent _, ref (EntityLookupSystem lookup, HashSet<EntityUid> matches, Box2Rotated boxRotated) q) =>
+                {
+                    q.lookup.GetEntitiesIntersecting(grid, q.boxRotated, q.matches);
+                    return true;
+                });
+            foreach (var entity in matches)
             {
                 if (_entityManager.Deleted(entity)
                     || _entityManager.HasComponent<MapGridComponent>(entity)

@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Maths;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
@@ -32,6 +34,8 @@ internal sealed partial class PvsSystem
         _deletedEntities.Add(meta.NetEntity);
         _deletedTick.Add(_gameTiming.CurTick);
         RemoveEntityFromChunk(ev.Entity.Owner, meta);
+        if (_planes.HasComponent(ev.Entity.Owner) && _chunkSets.ContainsKey(ev.Entity.Owner))
+            RemoveRoot(ev.Entity.Owner);
     }
 
     private void UpdatePosition(EntityUid uid, TransformComponent xform, MetaDataComponent meta, EntityUid oldParent)
@@ -46,7 +50,7 @@ internal sealed partial class PvsSystem
         if (!xform._gridInitialized)
             _transform.InitializeGridUid(uid, xform);
 
-        if (xform.GridUid == uid)
+        if (xform.GridUid == uid || _planes.HasComponent(uid))
             return;
 
         DebugTools.Assert(!HasComp<MapGridComponent>(uid));
@@ -58,10 +62,10 @@ internal sealed partial class PvsSystem
             return;
         }
 
-        if (xform.ParentUid != xform.GridUid && xform.ParentUid != xform.MapUid)
+        if (xform.ParentUid != ChunkRoot(uid, xform))
             return;
 
-        var location = new PvsChunkLocation(xform.ParentUid, GetChunkIndices(xform._localPosition));
+        var location = new PvsChunkLocation(xform.ParentUid, GetChunkIndices(xform._localPosition.XY()));
         if (meta.LastPvsLocation == location)
             return;
 
@@ -77,7 +81,7 @@ internal sealed partial class PvsSystem
         if (xform.ParentUid == EntityUid.Invalid || xform.ParentUid == uid)
             return;
 
-        var newRoot = (xform.GridUid ?? xform.MapUid);
+        var newRoot = ChunkRoot(uid, xform);
         if (newRoot == null)
         {
             AssertNullspace(xform.ParentUid);
@@ -87,7 +91,7 @@ internal sealed partial class PvsSystem
         // If directly parented to the chunk, add as a direct child.
         if (xform.ParentUid == newRoot)
         {
-            var location = new PvsChunkLocation(newRoot.Value, GetChunkIndices(xform._localPosition));
+            var location = new PvsChunkLocation(newRoot.Value, GetChunkIndices(xform._localPosition.XY()));
             AddEntityToChunk(uid, meta, location);
             return;
         }
@@ -116,5 +120,26 @@ internal sealed partial class PvsSystem
         ref var ptr = ref _metadataMemory.GetRef(meta.PvsData.Index);
         ptr.VisMask = meta.VisibilityMask;
         ptr.LifeStage = meta.EntityLifeStage;
+    }
+
+    private EntityUid? ChunkRoot(EntityUid uid, TransformComponent transform)
+    {
+        var plane = _transform.GetPhysicsPlane(uid);
+        if (!plane.IsValid())
+            return null;
+        return transform.GridUid is { } grid && _transform.GetPhysicsPlane(grid) == plane ? grid : plane;
+    }
+
+    private void RefreshPlaneMembership(EntityUid root, TransformComponent transform)
+    {
+        var meta = _metaQuery.GetComponent(root);
+        RemoveEntityFromChunk(root, meta);
+        if (transform.MapUid != root && transform.GridUid != root && !_planes.HasComponent(root))
+            HandleParentChange(root, transform, meta);
+        foreach (var child in transform._children)
+        {
+            if (_xformQuery.TryGetComponent(child, out var childTransform))
+                RefreshPlaneMembership(child, childTransform);
+        }
     }
 }

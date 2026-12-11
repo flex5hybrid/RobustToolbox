@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
@@ -67,7 +68,8 @@ internal sealed class PvsChunk
     /// <summary>
     /// The <see cref="Root"/>'s inverse world matrix.
     /// </summary>
-    public Matrix3x2 InvWorldMatrix { get; set; }
+    public Matrix4x4 InvWorldMatrix { get; set; }
+    public EntityUid Plane;
 
     // These are only used while populating the chunk. They aren't local variables because the chunks are pooled, so
     // the same chunk can be repopulated more than once.
@@ -129,7 +131,8 @@ internal sealed class PvsChunk
     /// <summary>
     /// Populates the contents of this chunk. Returns false if some error occurs (e.g., contains deleted entities).
     /// </summary>
-    public bool PopulateContents(EntityQuery<MetaDataComponent> meta, EntityQuery<TransformComponent> xform)
+    public bool PopulateContents(EntityQuery<MetaDataComponent> meta, EntityQuery<TransformComponent> xform,
+        EntityQuery<PhysicsPlaneComponent> planes)
     {
         DebugTools.AssertEqual(Contents.Count, 0);
         DebugTools.AssertEqual(_childSets.Count, 0);
@@ -167,6 +170,8 @@ internal sealed class PvsChunk
                 return false;
             }
 
+            if (planes.HasComponent(child) || childXform.GridUid == child)
+                continue;
             childMeta.LastPvsLocation = Location;
 
             if ((childMeta.Flags & MetaDataFlags.PvsPriority) == MetaDataFlags.PvsPriority)
@@ -215,6 +220,8 @@ internal sealed class PvsChunk
                         return false;
                     }
 
+                    if (planes.HasComponent(child) || childXform.GridUid == child)
+                        continue;
                     childMeta.LastPvsLocation = Location;
                     Contents.Add(new(child, childMeta));
 

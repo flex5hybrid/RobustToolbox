@@ -19,6 +19,7 @@ using Robust.Shared.GameStates;
 using Robust.Shared.Map;
 using Robust.Shared.Network;
 using Robust.Shared.Player;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Threading;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -135,6 +136,9 @@ internal sealed partial class PvsSystem : EntitySystem
 
         _eyeQuery = GetEntityQuery<EyeComponent>();
         _metaQuery = GetEntityQuery<MetaDataComponent>();
+        _planes = GetEntityQuery<PhysicsPlaneComponent>();
+        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentInit>((uid, _, _) => _changedPlanes.Add(uid));
+        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentRemove>((uid, _, _) => _changedPlanes.Add(uid));
         _xformQuery = GetEntityQuery<TransformComponent>();
 
         SubscribeLocalEvent<MapRemovedEvent>(OnMapChanged);
@@ -399,21 +403,26 @@ internal sealed partial class PvsSystem : EntitySystem
     }
 #endif
 
-    private (Vector2 worldPos, float range, EntityUid? map) CalcViewBounds(Entity<TransformComponent, EyeComponent?> eye)
+    private (Vector2 position, float range, EntityUid? plane) CalcViewBounds(Entity<TransformComponent, EyeComponent?> eye)
     {
         var size = _priorityViewSize;
+        var plane = _transform.GetPhysicsPlane(eye.Owner);
+        if (!plane.IsValid())
+            return default;
+        var frame = _transform.GetPhysicsPlaneFrame(plane);
         var worldPos = _transform.GetWorldPosition(eye.Comp1);
+        var position = Vector3.Transform(worldPos, frame.PlaneFromWorld);
 
         if (eye.Comp2 is not null)
         {
             // not using EyeComponent.Eye.Position, because it's updated only on the client's side
-            worldPos += eye.Comp2.Offset;
+            position += new Vector3(eye.Comp2.Offset, 0);
             size *= eye.Comp2.PvsScale;
         }
 
         size = Math.Max(size, 1);
 
-        return (worldPos, size / 2f, eye.Comp1.MapUid);
+        return (new Vector2(position.X, position.Y), size / 2f, plane);
     }
 
     private void CullDeletionHistoryUntil(GameTick tick)
