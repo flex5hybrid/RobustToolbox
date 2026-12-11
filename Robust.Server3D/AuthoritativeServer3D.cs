@@ -77,13 +77,9 @@ internal sealed class AuthoritativeServer3D
                 var end = timer.Elapsed;
                 TickWork.Record((end - start).TotalMilliseconds);
 
-                deadline += step;
-                if (deadline < end - step * MaxCatchUpSteps)
-                {
-                    // Preserve simulation steps and ACKs; discard excess wall-clock debt.
-                    deadline = end - step * MaxCatchUpSteps;
+                deadline = AdvanceDeadline(deadline, end, step, out var rescheduled);
+                if (rescheduled)
                     Rescheduled.Add(1);
-                }
 
                 var wait = deadline - timer.Elapsed;
                 if (wait > TimeSpan.Zero)
@@ -109,6 +105,15 @@ internal sealed class AuthoritativeServer3D
                 Console.WriteLine($"Server3D stopped at tick {_world.Tick}; players={_world.Players.Count}");
             }
         }
+    }
+
+    internal static TimeSpan AdvanceDeadline(TimeSpan previous, TimeSpan end, TimeSpan step, out bool rescheduled)
+    {
+        var next = previous + step;
+        // A deadline exactly at "end" is already due and counts towards the catch-up budget.
+        var earliest = end - step * (MaxCatchUpSteps - 1);
+        rescheduled = next < earliest;
+        return rescheduled ? earliest : next;
     }
 
     private async Task AcceptLoopAsync(CancellationToken token)
