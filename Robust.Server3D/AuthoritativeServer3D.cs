@@ -3,6 +3,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using Robust.Shared.Timing;
 using Robust.Shared3D;
 
 namespace Robust.Server3D;
@@ -49,42 +50,10 @@ internal sealed class AuthoritativeServer3D
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var acceptTask = AcceptLoopAsync(lifetime.Token);
-        var timer = Stopwatch.StartNew();
-        var deadline = timer.Elapsed;
-        var step = TimeSpan.FromSeconds(AuthoritativeWorld3D.FixedDelta);
-
         try
         {
-            while (!lifetime.IsCancellationRequested && (tickLimit is null || _world.Tick < tickLimit))
-            {
-                var start = timer.Elapsed;
-                TickLate.Record(Math.Max(0, (start - deadline).TotalMilliseconds));
-                if (acceptTask.IsCompleted)
-                    await acceptTask;
-
-                AdmitConnections(lifetime.Token);
-                UpdateClients();
-                _world.Step();
-
-                if (_world.Tick % SnapshotIntervalTicks == 0 && _clients.Count > 0)
-                {
-                    var snapshot = ClientConnection3D.EncodeLine(_world.CreateSnapshot());
-                    SnapshotBytes.Record(snapshot.Length);
-                    foreach (var client in _clients.Values)
-                        client.PublishSnapshot(snapshot);
-                }
-
-                var end = timer.Elapsed;
-                TickWork.Record((end - start).TotalMilliseconds);
-
-                deadline = AdvanceDeadline(deadline, end, step, out var rescheduled);
-                if (rescheduled)
-                    Rescheduled.Add(1);
-
-                var wait = deadline - timer.Elapsed;
-                if (wait > TimeSpan.Zero)
-                    await Task.Delay(wait, lifetime.Token);
-            }
+            await Task.Factory.StartNew(() => RunSimulation(tickLimit, acceptTask, lifetime.Token),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -103,6 +72,48 @@ internal sealed class AuthoritativeServer3D
                     socket.Dispose();
                 await Task.WhenAll(_clients.Values.Select(static c => c.Completion));
                 Console.WriteLine($"Server3D stopped at tick {_world.Tick}; players={_world.Players.Count}");
+            }
+        }
+    }
+
+    private void RunSimulation(int? tickLimit, Task acceptTask, CancellationToken token)
+    {
+        using var sleeper = PrecisionSleep.Create();
+        var timer = Stopwatch.StartNew();
+        var deadline = timer.Elapsed;
+        var step = TimeSpan.FromSeconds(AuthoritativeWorld3D.FixedDelta);
+        while (!token.IsCancellationRequested && (tickLimit is null || _world.Tick < tickLimit))
+        {
+            var start = timer.Elapsed;
+            TickLate.Record(Math.Max(0, (start - deadline).TotalMilliseconds));
+            if (acceptTask.IsCompleted)
+                acceptTask.GetAwaiter().GetResult();
+
+            AdmitConnections(token);
+            UpdateClients();
+            _world.Step();
+            if (_world.Tick % SnapshotIntervalTicks == 0 && _clients.Count > 0)
+            {
+                var snapshot = ClientConnection3D.EncodeLine(_world.CreateSnapshot());
+                SnapshotBytes.Record(snapshot.Length);
+                foreach (var client in _clients.Values)
+                    client.PublishSnapshot(snapshot);
+            }
+
+            var end = timer.Elapsed;
+            TickWork.Record((end - start).TotalMilliseconds);
+            deadline = AdvanceDeadline(deadline, end, step, out var rescheduled);
+            if (rescheduled)
+                Rescheduled.Add(1);
+
+            // Socket I/O uses the thread pool. The simulation owns its timer and waits at
+            // most one step before observing cancellation, without occupying a pool worker.
+            TimeSpan wait;
+            while ((wait = deadline - timer.Elapsed) > TimeSpan.Zero && !token.IsCancellationRequested)
+            {
+                if (sleeper is PrecisionSleepUniversal && wait < TimeSpan.FromMilliseconds(1))
+                    wait = TimeSpan.FromMilliseconds(1);
+                sleeper.Sleep(wait);
             }
         }
     }
