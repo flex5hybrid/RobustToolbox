@@ -137,8 +137,7 @@ internal sealed partial class PvsSystem : EntitySystem
         _eyeQuery = GetEntityQuery<EyeComponent>();
         _metaQuery = GetEntityQuery<MetaDataComponent>();
         _planes = GetEntityQuery<PhysicsPlaneComponent>();
-        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentInit>((uid, _, _) => _changedPlanes.Add(uid));
-        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentRemove>((uid, _, _) => _changedPlanes.Add(uid));
+        SubscribeLocalEvent<PhysicsPlaneChangedEvent>(change => _changedPlanes.Add(change.Plane));
         _xformQuery = GetEntityQuery<TransformComponent>();
 
         SubscribeLocalEvent<MapRemovedEvent>(OnMapChanged);

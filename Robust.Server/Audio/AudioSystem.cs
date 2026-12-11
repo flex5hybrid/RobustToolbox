@@ -103,7 +103,7 @@ public sealed partial class AudioSystem : SharedAudioSystem
 
         var entity = SetupAudio(specifier, audioParams);
         // Move it after setting it up
-        XformSystem.SetCoordinates(entity, new EntityCoordinates(uid, Vector2.Zero));
+        XformSystem.SetCoordinates(entity, new EntityCoordinates(uid, Vector3.Zero));
 
         // TODO AUDIO
         // Add methods that allow for custom audio range.
@@ -124,7 +124,7 @@ public sealed partial class AudioSystem : SharedAudioSystem
             return null;
 
         var entity = SetupAudio(specifier, audioParams);
-        XformSystem.SetCoordinates(entity, new EntityCoordinates(uid, Vector2.Zero));
+        XformSystem.SetCoordinates(entity, new EntityCoordinates(uid, Vector3.Zero));
 
         return (entity, entity.Comp);
     }

@@ -10,3 +10,5 @@ namespace Robust.Shared.Physics.Components;
 [RegisterComponent, NetworkedComponent]
 public sealed partial class PhysicsPlaneComponent : Component;
 
+internal readonly record struct PhysicsPlaneChangedEvent(EntityUid Plane, bool Active);
+

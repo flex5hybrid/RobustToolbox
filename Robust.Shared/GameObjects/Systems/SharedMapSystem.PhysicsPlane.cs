@@ -12,8 +12,8 @@ public abstract partial class SharedMapSystem
     {
         if (!_xformQuery.TryGetComponent(plane, out var planeXform) || planeXform.MapUid is not {} map)
             return;
-        if (includeMap && map == plane && _gridQuery.TryGetComponent(map, out var mapGrid) &&
-            !callback(map, mapGrid, ref state))
+        if (includeMap && _gridQuery.TryGetComponent(plane, out var mapGrid) &&
+            !callback(plane, mapGrid, ref state))
             return;
         if (!_gridTreeQuery.TryGetComponent(map, out var tree))
             return;
@@ -24,7 +24,7 @@ public abstract partial class SharedMapSystem
             TState state, GridCallback<TState> callback) q, DynamicTree.Proxy proxy) =>
         {
             var data = q.tree.Tree.GetUserData(proxy);
-            if (q.transforms.GetPhysicsPlane(data.Uid) != q.plane)
+            if (data.Uid == q.plane || q.transforms.GetPhysicsPlane(data.Uid) != q.plane)
                 return true;
             if (!q.transforms.TryGetPhysicsPlaneMatrix(data.Uid, out var matrix) ||
                 !matrix.TransformBox(data.Grid.LocalAABB).Intersects(q.bounds))

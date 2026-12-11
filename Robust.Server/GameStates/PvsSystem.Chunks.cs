@@ -148,7 +148,7 @@ internal sealed partial class PvsSystem
 
     private void AddVisibleRoot(EntityUid root, Box2 localBounds, HashSet<PvsChunk> chunks)
     {
-        var indices = new ChunkIndicesEnumerator(localBounds, ChunkSize);
+        var indices = new ChunkIndicesEnumerator(localBounds, ChunkEntitySystem.ChunkSize);
         while (indices.MoveNext(out var index))
         {
             if (!_chunks.TryGetValue(new PvsChunkLocation(root, index.Value), out var chunk))

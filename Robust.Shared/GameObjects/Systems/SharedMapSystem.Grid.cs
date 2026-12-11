@@ -262,10 +262,11 @@ public abstract partial class SharedMapSystem
 
         if (xform.MapUid != null &&
             xform.ParentUid != xform.MapUid &&
+            !HasComp<PhysicsPlaneComponent>(xform.ParentUid) &&
             meta.EntityLifeStage < EntityLifeStage.Terminating &&
             _netManager.IsServer)
         {
-            Log.Error($"Grid {ToPrettyString(uid, meta)} is parented to {ToPrettyString(xform._parent)} which is not a map.  y'all need jesus. {Environment.StackTrace}");
+            Log.Error($"Grid {ToPrettyString(uid, meta)} must be parented to a map or a physics plane.");
             return;
         }
 
@@ -578,8 +579,8 @@ public abstract partial class SharedMapSystem
 
         component.LastTileModifiedTick = curTick;
 
-        if (xform.MapUid != null && xform.MapUid != uid)
-            _transform.SetParent(uid, xform, xform.MapUid.Value);
+        if (xform.MapUid is {} map && map != uid && !HasComp<PhysicsPlaneComponent>(xform.ParentUid))
+            _transform.SetParent(uid, xform, map);
 
         if (!_mapQuery.HasComponent(uid))
         {

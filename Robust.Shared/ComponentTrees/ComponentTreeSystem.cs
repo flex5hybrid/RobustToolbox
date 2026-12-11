@@ -70,8 +70,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
         SubscribeLocalEvent<MapCreatedEvent>(MapManagerOnMapCreated);
         SubscribeLocalEvent<GridInitializeEvent>(MapManagerOnGridCreated);
-        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentStartup>(OnPlaneStartup);
-        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentRemove>(OnPlaneRemoved);
+        SubscribeLocalEvent<PhysicsPlaneChangedEvent>(OnPlaneChanged);
 
         // Yipeee point light
         if (!typeof(TComp).IsAbstract)
@@ -192,14 +191,12 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
         EnsureComp<TTreeComp>(ev.EntityUid);
     }
 
-    private void OnPlaneStartup(EntityUid uid, PhysicsPlaneComponent component, ComponentStartup args)
+    private void OnPlaneChanged(PhysicsPlaneChangedEvent change)
     {
-        EnsureComp<TTreeComp>(uid);
-        QueuePlaneSubtree(uid);
+        if (change.Active)
+            EnsureComp<TTreeComp>(change.Plane);
+        QueuePlaneSubtree(change.Plane);
     }
-
-    private void OnPlaneRemoved(EntityUid uid, PhysicsPlaneComponent component, ComponentRemove args)
-        => QueuePlaneSubtree(uid);
 
     private void QueuePlaneSubtree(EntityUid uid)
     {

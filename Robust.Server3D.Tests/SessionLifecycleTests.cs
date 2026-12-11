@@ -33,8 +33,8 @@ public sealed class SessionLifecycleTests
     public async Task ReconnectedPlayerStartsWithFreshInputsAfterServerPause()
     {
         var world = Encoding.UTF8.GetBytes("""{"version":1,"name":"fixture","spawns":[[0,0,1]],"objects":[]}""");
-        var identity = WorldResourceIdentity3D.Create("Worlds/fixture.json", world);
-        var server = new AuthoritativeServer3D(0, WorldDefinition3DLoader.Load(world), identity);
+        var package = WorldPackage3D.Load("Worlds/fixture.json", _ => world);
+        var server = new AuthoritativeServer3D(0, package);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = limit.Token;
         var injected = 0;
@@ -123,7 +123,7 @@ public sealed class SessionLifecycleTests
         var accepted = await listener.AcceptTcpClientAsync(limit.Token);
         await connect;
         accepted.SendBufferSize = 4096;
-        var session = new ClientConnection3D(accepted, new HelloMessage3D { WorldResource = "world", WorldSha256 = "sha" }, limit.Token);
+        var session = new ClientConnection3D(accepted, new HelloMessage3D(), limit.Token);
         var payload = new byte[512 * 1024];
         var refs = (new WeakReference(session), new WeakReference(payload));
         session.PublishSnapshot(payload);

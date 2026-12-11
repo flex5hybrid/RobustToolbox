@@ -125,6 +125,8 @@ public sealed partial class EntityLookupSystem : EntitySystem
         SubscribeLocalEvent<BroadphaseComponent, ComponentInit>(OnBroadphaseInit);
         SubscribeLocalEvent<GridAddEvent>(OnGridAdd);
         SubscribeLocalEvent<PhysicsPlaneComponent, ComponentAdd>(OnPhysicsPlaneAdd);
+        SubscribeLocalEvent<PhysicsPlaneComponent, ComponentStartup>((uid, _, _) =>
+            RaiseLocalEvent(new PhysicsPlaneChangedEvent(uid, true)));
         SubscribeLocalEvent<PhysicsPlaneComponent, ComponentRemove>(OnPhysicsPlaneRemove);
         SubscribeLocalEvent<MapCreatedEvent>(OnMapChange);
 
@@ -241,11 +243,12 @@ public sealed partial class EntityLookupSystem : EntitySystem
 
     private void OnPhysicsPlaneRemove(Entity<PhysicsPlaneComponent> plane, ref ComponentRemove args)
     {
-        if (TerminatingOrDeleted(plane.Owner) || _mapQuery.HasComp(plane.Owner) || _gridQuery.HasComp(plane.Owner))
-            return;
-
-        RemComp<BroadphaseComponent>(plane.Owner);
-        FindAndAddToEntityTree(plane.Owner);
+        if (!TerminatingOrDeleted(plane.Owner) && !_mapQuery.HasComp(plane.Owner) && !_gridQuery.HasComp(plane.Owner))
+        {
+            RemComp<BroadphaseComponent>(plane.Owner);
+            FindAndAddToEntityTree(plane.Owner);
+        }
+        RaiseLocalEvent(new PhysicsPlaneChangedEvent(plane.Owner, false));
     }
 
     private void OnGridAdd(GridAddEvent ev)

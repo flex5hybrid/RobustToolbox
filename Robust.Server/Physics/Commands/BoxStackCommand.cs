@@ -36,7 +36,7 @@ public sealed partial class BoxStackCommand : IConsoleCommand
         var physSystem = _entManager.System<SharedPhysicsSystem>();
         physSystem.SetGravity(new Vector2(0f, -9.8f));
 
-        var groundUid = _entManager.Spawn(null, new MapCoordinates(0, 0, mapId));
+        var groundUid = _entManager.Spawn(null, new MapCoordinates(0, 0, 0, mapId));
         var ground = _entManager.AddComponent<PhysicsComponent>(groundUid);
         var groundManager = _entManager.EnsureComponent<FixturesComponent>(groundUid);
 
@@ -60,7 +60,7 @@ public sealed partial class BoxStackCommand : IConsoleCommand
                 var x = 0.0f;
 
                 var boxUid = _entManager.Spawn(null,
-                    new MapCoordinates(new Vector2(xs[j] + x, 0.55f + 2.1f * i), mapId));
+                    new MapCoordinates(new Vector3(xs[j] + x, 0.55f + 2.1f * i, 0), mapId));
                 var box = _entManager.AddComponent<PhysicsComponent>(boxUid);
                 var manager = _entManager.EnsureComponent<FixturesComponent>(boxUid);
 

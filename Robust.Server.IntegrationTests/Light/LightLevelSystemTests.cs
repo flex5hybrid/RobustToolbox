@@ -166,9 +166,10 @@ public sealed class LightLevelSystemTests
         var first = Plane();
         var second = Plane();
         var lamp = AddLight(sim, map.MapId, Vector2.Zero, castShadows: true);
-        transforms.SetCoordinates(lamp, new EntityCoordinates(first, Vector3.Zero));
+        transforms.SetCoordinates(lamp, entities.GetComponent<TransformComponent>(lamp),
+            new EntityCoordinates(first, Vector3.Zero), rotation: Quaternion.Identity);
         var sample = new EntityCoordinates(first, new Vector3(4, 0, 0));
-        var wall = entities.Spawn(null, new EntityCoordinates(second, new Vector3(2, 0, 0)));
+        var wall = entities.SpawnAttachedTo(null, new EntityCoordinates(second, new Vector3(2, 0, 0)));
         entities.AddComponent<OccluderComponent>(wall);
         Assert.That(levels.TryCalculateLightLevel(sample, out var lit), Is.True);
         Assert.That(lit, Is.GreaterThan(.01f));

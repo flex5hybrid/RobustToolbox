@@ -7,6 +7,10 @@ on:
       - '.github/workflows/spatial3d.yml'
       - 'Robust.Client3D*/**'
       - 'Robust.Server3D*/**'
+      - 'Robust.Server.Spatial.Tests/**'
+      - 'Robust.Server/**'
+      - 'Robust.Server.Testing/**'
+      - 'Robust.Shared/**'
       - 'Robust.Shared3D/**'
       - 'Robust.Shared.Maths*/**'
       - 'Robust.Shared/GameObjects/**'
@@ -39,7 +43,9 @@ jobs:
       - uses: actions/setup-dotnet@v4.1.0
         with:
           dotnet-version: 10.0.x
+      - run: dotnet build Robust.Shared -c Release
       - run: dotnet test Robust.Shared.Maths3D.Tests -c Release
+      - run: dotnet test Robust.Server.Spatial.Tests -c Release
       - run: dotnet test Robust.Client3D.Tests -c Release
       - run: dotnet test Robust.Server3D.Tests -c Release
 

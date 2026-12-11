@@ -213,7 +213,8 @@ namespace Robust.Server.Placement
                 var newGrid = mapSystem.CreateGridEntity(_xformSystem.GetMapId(coordinates));
                 // Tile (0,0) is centered on the requested point, with the grid axes inherited from the plane.
                 var local = Vector3.Transform(world.Position, _xformSystem.GetInvWorldMatrix(plane));
-                _xformSystem.SetCoordinates(newGrid.Owner, new EntityCoordinates(plane, local - newGrid.Comp.TileSizeHalfVector.WithZ()));
+                _xformSystem.SetCoordinates(newGrid.Owner, _entityManager.GetComponent<TransformComponent>(newGrid.Owner),
+                    new EntityCoordinates(plane, local - newGrid.Comp.TileSizeHalfVector.WithZ()), rotation: Quaternion.Identity);
                 mapSystem.SetTile(newGrid, Vector2i.Zero, new Tile(tileType, rotationMirroring: (byte)(direction + (mirrored ? 4 : 0))));
 
                 var placementEraseEvent = new PlacementTileEvent(tileType, coordinates, placingUserId);
