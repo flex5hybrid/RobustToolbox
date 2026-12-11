@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using Robust.Shared.GameObjects;
@@ -133,11 +132,13 @@ public sealed partial class PhysicsSystem
     internal void UpdateIsTouching(List<Contact> toUpdate)
     {
         var xformQuery = GetEntityQuery<TransformComponent>();
-        var contacts = ArrayPool<Contact>.Shared.Rent(toUpdate.Count);
-        var index = 0;
+        // The input is the reset's scratch list. Compact accepted contacts in first-seen order
+        // before firing collision events, which may change the live body contact lists.
+        var accepted = 0;
 
-        foreach (var contact in toUpdate)
+        for (var i = 0; i < toUpdate.Count; i++)
         {
+            var contact = toUpdate[i];
             Fixture fixtureA = contact.FixtureA!;
             Fixture fixtureB = contact.FixtureB!;
             int indexA = contact.ChildIndexA;
@@ -221,14 +222,17 @@ public sealed partial class PhysicsSystem
             }
 
             if (overlap)
-                contacts[index++] = contact;
+                toUpdate[accepted++] = contact;
             else
                 contact.IsTouching = false;
         }
 
-        for (var i = 0; i < index; i++)
+        for (var i = 0; i < accepted; i++)
         {
-            var contact = contacts[i];
+            var contact = toUpdate[i];
+            // An earlier contact's callback can destroy this one after the broadphase check.
+            if ((contact.Flags & (ContactFlags.Deleting | ContactFlags.Deleted)) != 0)
+                continue;
             var uidA = contact.EntityA;
             var uidB = contact.EntityB;
             var bodyATransform = GetPhysicsTransform(uidA, xformQuery.GetComponent(uidA));
@@ -249,8 +253,6 @@ public sealed partial class PhysicsSystem
             RunContactEvents(Contact.GetContactStatus(contact, wasTouching), contact, points);
         }
 
-        Array.Clear(contacts, 0, index);
-        ArrayPool<Contact>.Shared.Return(contacts);
     }
 }
 
