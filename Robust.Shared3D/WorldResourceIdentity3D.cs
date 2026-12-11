@@ -61,4 +61,29 @@ public readonly record struct WorldResourceIdentity3D(
 
         return fullPath;
     }
+
+    public static string ResolveModelUri(string modelPath, string uri)
+    {
+        if (string.IsNullOrWhiteSpace(uri) || uri.IndexOfAny(['?', '#']) >= 0)
+            throw new ArgumentException($"Expected a local resource URI in model '{modelPath}'.", nameof(uri));
+
+        var relative = Uri.UnescapeDataString(uri).Replace('\\', '/');
+        if (relative.StartsWith('/') || relative.Contains(':') || relative.Contains('\0'))
+            throw new ArgumentException($"Expected a relative resource URI in model '{modelPath}'.", nameof(uri));
+
+        var directory = NormalizeResourcePath(modelPath).Split('/').ToList();
+        directory.RemoveAt(directory.Count - 1);
+        foreach (var part in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".")
+                continue;
+            if (part != "..")
+                directory.Add(part);
+            else if (directory.Count > 0)
+                directory.RemoveAt(directory.Count - 1);
+            else
+                throw new ArgumentException($"Resource URI '{uri}' in model '{modelPath}' escapes its package.");
+        }
+        return NormalizeResourcePath(string.Join('/', directory));
+    }
 }

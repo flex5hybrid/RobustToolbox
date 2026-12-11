@@ -24,8 +24,8 @@ public sealed class NetworkLoopTests
     public async Task ServerPublishesAppliedInputsWhileOtherClientsAreIdle(int count, int minimumTicks)
     {
         var world = Encoding.UTF8.GetBytes("""{"version":1,"name":"fixture","spawns":[[0,0,1]],"objects":[]}""");
-        var identity = WorldResourceIdentity3D.Create("Worlds/fixture.json", world);
-        var server = new AuthoritativeServer3D(0, WorldDefinition3DLoader.Load(world), identity);
+        var package = WorldPackage3D.Load("Worlds/fixture.json", _ => world);
+        var server = new AuthoritativeServer3D(0, package);
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(minimumTicks > 0 ? 180 : 15));
         var token = lifetime.Token;
         var samples = new List<double>();
@@ -70,7 +70,7 @@ public sealed class NetworkLoopTests
             var first = await reader.ReadLineAsync(token);
             Assert.That(NetworkProtocol3D.ReadKind(first!), Is.EqualTo("hello"));
             var hello = NetworkProtocol3D.Deserialize<HelloMessage3D>(first!)!;
-            Assert.That(hello.WorldSha256, Is.EqualTo(identity.Sha256));
+            Assert.That(hello.Manifest!.ContentSha256, Is.EqualTo(package.Manifest.ContentSha256));
             Assert.That(hello.ProtocolVersion, Is.EqualTo(NetworkProtocol3D.Version));
 
             // Split the first UTF-8 frame and coalesce the remaining frames in the next socket write.

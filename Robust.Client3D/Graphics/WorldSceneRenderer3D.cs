@@ -8,10 +8,15 @@ namespace Robust.Client3D.Graphics;
 
 public sealed class WorldSceneRenderer3D : IDisposable
 {
-    private readonly Dictionary<string, GpuMesh3D> _meshes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, GpuMesh3D> _meshes = new(StringComparer.Ordinal);
     private bool _disposed;
 
     public WorldSceneRenderer3D(WorldDefinition3D definition)
+        : this(definition, path => File.ReadAllBytes(WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, path)))
+    {
+    }
+
+    internal WorldSceneRenderer3D(WorldDefinition3D definition, Func<string, byte[]> readResource)
     {
         ArgumentNullException.ThrowIfNull(definition);
 
@@ -22,7 +27,7 @@ public sealed class WorldSceneRenderer3D : IDisposable
                 if (worldObject.ModelPath is null || _meshes.ContainsKey(worldObject.ModelPath))
                     continue;
 
-                var asset = LoadMesh(worldObject.ModelPath);
+                var asset = LoadMesh(worldObject.ModelPath, readResource);
                 var gpuMesh = new GpuMesh3D(asset.Mesh, asset.Material);
                 _meshes.Add(worldObject.ModelPath, gpuMesh);
                 Console.WriteLine(
@@ -59,30 +64,13 @@ public sealed class WorldSceneRenderer3D : IDisposable
         _disposed = true;
     }
 
-    private static LoadedMeshAsset3D LoadMesh(string resourcePath)
+    private static LoadedMeshAsset3D LoadMesh(string normalized, Func<string, byte[]> readResource)
     {
-        var normalized = WorldResourceIdentity3D.NormalizeResourcePath(resourcePath);
-        var fullPath = WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, normalized);
-        var bytes = File.ReadAllBytes(fullPath);
-        var extension = Path.GetExtension(fullPath);
+        var bytes = readResource(normalized);
+        var extension = Path.GetExtension(normalized);
 
-        byte[] ResolveExternalResource(string uri)
-        {
-            if (string.IsNullOrWhiteSpace(uri))
-                throw new InvalidOperationException($"Model '{normalized}' references an empty external resource URI.");
-            if (Uri.TryCreate(uri, UriKind.Absolute, out _))
-                throw new NotSupportedException($"Model '{normalized}' cannot load an absolute external resource URI.");
-
-            var modelDirectory = Path.GetDirectoryName(fullPath)
-                                 ?? throw new InvalidOperationException($"Model '{normalized}' has no directory.");
-            var relativeDirectory = Path.GetRelativePath(AppContext.BaseDirectory, modelDirectory)
-                .Replace('\\', '/');
-            var combinedResource = relativeDirectory == "."
-                ? uri
-                : $"{relativeDirectory}/{uri}";
-            var resourceFullPath = WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, combinedResource);
-            return File.ReadAllBytes(resourceFullPath);
-        }
+        byte[] ResolveExternalResource(string uri) =>
+            readResource(WorldResourceIdentity3D.ResolveModelUri(normalized, uri));
 
         if (extension.Equals(".gltf", StringComparison.OrdinalIgnoreCase))
         {

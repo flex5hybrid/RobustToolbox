@@ -13,12 +13,7 @@
     <ProjectReference Include="..\Robust.Shared3D\Robust.Shared3D.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Content Include="..\Robust.Shared3D\Worlds\**\*.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>Worlds\%(RecursiveDir)%(Filename)%(Extension)</Link>
-    </Content>
-  </ItemGroup>
+  <Import Project="..\MSBuild\Robust.WorldAssets3D.targets" />
 
   <Import Project="..\MSBuild\Robust.Properties.targets" />
 </Project>

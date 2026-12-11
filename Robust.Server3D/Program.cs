@@ -18,12 +18,8 @@ internal static class Program
             var tickLimit = ReadInteger(args, "--ticks=", 0);
             var worldResource = WorldResourceIdentity3D.NormalizeResourcePath(
                 ReadString(args, "--world=", DefaultWorldResource));
-            var worldPath = WorldResourceIdentity3D.ResolveUnderRoot(
-                AppContext.BaseDirectory,
-                worldResource);
-            var worldBytes = File.ReadAllBytes(worldPath);
-            var worldIdentity = WorldResourceIdentity3D.Create(worldResource, worldBytes);
-            var worldDefinition = WorldDefinition3DLoader.Load(worldBytes);
+            var package = WorldPackage3D.Load(worldResource, path =>
+                File.ReadAllBytes(WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, path)));
 
             using var cancellation = new CancellationTokenSource();
             Console.CancelKeyPress += (_, eventArgs) =>
@@ -32,7 +28,7 @@ internal static class Program
                 cancellation.Cancel();
             };
 
-            var server = new AuthoritativeServer3D(port, worldDefinition, worldIdentity);
+            var server = new AuthoritativeServer3D(port, package);
             await server.RunAsync(tickLimit > 0 ? tickLimit : null, cancellation.Token);
             return 0;
         }

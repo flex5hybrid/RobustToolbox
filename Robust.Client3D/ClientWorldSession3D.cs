@@ -1,36 +1,41 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using Robust.Client3D.Graphics;
 using Robust.Shared3D;
 
 namespace Robust.Client3D;
 
-internal sealed record ClientWorldSession3D(
-    WorldDefinition3D Definition,
-    WorldResourceIdentity3D Identity,
-    string FullPath)
+internal sealed class ClientWorldSession3D
 {
-    public static ClientWorldSession3D LoadAndVerify(
-        string resourcePath,
-        string expectedSha256)
+    private readonly Dictionary<string, byte[]> _assets;
+
+    public WorldDefinition3D Definition { get; }
+
+    private ClientWorldSession3D(WorldDefinition3D definition, Dictionary<string, byte[]> assets)
     {
-        if (string.IsNullOrWhiteSpace(expectedSha256))
-            throw new ArgumentException("Expected world SHA-256 cannot be empty.", nameof(expectedSha256));
+        Definition = definition;
+        _assets = assets;
+    }
 
-        var normalized = WorldResourceIdentity3D.NormalizeResourcePath(resourcePath);
-        var fullPath = WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, normalized);
-        var bytes = File.ReadAllBytes(fullPath);
-        var identity = WorldResourceIdentity3D.Create(normalized, bytes);
-
-        if (!string.Equals(identity.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+    public static ClientWorldSession3D LoadAndVerify(string resourceRoot, WorldDependencyManifest3D expected)
+    {
+        var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var package = WorldPackage3D.Load(expected.World.Path, path =>
         {
-            throw new InvalidOperationException(
-                $"3D world hash mismatch for '{identity.ResourcePath}': " +
-                $"server={expectedSha256}, client={identity.Sha256}.");
-        }
+            var bytes = File.ReadAllBytes(WorldResourceIdentity3D.ResolveUnderRoot(resourceRoot, path));
+            if (path != expected.World.Path)
+                assets.Add(path, bytes);
+            return bytes;
+        }, expected);
+        return new ClientWorldSession3D(package.Definition, assets);
+    }
 
-        return new ClientWorldSession3D(
-            WorldDefinition3DLoader.Load(bytes),
-            identity,
-            fullPath);
+    public WorldSceneRenderer3D CreateRenderer()
+    {
+        // Upload the exact bytes verified during the handshake. Drop CPU copies after GPU upload.
+        var renderer = new WorldSceneRenderer3D(Definition, path => _assets[path]);
+        _assets.Clear();
+        return renderer;
     }
 }

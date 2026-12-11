@@ -101,7 +101,7 @@ public sealed class GlbStaticMeshLoader3DTests
             Throws.TypeOf<InvalidOperationException>());
     }
 
-    private static byte[] BuildGlb(string json, byte[] binary)
+    internal static byte[] BuildGlb(string json, byte[] binary)
     {
         var jsonBytes = Encoding.UTF8.GetBytes(json);
         var paddedJsonLength = Align4(jsonBytes.Length);

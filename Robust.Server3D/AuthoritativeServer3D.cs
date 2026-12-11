@@ -28,16 +28,16 @@ internal sealed class AuthoritativeServer3D
     private readonly Channel<TcpClient> _accepted = Channel.CreateBounded<TcpClient>(
         new BoundedChannelOptions(AdmissionsPerTick * 2) { SingleReader = true, SingleWriter = true });
     private readonly AuthoritativeWorld3D _world;
-    private readonly WorldResourceIdentity3D _worldIdentity;
+    private readonly WorldDependencyManifest3D _manifest;
     private int _nextPlayerId;
 
     internal IPEndPoint LocalEndpoint => (IPEndPoint) _listener.LocalEndpoint;
 
-    public AuthoritativeServer3D(int port, WorldDefinition3D worldDefinition, WorldResourceIdentity3D worldIdentity)
+    public AuthoritativeServer3D(int port, WorldPackage3D package)
     {
         _listener = new TcpListener(IPAddress.Loopback, port);
-        _world = new AuthoritativeWorld3D(worldDefinition);
-        _worldIdentity = worldIdentity;
+        _world = new AuthoritativeWorld3D(package.Definition);
+        _manifest = package.Manifest;
     }
 
     public async Task RunAsync(int? tickLimit, CancellationToken cancellationToken)
@@ -45,7 +45,7 @@ internal sealed class AuthoritativeServer3D
         _listener.Start();
         var endpoint = LocalEndpoint;
         Console.WriteLine($"Server3D listening on {endpoint.Address}:{endpoint.Port}");
-        Console.WriteLine($"World: {_world.Definition?.Name} ({_worldIdentity.ResourcePath}, sha256={_worldIdentity.Sha256})");
+        Console.WriteLine($"World: {_world.Definition?.Name} ({_manifest.World.Path}, contentSha256={_manifest.ContentSha256})");
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var acceptTask = AcceptLoopAsync(lifetime.Token);
@@ -152,8 +152,7 @@ internal sealed class AuthoritativeServer3D
             {
                 PlayerId = id,
                 FixedDelta = AuthoritativeWorld3D.FixedDelta,
-                WorldResource = _worldIdentity.ResourcePath,
-                WorldSha256 = _worldIdentity.Sha256,
+                Manifest = _manifest,
             };
             _clients.Add(id, new ClientConnection3D(socket, hello, token));
             _world.AddPlayer(id);

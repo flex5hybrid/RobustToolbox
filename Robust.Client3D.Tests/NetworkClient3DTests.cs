@@ -20,7 +20,8 @@ public sealed class NetworkClient3DTests
         var stream = peer.GetStream();
         var frame = new StringBuilder().AppendLine(NetworkProtocol3D.Serialize(new HelloMessage3D
         {
-            WorldResource = "world", WorldSha256 = "sha", PlayerId = 7
+            Manifest = WorldPackage3D.Load("world", _ => """{"version":1,"spawns":[[0,0,1]]}"""u8.ToArray()).Manifest,
+            PlayerId = 7
         }));
         for (var tick = 1; tick <= 120; tick++)
             frame.AppendLine(NetworkProtocol3D.Serialize(new SnapshotMessage3D { ServerTick = tick, Players = [] }));

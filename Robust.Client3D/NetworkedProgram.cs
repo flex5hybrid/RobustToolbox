@@ -82,7 +82,7 @@ internal static class NetworkedProgram
         ClientWorldSession3D worldSession;
         try
         {
-            worldSession = ClientWorldSession3D.LoadAndVerify(network.WorldResource, network.WorldSha256);
+            worldSession = ClientWorldSession3D.LoadAndVerify(AppContext.BaseDirectory, network.Manifest);
         }
         catch (Exception exception)
         {
@@ -95,8 +95,8 @@ internal static class NetworkedProgram
             $"Connected to Server3D at {host}:{port} as player {network.PlayerId}; " +
             $"fixedDelta={network.FixedDelta:F6}");
         Console.WriteLine(
-            $"World loaded: {worldDefinition.Name} ({worldSession.Identity.ResourcePath}, " +
-            $"sha256={worldSession.Identity.Sha256})");
+            $"World loaded: {worldDefinition.Name} ({network.Manifest.World.Path}, " +
+            $"contentSha256={network.Manifest.ContentSha256})");
 
         if (!SDL.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO | SDL.SDL_InitFlags.SDL_INIT_EVENTS))
         {
@@ -175,7 +175,7 @@ internal static class NetworkedProgram
 
             GL.UseProgram(program);
             GL.Uniform1(shader.BaseColorTexture, 0);
-            worldRenderer = new WorldSceneRenderer3D(worldDefinition);
+            worldRenderer = worldSession.CreateRenderer();
 
             var interactive = frameLimit is null && !autoPlay;
             if (interactive && !SDL.SDL_SetWindowRelativeMouseMode(window, true))
