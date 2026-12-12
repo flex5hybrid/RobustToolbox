@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Stopwatch = System.Diagnostics.Stopwatch;
@@ -169,6 +170,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         public readonly List<long> Alloc = new();
         public readonly List<int> Applied = new(), Predicted = new();
         public bool Recording;
+        public Action? SampleTick;
         public uint LastProcessed;
         public uint CurTickAfter;
         public IClientGameTiming Timing = default!;
@@ -191,6 +193,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             TickEnd = Stopwatch.GetTimestamp();
             AllocTick = GC.GetAllocatedBytesForCurrentThread();
             CurTickAfter = Timing.CurTick.Value;
+            SampleTick?.Invoke();
         }
 
         public void PostUpdate(object? s, FrameEventArgs e)
@@ -334,6 +337,11 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             // Integration instances force the lag bias to 0 after applying overrides; restore the requested value.
             // Other client cvars were applied as overrides before startup.
             cCfg.SetCVar(CVars.NetPredictLagBias, lag);
+            foreach (var (key, expected) in clientCVars)
+            {
+                if (bool.TryParse(expected, out var enabled) && !Equals(cCfg.GetCVar(key), enabled))
+                    throw new InvalidOperationException($"Ineffective SimBench override {key}={expected}");
+            }
         });
 
         for (var i = 0; i < 30; i++)
@@ -424,6 +432,38 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         // These must be identical between engine variants that claim to preserve simulation results.
         ulong stateHash = 0, lookupHash = 0;
         await client.WaitPost(() => (stateHash, lookupHash) = Fingerprint(cEnt));
+        // Keep the original post-FrameUpdate hashes. For R3, also sample the same
+        // simulation boundary before interpolation and the actual rendered positions.
+        // This extra tick is outside the measurement and only used for equivalence.
+        var lagAtFingerprint = (long)serverTick - 1 - probe.Timing.LastProcessedTick.Value;
+        var boundary = new Dictionary<string, object>();
+        if (B(o, "boundary", false))
+        {
+            await server.WaitRunTicks(1);
+            await server.WaitPost(() => serverTick = server.ResolveDependency<IGameTiming>().CurTick.Value);
+            probe.SampleTick = () =>
+            {
+                if (probe.Timing.LastProcessedTick.Value + 1 != serverTick)
+                    return;
+                var before = Fingerprint(cEnt);
+                boundary["tick"] = serverTick - 1;
+                boundary["simulation"] = before.State.ToString("x16");
+                boundary["lookup"] = before.Lookup.ToString("x16");
+            };
+            for (var i = 0; i < 60 && boundary.Count == 0; i++)
+                await client.WaitRunTicks(1);
+            probe.SampleTick = null;
+            if (boundary.Count == 0)
+                throw new InvalidOperationException("Client did not reach the verification tick");
+            await client.WaitPost(() =>
+            {
+                var sys = cEnt.System<Robust.Client.GameObjects.TransformSystem>();
+                // Resolve the optional R3 reader once, so this same harness builds against 297.
+                var readPose = sys.GetType().GetMethod("GetRenderWorldPositionRotation", [typeof(TransformComponent)])?
+                    .CreateDelegate<Func<TransformComponent, (Vector2, Angle)>>(sys);
+                boundary["visual"] = Fingerprint(cEnt, readPose).State.ToString("x16");
+            });
+        }
         var sEntityCount = 0;
         await server.WaitPost(() => sEntityCount = sEnt.EntityCount);
 
@@ -444,7 +484,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["sim_options"] = ReadSimOptions(client.ResolveDependency<Robust.Shared.Profiling.ProfManager>()),
             ["state_hash"] = stateHash.ToString("x16"),
             ["settle_ticks"] = settleTicks,
-            ["fingerprint_lag"] = (long)serverTick - 1 - probe.Timing.LastProcessedTick.Value,
+            ["fingerprint_lag"] = lagAtFingerprint,
+            ["boundary"] = boundary,
             ["lookup_hash"] = lookupHash.ToString("x16"),
             ["ticks"] = probe.Tick.Count,
             ["client_entities"] = cEntityCount,
@@ -509,7 +550,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         return h;
     }
 
-    private static (ulong State, ulong Lookup) Fingerprint(IEntityManager ents)
+    private static (ulong State, ulong Lookup) Fingerprint(IEntityManager ents, Func<TransformComponent, (Vector2, Angle)>? readPose = null)
     {
         var xformSys = ents.System<SharedTransformSystem>();
         var lookup = ents.System<EntityLookupSystem>();
@@ -520,7 +561,7 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         {
             if (meta.NetEntity.Id <= 0)
                 continue; // client-side entities
-            var (pos, rot) = xformSys.GetWorldPositionRotation(xform);
+            var (pos, rot) = readPose?.Invoke(xform) ?? xformSys.GetWorldPositionRotation(xform);
             ulong h = 0;
             h = Mix(h, (ulong)BitConverter.SingleToInt32Bits(pos.X));
             h = Mix(h, (ulong)BitConverter.SingleToInt32Bits(pos.Y));

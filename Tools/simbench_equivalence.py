@@ -1,64 +1,131 @@
 #!/usr/bin/env python3
-"""Simulation equivalence check for the RuCM Simulation Enhanced switches.
-
-Runs Robust.Benchmarks simbench for every scenario twice per repetition: once with every sim.* switch off (stock code
-paths) and once with the defaults. The client is settled to the server's last tick before the fingerprint is taken, so
-state_hash (positions, parents, component data of all networked entities) and lookup_hash (results of 256 spatial
-queries) must be identical between the two. Timing is not checked here: CI runners are too noisy for that; use the
-Performance Lab gate (tools/simbench_gate.py) on a quiet machine.
-
-Usage: python Tools/simbench_equivalence.py <bin/Benchmarks dir> [--reps 2] [--scenarios a,b]
-"""
+"""Exercise the same simulation boundary with default, disabled and experimental options."""
 import argparse
 import json
+import math
 import os
+from pathlib import Path
+import re
+import statistics
 import subprocess
-import sys
 import tempfile
 
 OFF = ["sim.lookup_inplace_refit=false", "sim.profiler_zero_cost=false", "sim.event_type_handle_keys=false",
-       "sim.event_cached_handlers=false", "sim.state_delta_pooling=false"]
+       "sim.event_cached_handlers=false", "rtcoa.skip_covered_state_ticks=false"]
+EXPERIMENTS = ["sim.state_delta_pooling=true", "sim.entity_state_pooling=true",
+               "sim.rollback_dirty_components=true", "sim.dense_core_component_index=true",
+               "rtinfra.prediction_scratch=true", "rtinfra.compact_state_history=true"]
+R3 = ["rtinfra.render_pose_lerp=true"]
 SCENARIOS = "static-1k,spawn-churn,comp-churn,hierarchy,physics-predicted,insurgency"
+METRICS = {"total_ms.p50": 3, "total_ms.p95": 5, "total_ms.p99": 10,
+           "server_step_ms.p50": 5, "alloc_bytes_per_tick": 5}
+
+
+def validate(row, scenario, variant, rep, ticks, boundary):
+    if (row["scenario"], row["variant"], row["rep"]) != (scenario, variant, rep) or type(row["rep"]) is not int:
+        raise ValueError("unexpected run identity")
+    if type(row["ticks"]) is not int or row["ticks"] != ticks or ticks <= 0:
+        raise ValueError("incomplete run")
+    if type(row["fingerprint_lag"]) is not int or row["fingerprint_lag"] != 0:
+        raise ValueError("unsettled simulation")
+    for value in (row["state_hash"], row["lookup_hash"]):
+        if not re.fullmatch("[0-9a-f]{16}", value):
+            raise ValueError("invalid post-update fingerprint")
+    if boundary:
+        b = row["boundary"]
+        if type(b["tick"]) is not int or b["tick"] < 1:
+            raise ValueError("invalid tick")
+        for field in ("simulation", "lookup", "visual"):
+            if not re.fullmatch("[0-9a-f]{16}", b[field]):
+                raise ValueError("invalid tick or visual fingerprint")
+    for field in [*METRICS, "wall_s", "process_rss_bytes"]:
+        value = metric(row, field)
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"invalid {field}")
+
+
+def metric(row, field):
+    for name in field.split("."):
+        row = row[name]
+    return row
+
+
+def run(folder, scenario, variant, flags, rep, ticks, boundary, evidence):
+    folder = Path(folder).absolute()
+    exe = folder / ("Robust.Benchmarks.exe" if os.name == "nt" else "Robust.Benchmarks")
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "one.jsonl"
+        cmd = [exe, "simbench", "--scenario", scenario, "--variant", variant, "--rep", str(rep),
+               "--ticks", str(ticks), "--warmup", "100", "--out", target]
+        if boundary:
+            cmd += ["--boundary", "1"]
+        for flag in flags:
+            cmd += ["--cvar", flag]
+        subprocess.run(cmd, cwd=folder, check=True, stdout=subprocess.DEVNULL)
+        row = json.loads(target.read_text(encoding="utf-8-sig"))
+    evidence.write(json.dumps(row, allow_nan=False) + "\n")
+    evidence.flush()
+    validate(row, scenario, variant, rep, ticks, boundary)
+    if flags and row["params"].get("cvar", "").split(";") != flags:
+        raise ValueError("missing CVar overrides")
+    return row
+
+
+def check(rows, mode, scenario):
+    ok = True
+    # Compare raw post-update data for all legacy interpolation paths. R3 leaves
+    # transforms at the simulated pose. Its visual pose is checked independently.
+    legacy = {(r["state_hash"], r["lookup_hash"]) for r in rows if r["variant"] != "r3"}
+    if len(legacy) != 1:
+        print(scenario, "post-update mismatch", legacy)
+        ok = False
+    if mode == "equivalence":
+        images = {tuple(r["boundary"][k] for k in ("tick", "simulation", "lookup", "visual")) for r in rows}
+        print(scenario, "tick, simulation, lookup, visual", images, flush=True)
+        return ok and len(images) == 1
+    if mode == "stability":
+        print(scenario, "wall seconds", rows[0]["wall_s"])
+        return ok and rows[0]["wall_s"] >= 900
+    for field, limit in METRICS.items():
+        a, b = ([metric(r, field) for r in rows if r["variant"] == v] for v in ("base", "cand"))
+        if min(len(a), len(b)) < 4 or len(a) != len(b):
+            raise ValueError("insufficient paired runs")
+        delta = (statistics.median(b) / statistics.median(a) - 1) * 100
+        print(f"{scenario} {field} {delta:+.2f}% (limit +{limit}%)", flush=True)
+        ok &= delta <= limit
+    return ok
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("bin")
-    ap.add_argument("--reps", type=int, default=2)
-    ap.add_argument("--scenarios", default=SCENARIOS)
-    ap.add_argument("--ticks", type=int, default=300)
-    a = ap.parse_args()
-
-    exe = os.path.join(a.bin, "Robust.Benchmarks.exe" if os.name == "nt" else "Robust.Benchmarks")
-    out = os.path.join(tempfile.mkdtemp(), "equivalence.jsonl")
-    for scenario in a.scenarios.split(","):
-        for rep in range(a.reps):
-            for variant, cvars in (("off", OFF), ("on", [])):
-                cmd = [exe, "simbench", "--scenario", scenario, "--variant", variant, "--rep", str(rep),
-                       "--ticks", str(a.ticks), "--warmup", "100", "--out", out]
-                for cvar in cvars:
-                    cmd += ["--cvar", cvar]
-                result = subprocess.run(cmd, capture_output=True, text=True)
-                if result.returncode != 0:
-                    print(result.stdout[-4000:], result.stderr[-4000:], sep="\n")
-                    sys.exit(f"simbench failed: {scenario} {variant} rep {rep}")
-
-    rows = [json.loads(line) for line in open(out, encoding="utf-8") if line.strip()]
-    failed = False
-    for scenario in a.scenarios.split(","):
-        prints = {}
-        for r in rows:
-            if r["scenario"] != scenario:
-                continue
-            if r.get("fingerprint_lag") != 0:
-                print(f"{scenario} {r['variant']} rep {r['rep']}: not settled (lag {r.get('fingerprint_lag')})")
-                failed = True
-                continue
-            prints.setdefault((r["state_hash"], r["lookup_hash"]), []).append(f"{r['variant']}#{r['rep']}")
-        ok = len(prints) == 1
-        failed |= not ok
-        print(f"{scenario}: {'equal' if ok else 'DIFFERENT'} {prints}")
-    sys.exit(1 if failed else 0)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bin")
+    parser.add_argument("--reps", type=int, default=2)
+    parser.add_argument("--scenarios", default=SCENARIOS)
+    parser.add_argument("--ticks", type=int, default=300)
+    parser.add_argument("--mode", choices=["equivalence", "performance", "stability"], default="equivalence")
+    parser.add_argument("--baseline")
+    parser.add_argument("--out", default="equivalence.jsonl")
+    args = parser.parse_args()
+    scenarios = args.scenarios.split(",")
+    if not all(scenarios) or len(set(scenarios)) != len(scenarios) or args.reps <= 0 or args.ticks <= 0:
+        parser.error("distinct scenarios, positive repetitions and ticks required")
+    choices = [("off", OFF), ("default", []), ("experimental", EXPERIMENTS), ("r3", EXPERIMENTS + R3)]
+    if args.mode == "performance":
+        if not args.baseline or args.reps < 4 or Path(args.baseline).samefile(args.bin):
+            parser.error("a separate baseline and at least four repetitions are required")
+        choices = [("base", []), ("cand", [])]
+    if args.mode == "stability":
+        choices = [("soak", EXPERIMENTS + R3)]
+    success = True
+    with open(args.out, "x", encoding="utf-8") as evidence:
+        for scenario in scenarios:
+            runs = []
+            for rep in range(args.reps):
+                for name, flags in (choices if rep % 2 == 0 else reversed(choices)):
+                    runs.append(run(args.baseline if name == "base" else args.bin, scenario, name, flags,
+                                    rep, args.ticks, args.mode == "equivalence", evidence))
+            success &= check(runs, args.mode, scenario)
+    raise SystemExit(0 if success else 1)
 
 
 if __name__ == "__main__":

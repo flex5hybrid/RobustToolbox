@@ -1,0 +1,170 @@
+name: RuCM 298 2D
+on:
+  push:
+    branches: [integration/rucm-298-2d]
+  pull_request:
+    branches: [integration/rucm-298-2d]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rucm-298-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine Full Build
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - run: dotnet build RobustToolbox.slnx -c Release
+      - run: dotnet test RobustToolbox.slnx --no-build -c Release
+  content:
+    name: Content Compatibility
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: flex5hybrid/RussianCM
+          ref: 5275e159e142dd2d39026e556c3f0c25369d0a1a
+          persist-credentials: false
+      - run: git submodule update --init --recursive RSI.NET
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: RobustToolbox
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - run: dotnet build Content.Client -c Release
+      - run: dotnet build Content.Server -c Release
+  protocol:
+    name: Network Protocol Compatibility
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - run: ./Tools/rucm_contract.ps1 -Suite 298
+      - run: ./Tools/rucm_contract.ps1 -Suite 297
+        if: success() || failure()
+  simulation:
+    name: Simulation Equivalence
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s Tools -p test_simbench_equivalence.py
+      - run: dotnet build Robust.Benchmarks -c Release
+      - run: python Tools/simbench_equivalence.py bin/Benchmarks --out simulation.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: simbench-${{ github.job }}
+          path: '*.jsonl'
+          if-no-files-found: error
+  performance:
+    name: Performance Regression
+    runs-on: windows-2025
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: dotnet build Robust.Benchmarks -c Release
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: reference
+          ref: 309747c2037a34f7d15b8eedd8f996484d09a486
+          submodules: recursive
+          persist-credentials: false
+      - name: Install only the benchmark driver on the documented Stable source
+        run: |
+          $dest = "reference/Robust.Benchmarks"
+          New-Item -ItemType Directory -Force "$dest/SimBench"
+          Copy-Item Robust.Benchmarks/SimBench/SimBenchContent.cs,Robust.Benchmarks/SimBench/SimBenchHarness.cs "$dest/SimBench/"
+          $start = Get-Content Robust.Benchmarks/Program.cs -Raw
+          $i = $start.IndexOf('            if (args.Length')
+          $j = $start.IndexOf('            if (args.Length', $i + 1)
+          if ($i -lt 0 -or $j -le $i -or !$start.Substring($i,$j-$i).Contains('ClientCacheBench')) { throw 'Unexpected benchmark entry point' }
+          $start.Remove($i,$j-$i) | Set-Content "$dest/Program.cs"
+          dotnet build "$dest" -c Release
+      - run: python Tools/simbench_equivalence.py bin/Benchmarks --mode performance --baseline reference/bin/Benchmarks --reps 5 --ticks 600 --scenarios movers,state-heavy,high-latency,insurgency --out performance.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: simbench-${{ github.job }}
+          path: '*.jsonl'
+          if-no-files-found: error
+  rendering:
+    name: Client Rendering Equivalence
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s Tools/rt-infra
+      - run: ./Tools/rucm_contract.ps1 -Suite render
+  stability:
+    name: Long-running Stability
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: dotnet build Robust.Benchmarks -c Release
+      - run: python Tools/simbench_equivalence.py bin/Benchmarks --mode stability --reps 1 --ticks 240000 --scenarios insurgency --out stability.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: simbench-${{ github.job }}
+          path: '*.jsonl'
+          if-no-files-found: error

@@ -261,12 +261,12 @@ def main():
             if not args.campaign and (repeats != 1 or args.pilot_output):
                 parser.error("a pilot uses one repetition; use --campaign for full timing and rotation")
             from profiles import run_profiles
-            run_profiles(args.manifest.resolve(), args.output.resolve(), repeats, args.timeout,
+            run_profiles(args.manifest.resolve(), args.output.absolute(), repeats, args.timeout,
                          args.campaign, args.pilot_output, args.upload_api)
         else:
             if args.campaign or args.pilot_output or args.upload_api:
                 parser.error("campaign and upload options apply to profiles mode")
-            run_matrix(args.manifest.resolve(), args.output.resolve(), repeats, args.cpu,
+            run_matrix(args.manifest.resolve(), args.output.absolute(), repeats, args.cpu,
                        args.perf_events, args.timeout)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")

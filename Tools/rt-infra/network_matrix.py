@@ -137,7 +137,7 @@ def main():
     if args.repeats < 1 or args.timeout < 1:
         parser.error("Repeats and timeout must be positive")
     try:
-        run_matrix(args.manifest.resolve(), args.output.resolve(), args.repeats, args.timeout, args.pilot, args.link)
+        run_matrix(args.manifest.resolve(), args.output.absolute(), args.repeats, args.timeout, args.pilot, args.link)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         print(f"Network matrix failed: {error}", file=sys.stderr)
         return 1
