@@ -280,6 +280,8 @@ internal static class NetworkedProgram
                 while (network.TryReadSnapshot(out var snapshot))
                 {
                     snapshotCount++;
+                    if (latestServerTick != 0 && snapshot.ServerTick != latestServerTick + 6)
+                        Perf3D.Mark("snapshot_gap", 0, snapshot.ServerTick, frame+1, value: latestServerTick);
                     latestServerTick = Math.Max(latestServerTick, snapshot.ServerTick);
                     var activeRemotePlayers = new HashSet<int>();
 
@@ -327,6 +329,7 @@ internal static class NetworkedProgram
                 var movement = forward * ((moveForward ? 1f : 0f) - (moveBackward ? 1f : 0f)) +
                                right * ((moveRight ? 1f : 0f) - (moveLeft ? 1f : 0f));
 
+                var stepsInFrame = 0;
                 while (simulationAccumulator >= network.FixedDelta)
                 {
                     var stepMovement = movement;
@@ -358,11 +361,15 @@ internal static class NetworkedProgram
                     }
 
                     var input = predictor.Step(stepMovement, stepJump, yaw, network.FixedDelta);
-                    network.QueueInput(input);
+                    if (!network.QueueInput(input))
+                        Perf3D.Mark("input_rejected", 0, latestServerTick, frame+1, value: (long)input.Sequence);
+                    Perf3D.Mark("sequence", 0, latestServerTick, frame+1, value: (long)input.Sequence);
                     jumpRequested = false;
                     simulationAccumulator -= network.FixedDelta;
+                    stepsInFrame++;
                 }
 
+                Perf3D.Mark("frame_steps", 0, latestServerTick, frame+1, value: stepsInFrame);
                 Perf3D.Mark("prediction", predict, latestServerTick, frame+1, value: predictor.PendingInputCount);
                 SDL.SDL_GetWindowSizeInPixels(window, out var width, out var height);
                 if (frame == 0 && Perf3D.Enabled)

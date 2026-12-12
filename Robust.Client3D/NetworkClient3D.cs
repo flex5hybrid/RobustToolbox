@@ -21,7 +21,7 @@ internal sealed class NetworkClient3D : IDisposable
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
             SingleWriter = true,
-        });
+        }, static input => Perf3D.Mark("input_dropped", 0, value: (long)input.Sequence));
     private readonly ConcurrentQueue<SnapshotMessage3D> _snapshots = new();
     private readonly TaskCompletionSource<HelloMessage3D> _hello = new(
         TaskCreationOptions.RunContinuationsAsynchronously);
@@ -115,6 +115,7 @@ internal sealed class NetworkClient3D : IDisposable
                 if (line is null)
                     break;
 
+                var received = Perf3D.Now;
                 switch (NetworkProtocol3D.ReadKind(line))
                 {
                     case "hello":
@@ -126,7 +127,11 @@ internal sealed class NetworkClient3D : IDisposable
                     case "snapshot":
                         var snapshot = NetworkProtocol3D.Deserialize<SnapshotMessage3D>(line);
                         if (snapshot is not null)
+                        {
                             _snapshots.Enqueue(snapshot);
+                            if (Perf3D.Enabled)
+                                Perf3D.Mark("snapshot_read", received, snapshot.ServerTick, value: _snapshots.Count);
+                        }
                         break;
                 }
             }
