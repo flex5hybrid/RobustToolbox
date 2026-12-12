@@ -66,6 +66,8 @@ try
         JsonSerializer.Serialize(new { offset, timestamp = Stopwatch.GetTimestamp(), frequency = Stopwatch.Frequency }));
     var startCpu = proc.TotalProcessorTime;
     long late = 0;
+    using var inputs = new BinaryWriter(File.Create(Path.Combine(directory, "inputs.bin")));
+    var closed = new List<object>();
     for (var step = 1; step <= steps; step++)
     {
         var due = offset + (step - 1) / 120d;
@@ -77,6 +79,8 @@ try
         if (step > 1 && (step - 1) % 7200 == 0 && mode == "churn")
         {
             await peers[0].Close();
+            var previous = peers[0];
+            closed.Add(new { previous.Id, previous.Sequence, previous.LastAck, previous.Frames, previous.Gaps });
             peers[0] = await Open(0);
         }
         foreach (var p in peers)
@@ -86,10 +90,18 @@ try
             var input = Input(p.Id, ++p.Sequence);
             p.Sent[p.Sequence] = Stopwatch.GetTimestamp();
             p.Writer.WriteLine(NetworkProtocol3D.Serialize(input));
+            // Little-endian <iiqff? plus sequence: global step, id, timestamp, axes, jump, sequence.
+            inputs.Write(step);
+            inputs.Write(p.Id);
+            inputs.Write(p.Sent[p.Sequence]);
+            inputs.Write(input.MovementX);
+            inputs.Write(input.MovementY);
+            inputs.Write(input.Jump);
+            inputs.Write(p.Sequence);
         }
     }
     await Task.Delay(250);
-    Console.WriteLine(JsonSerializer.Serialize(new { steps, players, late,
+    Console.WriteLine(JsonSerializer.Serialize(new { steps, players, late, closed,
         elapsed = clock.Elapsed.TotalSeconds, cpu = (proc.TotalProcessorTime - startCpu).TotalSeconds,
         sessions = peers.Select(p => new { p.Id, p.Sequence, p.LastAck, p.Frames, p.Gaps }) }));
 }

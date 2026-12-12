@@ -125,6 +125,8 @@ internal sealed class AuthoritativeServer3D
                 var start = Perf3D.Now;
                 var late = stopwatch.Elapsed - nextTick;
                 var tick = _world.Tick + 1;
+                if (Perf3D.Enabled && _commands.TryPeek(out var oldest))
+                    Perf3D.Mark("oldest", oldest.Enqueued, tick);
                 var count = DrainCommands(linkedCancellation.Token);
                 var drained = Perf3D.Now;
                 _world.Step();
@@ -140,6 +142,11 @@ internal sealed class AuthoritativeServer3D
                     Perf3D.Mark("tick", start, tick, end: end, value: (long)late.TotalMicroseconds);
                     Perf3D.Mark("drain", start, tick, end: drained, value: count);
                     Perf3D.Mark("step", drained, tick, end: stepped, value: _clients.Count);
+                    Perf3D.Mark("remaining_commands", 0, tick, value: _commands.Count);
+                    var pending = 0;
+                    foreach (var player in _world.Players)
+                        pending = Math.Max(pending, player.PendingInputCount);
+                    Perf3D.Mark("pending_max", 0, tick, value: pending);
                     if (tick % SnapshotIntervalTicks == 0)
                         Perf3D.Mark("broadcast", stepped, tick, end: end);
                     if (tick % 120 == 0)
@@ -269,7 +276,10 @@ internal sealed class AuthoritativeServer3D
     }
 }
 
-internal abstract record ServerCommand3D;
+internal abstract record ServerCommand3D
+{
+    internal long Enqueued { get; } = Perf3D.Now;
+}
 internal sealed record ConnectCommand3D(ClientConnection3D Connection) : ServerCommand3D;
 internal sealed record DisconnectCommand3D(int PlayerId) : ServerCommand3D;
 internal sealed record InputCommand3D(int PlayerId, InputMessage3D Input) : ServerCommand3D;
@@ -316,12 +326,17 @@ internal sealed class ClientConnection3D
                 if (line is null)
                     break;
 
+                var received = Perf3D.Now;
                 if (NetworkProtocol3D.ReadKind(line) != "input")
                     continue;
 
                 var input = NetworkProtocol3D.Deserialize<InputMessage3D>(line);
                 if (input is not null)
+                {
+                    if (Perf3D.Enabled)
+                        Perf3D.Mark("input", received, player: PlayerId, value: (long)input.Sequence);
                     _commands.Enqueue(new InputCommand3D(PlayerId, input));
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or SocketException or OperationCanceledException
