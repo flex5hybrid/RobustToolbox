@@ -3,6 +3,7 @@ using System.Numerics;
 using OpenToolkit.Graphics.OpenGL4;
 using Robust.Client3D.Assets;
 using Robust.Shared3D;
+using Robust.Shared.Maths;
 
 namespace Robust.Client3D.Graphics;
 
@@ -15,6 +16,7 @@ public sealed class GpuMesh3D : IDisposable
     private readonly uint _baseColorTexture;
     private bool _disposed;
 
+    internal Box3 LocalBounds { get; }
     public int IndexCount { get; }
     public Vector4 BaseColorFactor { get; }
     public bool HasBaseColorTexture => _baseColorTexture != 0;
@@ -25,10 +27,14 @@ public sealed class GpuMesh3D : IDisposable
         material ??= MaterialData3D.Default;
         BaseColorFactor = material.BaseColorFactor;
 
+        var min = mesh.Vertices[0].Position;
+        var max = min;
         var packedVertices = new float[mesh.Vertices.Length * FloatsPerVertex];
         for (var i = 0; i < mesh.Vertices.Length; i++)
         {
             var vertex = mesh.Vertices[i];
+            min = Vector3.Min(min, vertex.Position);
+            max = Vector3.Max(max, vertex.Position);
             var offset = i * FloatsPerVertex;
             packedVertices[offset] = vertex.Position.X;
             packedVertices[offset + 1] = vertex.Position.Y;
@@ -40,6 +46,7 @@ public sealed class GpuMesh3D : IDisposable
             packedVertices[offset + 7] = vertex.TexCoord.Y;
         }
 
+        LocalBounds = new Box3(min, max);
         GL.GenVertexArrays(1, out uint vertexArray);
         GL.GenBuffers(1, out uint vertexBuffer);
         GL.GenBuffers(1, out uint indexBuffer);

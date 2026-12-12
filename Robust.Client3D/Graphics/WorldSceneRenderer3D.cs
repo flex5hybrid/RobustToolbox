@@ -4,16 +4,56 @@ using System.IO;
 using System.Numerics;
 using Robust.Client3D.Assets;
 using Robust.Shared3D;
+using Robust.Shared.Maths;
 
 namespace Robust.Client3D.Graphics;
 
 public sealed class WorldSceneRenderer3D : IDisposable
 {
     private readonly Dictionary<string, GpuMesh3D> _meshes = new(StringComparer.OrdinalIgnoreCase);
-    internal readonly record struct DrawItem(Matrix4x4 Model, Vector3 Tint, GpuMesh3D? Mesh);
+    internal readonly record struct DrawItem(Matrix4x4 Model, Vector3 Tint, GpuMesh3D? Mesh, Box3 Bounds);
     private DrawItem[] _items = Array.Empty<DrawItem>();
     internal ReadOnlySpan<DrawItem> Items => _items;
+    private int[] _visible = Array.Empty<int>();
+    private Matrix4x4 _previousViewProjection;
+    private int _visibleCount = -1;
+    private int _fullViewFrames;
     private bool _disposed;
+
+    internal ReadOnlySpan<int> VisibleIndices(in Matrix4x4 viewProjection)
+    {
+        if (_visibleCount >= 0 && _previousViewProjection == viewProjection)
+            return _visible.AsSpan(0, _visibleCount);
+
+        // A nearly full view is cheaper to submit whole. Recheck periodically when moving.
+        // This fallback only adds draws, never reuses a stale negative visibility decision.
+        if (_fullViewFrames > 0)
+        {
+            _fullViewFrames--;
+            if (_visibleCount != _items.Length)
+            {
+                for (var i = 0; i < _items.Length; i++)
+                    _visible[i] = i;
+                _visibleCount = _items.Length;
+            }
+        }
+        else
+        {
+            var volume = new ClipVolume3D(viewProjection);
+            _visibleCount = 0;
+            for (var i = 0; i < _items.Length; i++)
+            {
+                if (volume.MayDraw(_items[i].Bounds))
+                    _visible[_visibleCount++] = i;
+            }
+
+            if (_visibleCount >= _items.Length * .95f)
+                _fullViewFrames = 15;
+        }
+
+        _previousViewProjection = viewProjection;
+        return _visible.AsSpan(0, _visibleCount);
+    }
 
     public WorldSceneRenderer3D(WorldDefinition3D definition)
     {
@@ -40,11 +80,14 @@ public sealed class WorldSceneRenderer3D : IDisposable
 
             // The world definition is static for the lifetime of this renderer.
             _items = new DrawItem[definition.Objects.Count];
+            _visible = new int[_items.Length];
             for (var i = 0; i < _items.Length; i++)
             {
                 var obj = definition.Objects[i];
                 var mesh = obj.ModelPath is null ? null : GetMesh(obj.ModelPath);
-                _items[i] = new DrawItem(obj.Transform.Matrix, WorldTint(obj), mesh);
+                var model = obj.Transform.Matrix;
+                var local = mesh?.LocalBounds ?? Box3.CenteredAround(Vector3.Zero, Vector3.One);
+                _items[i] = new DrawItem(model, WorldTint(obj), mesh, local.TransformedBounds(model));
             }
         }
         catch
@@ -85,6 +128,8 @@ public sealed class WorldSceneRenderer3D : IDisposable
             mesh.Dispose();
         _meshes.Clear();
         _items = Array.Empty<DrawItem>();
+        _visible = Array.Empty<int>();
+        _visibleCount = -1;
         _disposed = true;
     }
 
