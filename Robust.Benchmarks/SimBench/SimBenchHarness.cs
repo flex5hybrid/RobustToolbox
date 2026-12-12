@@ -364,6 +364,25 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         var probe = new LoopProbe { Timing = client.ResolveDependency<IClientGameTiming>() };
         await client.WaitPost(() => InstallProbe(client, probe));
 
+        // Count applied, uncompressed state only. The UDP relay measures actual traffic separately.
+        long stateBytes = 0, stateEntities = 0, stateSpan = 0, stateCount = 0, fullCount = 0;
+        await client.WaitPost(() =>
+        {
+            client.ResolveDependency<Robust.Client.GameStates.IClientGameStateManager>().GameStateApplied += args =>
+            {
+                if (!probe.Recording)
+                    return;
+                var state = args.AppliedState;
+                stateCount++;
+                stateBytes += state.PayloadSize;
+                stateEntities += state.EntityStates.Span.Length;
+                if (state.FromSequence.Value == 0)
+                    fullCount++;
+                else
+                    stateSpan += state.ToSequence.Value - state.FromSequence.Value;
+            };
+        });
+
         var gc0 = new int[3];
         var gc1 = new int[3];
         var sw = new Stopwatch();
@@ -373,12 +392,15 @@ public sealed class SimBenchHarness : RobustIntegrationTest
 
         // Warmup + measurement in lockstep. In catch-up mode the server occasionally runs several ticks while the
         // client is stalled, so the client must apply multiple states in one tick.
-        var total = warmup + ticks;
+        var total = checked(warmup + ticks);
+        var minSeconds = I(o, "min-seconds", 0);
+        var nextSample = 0d;
+        var samples = new List<object>();
         // Wall time of one server tick as seen by the harness (includes the integration instance hand-off, which is
         // the same for every variant). In-process the server shares the process-wide SimOptions with the client.
         var serverStep = new List<double>();
         var cEntityCount = 0;
-        for (var i = 0; i < total; i++)
+        for (var i = 0; i < total || sw.Elapsed.TotalSeconds < minSeconds; i++)
         {
             if (i == warmup)
             {
@@ -399,9 +421,19 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             if (probe.Recording)
                 serverStep.Add(Stopwatch.GetElapsedTime(serverStart).TotalMilliseconds / serverTicks);
             await client.WaitRunTicks(1);
-            if (serverTicks > 1)
+            if (minSeconds > 0 && probe.Recording && sw.Elapsed.TotalSeconds >= nextSample)
             {
-                // Let the client catch up with the extra states using its own buffer logic.
+                process.Refresh();
+                samples.Add(new
+                {
+                    seconds = sw.Elapsed.TotalSeconds,
+                    ticks = probe.Tick.Count,
+                    rss = process.WorkingSet64,
+                    heap = GC.GetTotalMemory(false),
+                    gen2 = GC.CollectionCount(2) - gc0[2],
+                    lastProcessed = probe.Timing.LastProcessedTick.Value,
+                });
+                nextSample += 10;
             }
         }
 
@@ -506,6 +538,12 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["applied_mean"] = probe.Applied.Average(),
             ["predicted_ticks_mean"] = probe.Predicted.Average(),
             ["wall_s"] = sw.Elapsed.TotalSeconds,
+            ["stability"] = samples,
+            ["applied_states"] = stateCount,
+            ["applied_full"] = fullCount,
+            ["applied_payload_bytes"] = stateBytes,
+            ["applied_entity_states"] = stateEntities,
+            ["delta_tick_span"] = stateSpan,
             ["process_cpu_s"] = cpuElapsed.TotalSeconds,
             ["client_thread_cpu_ms"] = clientCpu,
             ["server_thread_cpu_ms"] = serverCpu,

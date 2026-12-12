@@ -87,17 +87,25 @@ public sealed class Scene : GameClient
     private ISharedPlayerManager _players = default!;
     private IEntityManager _entities = default!;
     private int _ticks;
+    private Robust.Client.Timing.IClientGameTiming _timing = default!;
+    private ISawmill _log = default!;
 
     public override void PostInit()
     {
         _players = Dependencies.Resolve<ISharedPlayerManager>();
         _entities = Dependencies.Resolve<IEntityManager>();
+        _timing = Dependencies.Resolve<Robust.Client.Timing.IClientGameTiming>();
+        _log = Dependencies.Resolve<ILogManager>().GetSawmill("snapshot.probe");
     }
 
     public override void Update(ModUpdateLevel level, FrameEventArgs args)
     {
         if (level == ModUpdateLevel.PreEngine && _players.LocalSession?.Status == SessionStatus.InGame && ++_ticks % 6 == 0)
+        {
             _entities.RaisePredictiveEvent(new ProbePulse());
+            if (_ticks % 60 == 0)
+                _log.Info($"APPLIED {_timing.LastRealTick.Value}");
+        }
     }
 #endif
 }

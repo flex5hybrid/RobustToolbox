@@ -41,6 +41,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(pilot["setup"], campaign["setup"])
         self.assertEqual(pilot["setup"][1], {"server": "aghost"})
         self.assertEqual(pilot["setup"][4], {"server": "tp 0 0 900"})
+        self.assertEqual(pilot["setup"][-2]["wait_entities"], pilot["params"]["sprites"])
+        self.assertTrue(pilot["setup"][-1]["wait_attached"])
         self.assertLess(pilot["measure_s"], campaign["measure_s"])
         self.assertNotEqual(pilot["id"], campaign["id"])
         self.assertEqual(command("C:/A B/game.exe", [], {"x": False, "y": "a b"}),

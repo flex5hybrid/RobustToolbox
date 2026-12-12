@@ -122,6 +122,15 @@ def prepare_scenario(source, pilot):
         {"server": "tp 0 0 900"}, {"wait_s": 2}, {"wait_attached": True, "timeout_s": 15},
     ]
     scenario["setup"] += [{"server": f"savemap 900 /{SCENE_EVIDENCE} true"}, {"wait_s": 2}]
+    # On a lossy connection the server may finish setup while the client is
+    # still attached on the starting map. BeginRecording freezes the camera map.
+    # This fixture has a known chair population. Wait for its delivery before
+    # resolving the local eye again. Still require real visible load in the capture.
+    if scenario["id"] == "rtinfra-render-scaling":
+        scenario["setup"] += [
+            {"wait_entities": int(scenario["params"]["sprites"]), "timeout_s": 120},
+            {"wait_attached": True, "timeout_s": 15},
+        ]
     scenario["client_cvars"] = scenario.get("client_cvars", {}) | GRAPHICS
     scenario["params"].update(fb_width=int(GRAPHICS["display.width"]),
                               fb_height=int(GRAPHICS["display.height"]))

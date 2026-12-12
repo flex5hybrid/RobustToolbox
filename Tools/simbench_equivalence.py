@@ -24,7 +24,8 @@ METRICS = {"total_ms.p50": 3, "total_ms.p95": 5, "total_ms.p99": 10,
 def validate(row, scenario, variant, rep, ticks, boundary):
     if (row["scenario"], row["variant"], row["rep"]) != (scenario, variant, rep) or type(row["rep"]) is not int:
         raise ValueError("unexpected run identity")
-    if type(row["ticks"]) is not int or row["ticks"] != ticks or ticks <= 0:
+    count = row["ticks"]
+    if type(count) is not int or ticks <= 0 or count < ticks or (count != ticks and variant != "soak"):
         raise ValueError("incomplete run")
     if type(row["fingerprint_lag"]) is not int or row["fingerprint_lag"] != 0:
         raise ValueError("unsettled simulation")
@@ -38,6 +39,9 @@ def validate(row, scenario, variant, rep, ticks, boundary):
         for field in ("simulation", "lookup", "visual"):
             if not re.fullmatch("[0-9a-f]{16}", b[field]):
                 raise ValueError("invalid tick or visual fingerprint")
+    for field in ("applied_states", "applied_payload_bytes"):
+        if type(row[field]) is not int or row[field] <= 0:
+            raise ValueError(f"missing {field}")
     for field in [*METRICS, "wall_s", "process_rss_bytes"]:
         value = metric(row, field)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
@@ -57,6 +61,8 @@ def run(folder, scenario, variant, flags, rep, ticks, boundary, evidence):
         target = Path(tmp) / "one.jsonl"
         cmd = [exe, "simbench", "--scenario", scenario, "--variant", variant, "--rep", str(rep),
                "--ticks", str(ticks), "--warmup", "100", "--out", target]
+        if variant == "soak":
+            cmd += ["--min-seconds", "900"]
         if boundary:
             cmd += ["--boundary", "1"]
         for flag in flags:
@@ -76,7 +82,7 @@ def check(rows, mode, scenario):
     # Compare raw post-update data for all legacy interpolation paths. R3 leaves
     # transforms at the simulated pose. Its visual pose is checked independently.
     legacy = {(r["state_hash"], r["lookup_hash"]) for r in rows if r["variant"] != "r3"}
-    if len(legacy) != 1:
+    if mode != "stability" and len(legacy) != 1:
         print(scenario, "post-update mismatch", legacy)
         ok = False
     if mode == "equivalence":
@@ -84,8 +90,20 @@ def check(rows, mode, scenario):
         print(scenario, "tick, simulation, lookup, visual", images, flush=True)
         return ok and len(images) == 1
     if mode == "stability":
+        if not rows:
+            return False
         print(scenario, "wall seconds", rows[0]["wall_s"])
-        return ok and rows[0]["wall_s"] >= 900
+        for row in rows:
+            samples = row.get("stability", [])
+            if row["wall_s"] < 900 or len(samples) < 90 or samples[-1]["seconds"] < 890:
+                return False
+            if any(not all(math.isfinite(s[k]) and s[k] > 0 for k in ("seconds", "rss", "ticks", "heap", "lastProcessed"))
+                   for s in samples):
+                return False
+            for prev, current in zip(samples, samples[1:]):
+                if any(current[k] <= prev[k] for k in ("ticks", "seconds", "lastProcessed")):
+                    return False
+        return ok
     for field, limit in METRICS.items():
         a, b = ([metric(r, field) for r in rows if r["variant"] == v] for v in ("base", "cand"))
         if min(len(a), len(b)) < 4 or len(a) != len(b):
