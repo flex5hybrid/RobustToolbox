@@ -27,6 +27,7 @@ jobs:
       - run: dotnet test -c Release Robust.Server3D.Tests
       - run: dotnet build -c Release Tools/Perf3D/Load3D
       - run: dotnet build -c Release Tools/Perf3D/Benchmarks
+      - run: python Tools/Perf3D/test_lab.py
       - run: python Tools/Perf3D/check_3d.py .
       - run: python Tools/Perf3D/lab.py S0 perf/ci --warm 1 --seconds 4
       - if: always()

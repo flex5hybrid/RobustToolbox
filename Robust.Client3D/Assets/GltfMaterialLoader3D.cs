@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Robust.Shared3D;
 using System.Text.Json;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -107,9 +108,13 @@ public static class GltfMaterialLoader3D
             : externalResourceResolver?.Invoke(uri)
               ?? throw new InvalidOperationException($"No resolver was supplied for external glTF image '{uri}'.");
 
+        var decode = Perf3D.Now;
+        var allocated = Perf3D.ThreadBytes;
         using var decoded = Image.Load<Rgba32>(encoded);
         var pixels = new byte[checked(decoded.Width * decoded.Height * 4)];
         decoded.CopyPixelDataTo(pixels);
+        Perf3D.Allocation("texture_main_bytes", decode, allocated);
+        Perf3D.Mark("texture", decode, value: pixels.Length);
         return new TextureImageData3D(decoded.Width, decoded.Height, pixels);
     }
 

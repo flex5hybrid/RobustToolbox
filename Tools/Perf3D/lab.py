@@ -16,6 +16,7 @@ import subprocess
 import time
 import statistics
 from collections import defaultdict
+from placement import masks, placement
 
 ROOT = Path(__file__).resolve().parents[2]
 LOAD = Path(os.environ.get("RT3D_LOADER", Path(__file__).parent / "Load3D/bin/Release/net10.0/Load3D.dll"))
@@ -114,7 +115,7 @@ def summarize(out, warm, duration):
                     if start is None and phase in ("tick", "frame"):
                         start = float(ts) + (meta.get("server_offset", 0)*1e6 if role == "server" else 0)
                     elapsed = (float(ts)-start)/1e6 if start is not None else -1
-                    if phase not in first and not warm <= elapsed < warm+duration:
+                    if phase not in first and not phase.endswith("_main_bytes") and phase != "texture" and not warm <= elapsed < warm+duration:
                         continue
                     if role == "server" and duration >= 1800 and phase in ("heap_bytes", "rss_bytes", "retained_bytes"):
                         if 60 <= elapsed < 660:
@@ -125,7 +126,7 @@ def summarize(out, warm, duration):
                         retained.append([int(tick),int(value)])
                     dt = float(dt)
                     key = role + "." + phase
-                    by[key].append(float(value) if size or phase in ("remaining_commands", "pending_max", "frame_steps", "cpu_us", "sequence", "sessions_closed", "players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
+                    by[key].append(float(value) if size or phase in ("send_failed", "overloaded", "remaining_commands", "pending_max", "frame_steps", "cpu_us", "sequence", "sessions_closed", "players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
                     if phase == "tick":
                         by["lateness_us"].append(float(value))
                         by["send_tick_us" if int(tick)%6==0 else "ordinary_tick_us"].append(dt)
@@ -133,7 +134,7 @@ def summarize(out, warm, duration):
                         streak = streak+1 if missed else 0
                         longest = max(longest,streak)
                         misses += int(missed)
-                    if phase in ("snapshot_read", "reconcile", "input", "frame", "step", "drain", "draw", "prediction", "gpu", "receive", "sleep", "load", "camera"):
+                    if phase in ("texture", "snapshot_read", "reconcile", "input", "frame", "step", "drain", "draw", "prediction", "gpu", "receive", "sleep", "load", "camera"):
                         by[key + "_value"].append(int(value))
                     if phase == "write_bytes":
                         by["write_us"].append(dt)
@@ -165,8 +166,12 @@ def summarize(out, warm, duration):
         alloc = by.get(role + ".allocated_bytes", [])
         if len(alloc) > 1 and by.get(role+"."+phase):
             extra[role+"_bytes_per_"+phase] = (alloc[-1]-alloc[0])/len(by[role+"."+phase])
+    if by.get("server.tick"):
+        ticks = by["server.tick"]
+        extra["work_over_budget_pct"] = sum(x > 1e6/120 for x in ticks)*100/len(ticks)
     frames = by.get("client.frame")
     if frames:
+        extra["frame_over_60hz_pct"] = sum(x > 1e6/60 for x in frames)*100/len(frames)
         for limit in (25000,33333):
             extra["frames_over_"+str(limit)+"us_pct"] = sum(x>limit for x in frames)*100/len(frames)
     return {**{k:percentiles(v) for k,v in by.items() if v}, **extra}
@@ -177,10 +182,27 @@ async def proxy(reader, writer, port):
     upstream, downstream = await asyncio.open_connection("127.0.0.1", port)
     async def direction(src, dest):
         loop = asyncio.get_running_loop()
-        while data := await src.read(65536):
-            loop.call_later(.040, dest.write, data)
-        await asyncio.sleep(.041)
-        dest.close()
+        # Timer callbacks can run out of order on equal deadlines. A single FIFO
+        # consumer preserves byte order even when JSON lines span TCP packets.
+        queue = asyncio.Queue(maxsize=128)
+
+        async def receive():
+            while data := await src.read(65536):
+                await queue.put((loop.time() + .040, data))
+            await queue.put(None)
+
+        producer = asyncio.create_task(receive())
+        try:
+            while item := await queue.get():
+                due, data = item
+                await asyncio.sleep(max(0, due-loop.time()))
+                dest.write(data)
+                await dest.drain()
+        finally:
+            producer.cancel()
+            await asyncio.gather(producer, return_exceptions=True)
+            dest.close()
+
     await asyncio.gather(direction(reader,downstream), direction(upstream,writer),
                          return_exceptions=True)
 
@@ -205,7 +227,8 @@ async def run(a):
         env["RT3D_TRACE"] = str(out)
     server = root / "bin/Server3D/Robust.Server3D.dll"
     client = root / "bin/Client3D/Robust.Client3D.dll"
-    meta = dict(vars(a), root=str(root.name),out=str(out.name),world=name,sha256=sha,
+    affinity = masks()
+    meta = dict(vars(a), affinity=affinity, root=str(root.name),out=str(out.name),world=name,sha256=sha,
                 os=platform.platform(),cpu=platform.processor(),cores=os.cpu_count(),
                 runtime=info(["dotnet","--list-runtimes"],root),sdk=info(["dotnet","--version"],root),
                 harness_sha=digest(Path(__file__)), loader_sha=digest(loader),server_sha=digest(server),
@@ -235,13 +258,16 @@ async def run(a):
     relay = None
     async def start(role, cmd, pipe=False):
         target = logs.enter_context((out/(role+".log")).open("wb"))
-        p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE if pipe else target,
-            stderr=asyncio.subprocess.STDOUT,cwd=root,env=env,
-            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        with placement(affinity[role]):
+            p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE if pipe else target,
+                stderr=asyncio.subprocess.STDOUT,cwd=root,env=env,
+                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         jobs.append(p)
         return p,target
     try:
-        extra = max(4 if render else 2, 2 + a.players // 16)
+        # On heavily loaded machines the generator can stall after its last scheduled step.
+        # Keep the host alive through that drain, but never extend the sample window.
+        extra = 4 if a.scene == "S5" else 6 + a.players // 16
         srv,log = await start("server",["dotnet",server,"--port=0","--world="+name,
                                         f"--ticks={round((seconds+extra)*120)}"],True)
         first = await asyncio.wait_for(srv.stdout.readline(),15)
@@ -302,6 +328,7 @@ async def run(a):
     result = summarize(out,a.warm,a.seconds)
     if (out/"load.log").exists():
         result["load"] = json.loads((out/"load.log").read_bytes())
+        result["generator_late_pct"] = 100 * result["load"]["late"] / result["load"]["steps"]
     save(out/"summary.json", result)
     print(out.name, result.get("server.tick"), result.get("client.frame"),result.get("deadline_miss_pct"))
 

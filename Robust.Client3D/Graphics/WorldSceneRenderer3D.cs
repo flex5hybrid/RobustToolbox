@@ -68,11 +68,15 @@ public sealed class WorldSceneRenderer3D : IDisposable
                     continue;
 
                 var decoding = Perf3D.Now;
+                var decodeBytes = Perf3D.ThreadBytes;
                 var asset = LoadMesh(worldObject.ModelPath);
+                Perf3D.Allocation("decode_main_bytes", decoding, decodeBytes);
                 Perf3D.Mark("decode", decoding);
                 var upload = Perf3D.Now;
+                var uploadBytes = Perf3D.ThreadBytes;
                 var gpuMesh = new GpuMesh3D(asset.Mesh, asset.Material);
                 _meshes.Add(worldObject.ModelPath, gpuMesh);
+                Perf3D.Allocation("upload_main_bytes", upload, uploadBytes);
                 Perf3D.Mark("upload", upload, value: gpuMesh.IndexCount);
                 Console.WriteLine(
                     $"Loaded world mesh {worldObject.ModelPath}: vertices={asset.Mesh.Vertices.Length}; " +

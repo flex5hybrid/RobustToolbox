@@ -69,6 +69,15 @@ public sealed class Perf3D : IDisposable
             Interlocked.Increment(ref active._lost);
     }
 
+    // Use this only across synchronous work on a single thread, never across an await.
+    public static long ThreadBytes => Enabled ? GC.GetAllocatedBytesForCurrentThread() : 0;
+
+    public static void Allocation(string phase, long start, long baseline)
+    {
+        if (Enabled)
+            Mark(phase, start, value: ThreadBytes - baseline);
+    }
+
     public static void Memory(long tick, int players)
     {
         if (!Enabled)
