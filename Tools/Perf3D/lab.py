@@ -134,7 +134,7 @@ def summarize(out, warm, duration):
                     if phase in ("allocated_bytes", "cpu_us"):
                         activity = "server.tick" if role == "server" else "client.frame"
                         counter_points[key].append((float(ts), len(by[activity]), int(value)))
-                    by[key].append(float(value) if size or phase in ("send_failed", "overloaded", "remaining_commands", "pending_max", "frame_steps", "cpu_us", "sequence", "sessions_closed", "players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
+                    by[key].append(float(value) if size or phase in ("heap_gc_index", "send_failed", "overloaded", "remaining_commands", "pending_max", "frame_steps", "cpu_us", "sequence", "sessions_closed", "players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
                     if phase == "tick":
                         by["lateness_us"].append(float(value))
                         by["send_tick_us" if int(tick)%6==0 else "ordinary_tick_us"].append(dt)

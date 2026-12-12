@@ -95,7 +95,15 @@ public sealed class Perf3D : IDisposable
         }
         Mark("cpu_us", 0, tick, value: (long)Environment.CpuUsage.TotalTime.TotalMicroseconds);
         Mark("allocated_bytes", 0, tick, value: GC.GetTotalAllocatedBytes());
-        Mark("heap_bytes", 0, tick, value: GC.GetTotalMemory(false));
+        // Use the last completed collection for heap samples as well. The same
+        // collection can span several samples. Omit the interval before the first GC.
+        var lastGc = GC.GetGCMemoryInfo();
+        if (lastGc.Index != 0)
+        {
+            Mark("heap_gc_index", 0, tick, value: lastGc.Index);
+            Mark("heap_bytes", 0, tick, value: lastGc.HeapSizeBytes);
+            Mark("heap_fragmented_bytes", 0, tick, value: lastGc.FragmentedBytes);
+        }
         Mark("rss_bytes", 0, tick, value: Environment.WorkingSet);
         Mark("gc0", 0, tick, value: GC.CollectionCount(0));
         Mark("gc1", 0, tick, value: GC.CollectionCount(1));
