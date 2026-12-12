@@ -52,11 +52,11 @@ internal sealed class NetworkClient3D : IDisposable
         CancellationToken cancellationToken)
     {
         var socket = new TcpClient { NoDelay = true };
-        await socket.ConnectAsync(host, port, cancellationToken);
-        var client = new NetworkClient3D(socket);
-
+        NetworkClient3D? client = null;
         try
         {
+            await socket.ConnectAsync(host, port, cancellationToken);
+            client = new NetworkClient3D(socket);
             var hello = await client._hello.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             if (hello.ProtocolVersion != NetworkProtocol3D.Version)
             {
@@ -74,7 +74,8 @@ internal sealed class NetworkClient3D : IDisposable
         }
         catch
         {
-            client.Dispose();
+            client?.Dispose();
+            socket.Dispose();
             throw;
         }
     }
@@ -134,13 +135,14 @@ internal sealed class NetworkClient3D : IDisposable
         catch (Exception exception) when (exception is IOException or
                                                  SocketException or
                                                  OperationCanceledException or
-                                                 ObjectDisposedException)
+                                                 ObjectDisposedException or
+                                                 System.Text.Json.JsonException or InvalidOperationException)
         {
-            if (!_hello.Task.IsCompleted)
-                _hello.TrySetException(exception);
+            _hello.TrySetException(exception);
         }
         finally
         {
+            _hello.TrySetException(new EndOfStreamException("Server closed before hello."));
             _cancellation.Cancel();
         }
     }
@@ -176,17 +178,23 @@ internal sealed class NetworkClient3D : IDisposable
         _cancellation.Cancel();
         _outgoing.Writer.TryComplete();
         _socket.Dispose();
-        _reader.Dispose();
-        _writer.Dispose();
-
+        // The socket interrupts pending I/O. Do not release the CTS under either loop.
         try
         {
-            Task.WaitAll(new[] { _readerTask, _writerTask }, TimeSpan.FromSeconds(1));
+            Task.WhenAll(_readerTask, _writerTask).GetAwaiter().GetResult();
         }
-        catch (AggregateException)
+        finally
         {
+            _reader.Dispose();
+            try
+            {
+                _writer.Dispose();
+            }
+            catch (IOException)
+            {
+                // A failed send can leave buffered data on the already closed transport.
+            }
+            _cancellation.Dispose();
         }
-
-        _cancellation.Dispose();
     }
 }
