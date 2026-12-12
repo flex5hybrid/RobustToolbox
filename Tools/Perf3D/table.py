@@ -7,7 +7,7 @@ from pathlib import Path
 from matrix import read_metric, valid_transport
 
 KEYS = (
-    "server.tick:p99", "deadline_miss_pct", "ordinary_tick_us:p50", "send_tick_us:p50",
+    "server.tick:p99", "server.heap_bytes:p50", "deadline_miss_pct", "ordinary_tick_us:p50", "send_tick_us:p50",
     "server.step:p50", "server.step:p99", "server.drain:p99", "server.input:p95",
     "server.encode:n", "server.encode:p50", "write_us:p99", "server.send_queue:p99",
     "server.pending_max:p99", "server.oldest:p99", "server_bytes_per_tick", "wire_bytes_s",

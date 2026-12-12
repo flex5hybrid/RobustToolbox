@@ -92,6 +92,7 @@ def summarize(out, warm, duration):
     by = defaultdict(list)
     windows = defaultdict(lambda: [[], []])
     retained = []
+    invalid_memory = defaultdict(int)
     counter_points = defaultdict(list)
     first = ("first_frame","gpu_create","gpu_delete","peak_rss_bytes","connect","context","world",
              "load","decode","upload","asset_bytes","sessions_closed","input_dropped","snapshot_gap",
@@ -117,6 +118,9 @@ def summarize(out, warm, duration):
                         start = float(ts) + (meta.get("server_offset", 0)*1e6 if role == "server" else 0)
                     elapsed = (float(ts)-start)/1e6 if start is not None else -1
                     if phase not in first and not phase.endswith("_main_bytes") and phase != "texture" and not warm <= elapsed < warm+duration:
+                        continue
+                    if phase in ("heap_bytes", "retained_bytes") and int(value) < 0:
+                        invalid_memory[role + "." + phase] += 1
                         continue
                     if role == "server" and duration >= 1800 and phase in ("heap_bytes", "rss_bytes", "retained_bytes"):
                         if 60 <= elapsed < 660:
@@ -152,8 +156,10 @@ def summarize(out, warm, duration):
                             if path.name != "peer-1.csv":
                                 by["others_" + col].append(int(row[col]))
     extra = {}
+    if invalid_memory:
+        extra["invalid_memory_samples"] = dict(invalid_memory)
     for key, (early, late) in windows.items():
-        if early and late:
+        if early and late and "server." + key not in invalid_memory:
             a, b = statistics.median(early), statistics.median(late)
             extra[key+"_windows"] = dict(early=a, late=b, pct=(b-a)*100/a if a else None)
     if retained:

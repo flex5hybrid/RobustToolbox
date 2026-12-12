@@ -29,6 +29,22 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["server_bytes_per_tick"], 50)
             self.assertEqual(result["server_cpu_core_pct"], 50)
 
+    def test_bad_heap_estimate_invalidates_window(self):
+        with TemporaryDirectory() as folder:
+            out = Path(folder)
+            (out/"manifest.json").write_text("{}")
+            (out/"server.csv").write_text(
+                "run_id,process,player_id,tick,frame,phase,start_us,duration_us,bytes,value\n"
+                "x,server,0,1,0,tick,0,10,,0\n"
+                "x,server,0,7200,0,retained_bytes,60000000,0,-12,-12\n"
+                "x,server,0,14400,0,retained_bytes,120000000,0,250,250\n"
+                "x,server,0,420000,0,retained_bytes,3500000000,0,300,300\n")
+            result = summarize(out, 0, 3600)
+            self.assertEqual(result["invalid_memory_samples"], {"server.retained_bytes": 1})
+            self.assertNotIn("retained_bytes_windows", result)
+            self.assertEqual(result["server.retained_bytes"]["n"], 2)
+            self.assertFalse(valid_transport(result))
+
     def test_zero_uses_absolute_change(self):
         self.assertEqual(comparison({"x": 0}, {"x": 3}, "x"), dict(a=0, b=3, delta=-3, pct=None))
 

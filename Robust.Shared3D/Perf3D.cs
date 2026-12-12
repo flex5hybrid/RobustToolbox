@@ -84,7 +84,15 @@ public sealed class Perf3D : IDisposable
             return;
         // Forced collections are diagnostic only. Never use their timings for acceptance.
         if (_active?._diagnosticGc == true && _active._role == "server" && tick % 7200 == 0)
-            Mark("retained_bytes", 0, tick, value: GC.GetTotalMemory(true));
+        {
+            // Read the completed GC snapshot. GetTotalMemory can return a negative
+            // estimate while other threads allocate, even after a forced collection.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var info = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+            Mark("retained_bytes", 0, tick, value: info.HeapSizeBytes - info.FragmentedBytes);
+        }
         Mark("cpu_us", 0, tick, value: (long)Environment.CpuUsage.TotalTime.TotalMicroseconds);
         Mark("allocated_bytes", 0, tick, value: GC.GetTotalAllocatedBytes());
         Mark("heap_bytes", 0, tick, value: GC.GetTotalMemory(false));

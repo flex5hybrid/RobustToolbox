@@ -53,7 +53,7 @@ def comparison(a, b, key):
 def valid_transport(data):
     load = data.get("load", {})
     sessions = load.get("closed", []) + load.get("sessions", [])
-    return (not any(k in data for k in ("server.send_failed", "server.overloaded", "client.input_dropped", "client.input_rejected", "client.snapshot_gap"))
+    return (not data.get("invalid_memory_samples") and not any(k in data for k in ("server.send_failed", "server.overloaded", "client.input_dropped", "client.input_rejected", "client.snapshot_gap"))
             and not data.get("gpu_balance") and not any(s["Gaps"] for s in sessions)
             and all(s["LastAck"] == s["Sequence"] for s in load.get("sessions", [])))
 
