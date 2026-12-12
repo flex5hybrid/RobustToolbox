@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import time
+import statistics
 from collections import defaultdict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,7 +67,7 @@ def world(scene, size, seed, variant, root, out):
             x, z = (i % side + .5)/side, (i // side + .5)/side
             shift = 50 if variant == "sparse" and i % 10 else 0
             objects.append(dict(id=f"model-{i}", model=path, scale=[1.6 / side]*3,
-                                position=[x*5-2.5+shift, .1, z*2.7+.05]))
+                                position=[x*5-2.5+shift, -3.0, z*2.7+.05]))
     save(out / "world.json", data)
     sha = digest(out / "world.json")
     name = f"Worlds/perf-{sha[:20]}.json"
@@ -88,6 +89,11 @@ def percentiles(values):
 def summarize(out, warm, duration):
     meta = json.loads((out/"manifest.json").read_bytes())
     by = defaultdict(list)
+    windows = defaultdict(lambda: [[], []])
+    retained = []
+    first = ("first_frame","gpu_create","gpu_delete","peak_rss_bytes","connect","context","world",
+             "load","decode","upload","asset_bytes","sessions_closed","input_dropped","snapshot_gap",
+             "input_rejected","retained_bytes")
     misses = streak = longest = 0
     with (out / "events.csv").open("w", newline="") as events:
         header = False
@@ -96,7 +102,7 @@ def summarize(out, warm, duration):
             if not path.exists():
                 continue
             with path.open() as stream:
-                start = None
+                start = meta.get("measurement_origin_us") if role == "server" else None
                 for line in stream:
                     if line.startswith("run_id,"):
                         if not header:
@@ -107,11 +113,19 @@ def summarize(out, warm, duration):
                     _, _, player, tick, frame, phase, ts, dt, size, value = line.strip().split(",")
                     if start is None and phase in ("tick", "frame"):
                         start = float(ts) + (meta.get("server_offset", 0)*1e6 if role == "server" else 0)
-                    if phase not in ("first_frame","gpu_create","gpu_delete") and start is not None and not warm <= (float(ts)-start)/1e6 < warm+duration:
+                    elapsed = (float(ts)-start)/1e6 if start is not None else -1
+                    if phase not in first and not warm <= elapsed < warm+duration:
                         continue
+                    if role == "server" and duration >= 1800 and phase in ("heap_bytes", "rss_bytes", "retained_bytes"):
+                        if 60 <= elapsed < 660:
+                            windows[phase][0].append(int(value))
+                        if duration-600 <= elapsed < duration:
+                            windows[phase][1].append(int(value))
+                    if phase == "retained_bytes":
+                        retained.append([int(tick),int(value)])
                     dt = float(dt)
                     key = role + "." + phase
-                    by[key].append(float(value) if size or phase in ("players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
+                    by[key].append(float(value) if size or phase in ("remaining_commands", "pending_max", "frame_steps", "cpu_us", "sequence", "sessions_closed", "players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
                     if phase == "tick":
                         by["lateness_us"].append(float(value))
                         by["send_tick_us" if int(tick)%6==0 else "ordinary_tick_us"].append(dt)
@@ -119,7 +133,7 @@ def summarize(out, warm, duration):
                         streak = streak+1 if missed else 0
                         longest = max(longest,streak)
                         misses += int(missed)
-                    if phase in ("frame", "step", "drain", "draw", "prediction", "gpu", "receive", "sleep", "load", "camera"):
+                    if phase in ("snapshot_read", "reconcile", "input", "frame", "step", "drain", "draw", "prediction", "gpu", "receive", "sleep", "load", "camera"):
                         by[key + "_value"].append(int(value))
                     if phase == "write_bytes":
                         by["write_us"].append(dt)
@@ -133,12 +147,21 @@ def summarize(out, warm, duration):
                             if path.name != "peer-1.csv":
                                 by["others_" + col].append(int(row[col]))
     extra = {}
+    for key, (early, late) in windows.items():
+        if early and late:
+            a, b = statistics.median(early), statistics.median(late)
+            extra[key+"_windows"] = dict(early=a, late=b, pct=(b-a)*100/a if a else None)
+    if retained:
+        extra["retained_samples"] = retained
     if "client.gpu_create" in by:
         extra["gpu_balance"] = sum(by["client.gpu_create"]) - sum(by["client.gpu_delete"])
     if by.get("server.tick"):
         extra.update(deadline_miss_pct=misses*100/len(by["server.tick"]),max_late_run=longest,
                      wire_bytes_s=sum(by["server.write_bytes"])/duration)
     for role, phase in (("server","tick"), ("client","frame")):
+        cpu = by.get(role+".cpu_us", [])
+        if len(cpu) > 1:
+            extra[role+"_cpu_core_pct"] = (cpu[-1]-cpu[0])/duration/10000
         alloc = by.get(role + ".allocated_bytes", [])
         if len(alloc) > 1 and by.get(role+"."+phase):
             extra[role+"_bytes_per_"+phase] = (alloc[-1]-alloc[0])/len(by[role+"."+phase])
@@ -175,6 +198,9 @@ async def run(a):
     loader = LOAD.resolve()
     env = os.environ.copy()
     env.pop("RT3D_TRACE", None)
+    env.pop("RT3D_GC_PROBE", None)
+    if a.gc_probe:
+        env["RT3D_GC_PROBE"] = "1"
     if not a.no_trace:
         env["RT3D_TRACE"] = str(out)
     server = root / "bin/Server3D/Robust.Server3D.dll"
@@ -188,6 +214,12 @@ async def run(a):
                     (client.parent / "Assets").rglob("*") if p.is_file()},
                 started=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
                 config="Release",cache="unverified",run_environment=a.machine)
+    if a.preload:
+        for folder in (client.parent / "Assets", server.parent / "Worlds"):
+            for resource in folder.rglob("*"):
+                if resource.is_file():
+                    resource.read_bytes()
+        meta["cache"] = "pre-read files, fresh process"
     meta["script_input"] = "120Hz/1200/37/+Y,+X,-Y,-X,rest/jump=60,660"
     meta["process_settings"] = {k:v for k,v in os.environ.items() if k in
         ("DOTNET_TieredCompilation","DOTNET_TieredPGO","DOTNET_gcServer","DOTNET_GCHeapCount")}
@@ -231,15 +263,21 @@ async def run(a):
             await start("load",["dotnet",loader,mode,out,str(a.players-int(render)),
                                 str(round(seconds*120)),str(port),sha,str(proxy_port)])
         if render:
-            await start("client", ["dotnet",client,"--autoplay",f"--port={port}",
-                f"--perf-seconds={seconds}","--perf-cycle","--perf-hidden",f"--swap={a.swap}",
+            await start("client", ["dotnet",client,f"--port={port}",
+                f"--perf-seconds={seconds}",*([] if a.stationary else ["--autoplay","--perf-cycle"]),"--perf-hidden",f"--swap={a.swap}",
                 f"--reloads={a.reloads}",*([f"--screenshot={out/'image.bmp'}","--frames=90"] if a.image else [])])
         codes = await asyncio.wait_for(asyncio.gather(*(p.wait() for p in jobs)),seconds+45)
         await drain
         if (out/"ready.json").exists():
             ready = json.loads((out/"ready.json").read_bytes())
             # On Windows and Linux Python and Stopwatch use QPC or CLOCK_MONOTONIC.
-            delta = ready["timestamp"]/ready["frequency"] - listen
+            ready_time = ready["timestamp"]/ready["frequency"]
+            if (out/"server-clock.json").exists():
+                stamp = json.loads((out/"server-clock.json").read_bytes())
+                delta = ready_time - stamp["origin"]/stamp["frequency"]
+                if 0 <= delta < extra + 10:
+                    meta["measurement_origin_us"] = delta * 1e6
+            delta = ready_time - listen
             meta.update(server_offset=delta if 0 <= delta < extra else 0, peer_offset=ready["offset"])
             save(out/"manifest.json",meta)
         if any(codes):
@@ -257,6 +295,10 @@ async def run(a):
         for role in (["server","client"] if render else ["server"]):
             if f"RT3D {role} lost=0" not in (out/(role+".log")).read_text(errors="replace"):
                 raise RuntimeError("Missing or incomplete trace "+role)
+    if render:
+        log_text = (out/"client.log").read_text(errors="replace").splitlines()
+        meta["display"] = [s for s in log_text if s.startswith(("Renderer=", "Framebuffer="))]
+        save(out/"manifest.json",meta)
     result = summarize(out,a.warm,a.seconds)
     if (out/"load.log").exists():
         result["load"] = json.loads((out/"load.log").read_bytes())
@@ -278,7 +320,7 @@ if __name__ == "__main__":
     parser.add_argument("--variant",choices=["default","dense","sparse","slow","delay","repeat"],default="default")
     parser.add_argument("--swap",choices=[0,1],type=int,default=1)
     parser.add_argument("--reloads",type=int,default=0)
-    for flag in ("image","render","no-trace"):
+    for flag in ("gc-probe","preload","image","render","no-trace","stationary"):
         parser.add_argument("--"+flag,action="store_true")
     args=parser.parse_args()
     if args.players is None:
@@ -291,4 +333,8 @@ if __name__ == "__main__":
         args.size=64 if args.scene=="S5" else 1024
     if not 0 <= args.players <= 64 or args.warm<0 or args.seconds<=0 or not 1<=args.size<=8192:
         parser.error("Invalid scale")
+    if (args.render or args.scene in ("S4","S5")) and args.players < 1:
+        parser.error("Rendering requires at least one player")
+    if args.gc_probe and args.no_trace:
+        parser.error("GC diagnostics need tracing")
     asyncio.run(run(args))

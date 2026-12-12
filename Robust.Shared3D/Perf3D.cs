@@ -16,6 +16,7 @@ public sealed class Perf3D : IDisposable
     private readonly long _origin = Stopwatch.GetTimestamp();
     private int _lost;
     private readonly string _role;
+    private readonly bool _diagnosticGc = Environment.GetEnvironmentVariable("RT3D_GC_PROBE") == "1";
 
     public static Perf3D? Start(string role)
     {
@@ -29,6 +30,8 @@ public sealed class Perf3D : IDisposable
     {
         Directory.CreateDirectory(directory);
         _role = role;
+        File.WriteAllText(Path.Combine(directory, role + "-clock.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { origin = _origin, frequency = Stopwatch.Frequency }));
         var file = new StreamWriter(Path.Combine(directory, $"{role}.csv"), false,
             new System.Text.UTF8Encoding(false), 65536);
         _writer = Task.Run(async () =>
@@ -70,6 +73,10 @@ public sealed class Perf3D : IDisposable
     {
         if (!Enabled)
             return;
+        // Forced collections are diagnostic only. Never use their timings for acceptance.
+        if (_active?._diagnosticGc == true && _active._role == "server" && tick % 7200 == 0)
+            Mark("retained_bytes", 0, tick, value: GC.GetTotalMemory(true));
+        Mark("cpu_us", 0, tick, value: (long)Environment.CpuUsage.TotalTime.TotalMicroseconds);
         Mark("allocated_bytes", 0, tick, value: GC.GetTotalAllocatedBytes());
         Mark("heap_bytes", 0, tick, value: GC.GetTotalMemory(false));
         Mark("rss_bytes", 0, tick, value: Environment.WorkingSet);
@@ -82,6 +89,8 @@ public sealed class Perf3D : IDisposable
 
     public void Dispose()
     {
+        using var process = Process.GetCurrentProcess();
+        Mark("peak_rss_bytes", 0, value: process.PeakWorkingSet64);
         _active = null;
         _channel.Writer.TryComplete();
         _writer.GetAwaiter().GetResult();
