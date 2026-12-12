@@ -140,4 +140,5 @@
     <BuildType Solution="DebugOpt|*" Project="Debug" />
     <BuildType Solution="Tools|*" Project="Release" />
   </Project>
+  <Project Path="SpaceWizards.NetSerializer/SpaceWizards.NetSerializer.csproj" />
 </Solution>
