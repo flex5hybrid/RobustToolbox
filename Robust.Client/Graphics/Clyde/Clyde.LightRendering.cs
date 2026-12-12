@@ -409,7 +409,8 @@ namespace Robust.Client.Graphics.Clyde
                             ShadowMapSize,
                             light.Radius,
                             lightData.ShadowMapIndex);
-                        PerfStats.ShadowDepthDraws += 1;
+                        if (PerfCountersEnabled)
+                            PerfStats.ShadowDepthDraws += 1;
                     }
 
                     PerfAcc(ref PerfStats.ShadowDepthTicks, perfShadowT0);
@@ -612,7 +613,10 @@ namespace Robust.Client.Graphics.Clyde
             if (light is not PointLightComponent pointLight)
                 return true;
 
-            var (lightPos, rot) = state.clyde._transformSystem.GetWorldPositionRotation(transform, state.xforms);
+            var xformSys = state.clyde._transformSystem;
+            var (lightPos, rot) = xformSys.RenderPoseLerp
+                ? xformSys.GetRenderWorldPositionRotation(transform)
+                : xformSys.GetWorldPositionRotation(transform, state.xforms);
             lightPos += rot.RotateVec(light.Offset);
             var circle = new Circle(lightPos, light.Radius);
 
@@ -723,13 +727,18 @@ namespace Robust.Client.Graphics.Clyde
             // This should make it so no culled occluder can make a difference.
             // (if the occluder is in the current lights at all, it's still not between the light and the world bounds).
             var expandedBounds = worldAABB;
-
-            for (var i = 0; i < state.count; i++)
+            var lights = _lightsToRenderList.AsSpan(0, state.count);
+            int renderedShadowCastingCount;
+            if (_cfg.GetCVar(RtCoaCVars.FuseLightPreparation))
             {
-                expandedBounds = expandedBounds.ExtendToContain(_lightsToRenderList[i].Position);
+                renderedShadowCastingCount = FinalizeLightPreparation(lights, _maxShadowcastingLights, ref expandedBounds);
             }
-
-            var renderedShadowCastingCount = AssignShadowMapRows(_lightsToRenderList.AsSpan(0, state.count), _maxShadowcastingLights);
+            else
+            {
+                foreach (ref readonly var light in lights)
+                    expandedBounds = expandedBounds.ExtendToContain(light.Position);
+                renderedShadowCastingCount = AssignShadowMapRows(lights, _maxShadowcastingLights);
+            }
 
             _debugStats.TotalLights += state.count;
             _debugStats.ShadowLights += renderedShadowCastingCount;
@@ -737,23 +746,30 @@ namespace Robust.Client.Graphics.Clyde
             return (state.count, expandedBounds);
         }
 
+        private static int FinalizeLightPreparation(Span<LightRenderData> lights, int maxShadowcastingLights, ref Box2 bounds)
+        {
+            var shadowMapIndex = 0;
+            foreach (ref var light in lights)
+            {
+                bounds = bounds.ExtendToContain(light.Position);
+                AssignShadowMapRow(ref light, ref shadowMapIndex, maxShadowcastingLights);
+            }
+            return shadowMapIndex;
+        }
+
         private static int AssignShadowMapRows(Span<LightRenderData> lights, int maxShadowcastingLights)
         {
             var shadowMapIndex = 0;
-
-            for (var i = 0; i < lights.Length; i++)
-            {
-                ref var lightData = ref lights[i];
-                lightData.ShadowMapIndex = -1;
-
-                if (!lightData.CastShadows || shadowMapIndex >= maxShadowcastingLights)
-                    continue;
-
-                lightData.ShadowMapIndex = shadowMapIndex;
-                shadowMapIndex++;
-            }
-
+            foreach (ref var light in lights)
+                AssignShadowMapRow(ref light, ref shadowMapIndex, maxShadowcastingLights);
             return shadowMapIndex;
+        }
+
+        private static void AssignShadowMapRow(ref LightRenderData light, ref int shadowMapIndex, int maxShadowcastingLights)
+        {
+            light.ShadowMapIndex = light.CastShadows && shadowMapIndex < maxShadowcastingLights
+                ? shadowMapIndex++
+                : -1;
         }
 
         private bool IsLightEmbeddedInOccluder(
@@ -1706,7 +1722,9 @@ namespace Robust.Client.Graphics.Clyde
                         if (polygon.Length < 3)
                             return true;
 
-                        var worldTransform = _transformSystem.GetWorldMatrix(transform, xforms);
+                        var worldTransform = _transformSystem.RenderPoseLerp
+                            ? _transformSystem.GetRenderWorldMatrix(transform)
+                            : _transformSystem.GetWorldMatrix(transform, xforms);
 
                         // Build source-dependent corner topology from the cached client-side shared edge mask.
                         AddOccluderBoundaryEdges(
@@ -1766,7 +1784,8 @@ namespace Robust.Client.Graphics.Clyde
                 _occlusionMaskVbo.Reallocate(arrayMaskBuffer.AsSpan(0, ami));
                 _occlusionMaskEbo.Reallocate(indexMaskBuffer.AsSpan(0, imi));
                 PerfAcc(ref PerfStats.OccluderUploadTicks, perfUpT0);
-                PerfStats.OccluderUploadBytes += ami * 8L + imi * 2L;
+                if (PerfCountersEnabled)
+                    PerfStats.OccluderUploadBytes += ami * 8L + imi * 2L;
             }
             finally
             {
@@ -1883,7 +1902,8 @@ namespace Robust.Client.Graphics.Clyde
                 _occlusionVIVbo.Reallocate(arrayVIBuffer.AsSpan(0, avi));
                 _occlusionEbo.Reallocate(indexBuffer.AsSpan(0, ii));
                 PerfAcc(ref PerfStats.OccluderUploadTicks, perfUpT0);
-                PerfStats.OccluderUploadBytes += ai * 16L + avi + ii * 2L;
+                if (PerfCountersEnabled)
+                    PerfStats.OccluderUploadBytes += ai * 16L + avi + ii * 2L;
             }
             finally
             {

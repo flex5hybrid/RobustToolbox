@@ -304,7 +304,7 @@ namespace Robust.Client.Graphics.Clyde
         private void DrawCommandBatch(ref RenderCommandDrawBatch command)
         {
             var loadedTexture = _loadedTextures[command.TextureId];
-            if (command.TextureId != _perfLastBatchTexture)
+            if (PerfCountersEnabled && command.TextureId != _perfLastBatchTexture)
             {
                 PerfStats.TextureSwitches += 1;
                 _perfLastBatchTexture = command.TextureId;
@@ -417,12 +417,15 @@ namespace Robust.Client.Graphics.Clyde
         private void FlushBatchQueue()
         {
             var perfFlushT0 = PerfT0();
-            PerfStats.Flushes += 1;
 
             // Finish any batches that may have been WiP.
             BreakBatch();
-            PerfStats.VboBytes += (long) BatchVertexIndex * System.Runtime.CompilerServices.Unsafe.SizeOf<Vertex2D>();
-            PerfStats.EboBytes += (long) BatchIndexIndex * sizeof(ushort);
+            if (PerfCountersEnabled)
+            {
+                PerfStats.Flushes += 1;
+                PerfStats.VboBytes += (long) BatchVertexIndex * System.Runtime.CompilerServices.Unsafe.SizeOf<Vertex2D>();
+                PerfStats.EboBytes += (long) BatchIndexIndex * sizeof(ushort);
+            }
 
             BindVertexArray(BatchVAO.Handle);
             CheckGlError();
@@ -1209,8 +1212,11 @@ namespace Robust.Client.Graphics.Clyde
             command.DrawBatch.ModelMatrix = Matrix3x2.Identity;
 
             _debugStats.LastBatches += 1;
-            PerfStats.BatchedBatches += 1;
-            PerfStats.BatchedVertices += command.DrawBatch.Count;
+            if (PerfCountersEnabled)
+            {
+                PerfStats.BatchedBatches += 1;
+                PerfStats.BatchedVertices += command.DrawBatch.Count;
+            }
         }
 
         private static TKStencilOp ToGLStencilOp(StencilOp op)

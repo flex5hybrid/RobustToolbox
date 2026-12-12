@@ -43,6 +43,7 @@ namespace Robust.Shared.Network.Messages
         {
             if (scratch == null || StateStream.Length <= CompressionThreshold)
                 return;
+            using var networkPerf = Profiling.NetworkPerf.Measure("gamestate_compress");
             _cmuCompressedLength = CompressionContext.Compress2(scratch, StateStream.AsSpan());
             _cmuCompressedData = scratch;
         }
@@ -96,6 +97,7 @@ namespace Robust.Shared.Network.Messages
             {
                 var payload = ReadPayload(buffer, uncompressedLength);
                 using var stream = new MemoryStream(payload.Array, payload.Offset, payload.Count, writable: false);
+                using var networkPerf = Profiling.NetworkPerf.Measure("gamestate_deserialize");
                 serializer.DeserializeDirect(stream, out State);
             }
             else
@@ -111,10 +113,12 @@ namespace Robust.Shared.Network.Messages
             var scratch = ArrayPool<byte>.Shared.Rent(uncompressedLength);
             try
             {
+                using (Profiling.NetworkPerf.Measure("gamestate_decompress"))
                 if (ZStd.Decompress(scratch.AsSpan(0, uncompressedLength), payload.AsSpan()) != uncompressedLength)
                     throw new InvalidDataException("Decompressed game state length does not match the header.");
 
                 using var stream = new MemoryStream(scratch, 0, uncompressedLength, writable: false);
+                using var networkPerf = Profiling.NetworkPerf.Measure("gamestate_deserialize");
                 serializer.DeserializeDirect<GameState>(stream, out var state);
                 state.PayloadSize = uncompressedLength;
                 return state;
@@ -155,7 +159,9 @@ namespace Robust.Shared.Network.Messages
                 // CMU14: failed compression must not strand a rented large buffer.
                 try
                 {
-                    var length = CompressionContext.Compress2(buf, StateStream.AsSpan());
+                    int length;
+                    using (Profiling.NetworkPerf.Measure("gamestate_compress"))
+                        length = CompressionContext.Compress2(buf, StateStream.AsSpan());
                     buffer.WriteVariableInt32(length);
                     buffer.Write(buf.AsSpan(0, length));
                 }

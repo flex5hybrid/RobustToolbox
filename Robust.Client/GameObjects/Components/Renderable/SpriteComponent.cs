@@ -156,6 +156,8 @@ namespace Robust.Client.GameObjects
 
         public bool TreeUpdateQueued { get; set; }
 
+        internal int RenderPoseRow = -1;
+
         internal RSI? _baseRsi;
 
         [ViewVariables(VVAccess.ReadWrite)]

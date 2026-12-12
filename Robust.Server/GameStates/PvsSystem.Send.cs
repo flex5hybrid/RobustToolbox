@@ -5,6 +5,7 @@ using Prometheus;
 using Robust.Shared.Log;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Player;
+using Robust.Shared.Profiling;
 using Robust.Shared.Threading;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
@@ -61,7 +62,8 @@ internal sealed partial class PvsSystem
             try
             {
                 msg.CMUPrepare(compressionBuffer!);
-                var result = SendSnapshot(msg, channel, sendTick.Value, data.FragmentMovement, out var bytes);
+                using var networkPerf = NetworkPerf.Measure("gamestate_send");
+            var result = SendSnapshot(msg, channel, sendTick.Value, data.FragmentMovement, out var bytes);
                 if (SnapshotDeliveryTrace.Log.IsEnabled())
                     SnapshotDeliveryTrace.Log.Submitted(data.Session.UserId.UserId, sendTick.Value, bytes, (int) result);
                 if (result == ServerSendResult.Accepted)

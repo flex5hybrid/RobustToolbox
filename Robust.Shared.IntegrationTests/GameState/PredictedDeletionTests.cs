@@ -2,6 +2,7 @@ using System.Numerics;
 using NUnit.Framework;
 using Robust.Client.GameObjects;
 using Robust.Client.GameStates;
+using Robust.Client.Infrastructure;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
@@ -209,10 +210,16 @@ internal sealed partial class PredictedDeletionTests : RobustIntegrationTest
         });
     }
 
-    [Test]
-    public async Task PredictedDeletionRollbackRestoresTransformState()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PredictedDeletionRollbackRestoresTransformState(bool experimental)
     {
         await using var pair = await StartConnectedPair();
+        await pair.Client.WaitPost(() =>
+        {
+            pair.Client.CfgMan.SetCVar(RtInfraCVars.PredictionScratchArena, experimental);
+            pair.Client.CfgMan.SetCVar(RtInfraCVars.CompactStateHistory, experimental);
+        });
 
         var (server, client, _, clientTarget, clientParent) = await SetupTarget(pair.Server, pair.Client);
 

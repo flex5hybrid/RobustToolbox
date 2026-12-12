@@ -1,3 +1,4 @@
+using System;
 using Moq;
 using NUnit.Framework;
 using Robust.Client.GameStates;
@@ -221,6 +222,67 @@ namespace Robust.UnitTesting.Client.GameStates
 
             Assert.That(result, Is.True);
             Assert.That(curState, Is.Not.Null);
+        }
+
+        [Test]
+        public void SkippingCoveredTicksMatchesTickWalkForOutOfOrderHistory()
+        {
+            var (timing, processor) = SetupEmptyProcessor();
+            var random = new Random(9304);
+            for (var sample = 0; sample < 96; sample++)
+            {
+                processor.Reset();
+                var start = sample < 48 ? 0u : uint.MaxValue - 800u;
+                timing.LastRealTick = new GameTick(start + (uint) random.Next(40));
+                for (var i = 0; i < 64; i++)
+                {
+                    var from = start + (uint) random.Next(320);
+                    var to = from + (uint) random.Next(1, 60);
+                    processor.TryAdd(GameStateFactory(from, to));
+                }
+
+                processor.SkipCoveredStateTicks = false;
+                var reference = processor.GetApplicableStateCount();
+                processor.SkipCoveredStateTicks = true;
+                Assert.That(processor.GetApplicableStateCount(), Is.EqualTo(reference), $"History {sample}");
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HistoryToggleKeepsTickSelection(bool compact)
+        {
+            var (timing, processor) = SetupEmptyProcessor();
+            processor.Interpolation = true;
+            var full = GameStateFactory(0, 4);
+            var next = GameStateFactory(4, 5);
+            var future = GameStateFactory(5, 6);
+            processor.AddNewState(GameStateFactory(1, 2));
+            processor.AddNewState(future);
+            processor.AddNewState(full);
+            processor.AddNewState(next);
+            processor.CompactStateHistory = compact;
+            Assert.That(processor.AddNewState(GameStateFactory(2, 5)), Is.False);
+
+            Assert.That(processor.TryGetServerState(out var selected, out var interpolated), Is.True);
+            Assert.That(selected, Is.SameAs(full));
+            Assert.That(interpolated, Is.SameAs(next));
+            Assert.That(processor.StateCount, Is.EqualTo(2));
+
+            processor.OnFullStateReceived();
+            timing.LastProcessedTick = timing.LastRealTick = full.ToSequence;
+            processor.CompactStateHistory = !compact;
+            Assert.That(processor.TryGetServerState(out selected, out interpolated), Is.True);
+            Assert.That(selected, Is.SameAs(next));
+            Assert.That(interpolated, Is.SameAs(future));
+
+            processor.OnFullStateRequested(new GameTick(10));
+            Assert.That(processor.StateCount, Is.Zero);
+            Assert.That(processor.AddNewState(GameStateFactory(0, 10)), Is.True);
+            Assert.That(processor.AddNewState(GameStateFactory(10, 11)), Is.True);
+            Assert.That(processor.GetApplicableStateCount(new GameTick(10)), Is.EqualTo(1));
+            processor.Reset();
+            Assert.That(processor.StateCount, Is.Zero);
         }
 
         [Test]

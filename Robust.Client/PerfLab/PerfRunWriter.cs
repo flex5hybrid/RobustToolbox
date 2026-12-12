@@ -160,6 +160,8 @@ internal static class PerfRunWriter
         w.WriteStartObject("timing");
         w.WriteNumber("warmup_s", run.WarmupSeconds);
         w.WriteNumber("measure_s", run.MeasureSeconds);
+        w.WriteNumber("measure_start_tick", run.MeasureStartTicks);
+        w.WriteNumber("measure_end_tick", run.MeasureEndTicks == 0 ? run.EndTicks : run.MeasureEndTicks);
         w.WriteNumber("actual_measure_s", ActualMeasureSeconds(s, freq));
         w.WriteNumber("setup_s", Math.Round(run.SetupSeconds, 3));
         w.WriteNumber("connect_to_ingame_ms", Math.Round(run.ConnectToInGameMs, 1));
@@ -289,6 +291,8 @@ internal static class PerfRunWriter
             Col(w, "occluders", n, i => f[i].Occluders);
             Col(w, "sprites_drawn", n, i => f[i].Sprites);
             Col(w, "sprites_queried", n, i => c[i].SpritesQueried);
+            Col(w, "sprite_projections_reused", n, i => c[i].SpriteProjectionsReused);
+            Col(w, "sprite_projections_updated", n, i => c[i].SpriteProjectionsUpdated);
             Col(w, "sprite_parallel_jobs", n, i => c[i].SpriteParallelJobs);
             Col(w, "flushes", n, i => c[i].Flushes);
             Col(w, "vbo_bytes", n, i => c[i].VboBytes);
@@ -311,6 +315,7 @@ internal static class PerfRunWriter
         if (s.Counters.GetValueOrDefault("clyde_stages"))
         {
             Col(w, "sprite_query_us", n, i => c[i].SpriteQueryUs);
+            Col(w, "sprite_snapshot_us", n, i => c[i].SpriteSnapshotUs);
             Col(w, "sprite_process_us", n, i => c[i].SpriteProcessUs);
             Col(w, "sprite_parallel_us", n, i => c[i].SpriteParallelUs);
             Col(w, "sprite_sort_us", n, i => c[i].SpriteSortUs);

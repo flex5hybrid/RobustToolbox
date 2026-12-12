@@ -4,8 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using System.Numerics;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
+using Robust.Client.Infrastructure;
 using Robust.Client.Input;
 using Robust.Client.Physics;
 using Robust.Client.Player;
@@ -37,8 +39,11 @@ namespace Robust.Client.GameStates
     public sealed partial class ClientGameStateManager : IClientGameStateManager
     {
         private GameStateProcessor _processor = default!;
+        private ClientScratchPool<PredictionScratch>? _predictionScratch;
 
         private uint _nextInputCmdSeq = 1;
+        private GameTick _perfPreviousTarget;
+        private (EntityUid Entity, EntityUid Parent, Vector2 Position)? _perfPreviousPosition;
         private readonly Queue<FullInputCmdMessage> _pendingInputs = new();
 
         private readonly Queue<(uint sequence, GameTick sourceTick, object msg, object sessionMsg)>
@@ -173,6 +178,13 @@ namespace Robust.Client.GameStates
 
             _config.OnValueChanged(CVars.NetInterp, b => _processor.Interpolation = b, true);
             _config.OnValueChanged(CVars.NetPromptInput, value => _promptInput = value, true);
+            _config.OnValueChanged(RtCoaCVars.SkipCoveredStateTicks, enabled => _processor.SkipCoveredStateTicks = enabled, true);
+            _config.OnValueChanged(RtInfraCVars.CompactStateHistory,
+                enabled => _processor.CompactStateHistory = enabled, true);
+            _config.OnValueChanged(RtInfraCVars.PredictionScratchArena, enabled =>
+            {
+                _predictionScratch = enabled ? new ClientScratchPool<PredictionScratch>(2, 128 * 1024) : null;
+            }, true);
             _config.OnValueChanged(CVars.NetBufferSize, i => _processor.BufferSize = i, true);
             _config.OnValueChanged(CVars.NetLogging, b => _processor.Logging = b, true);
             _config.OnValueChanged(CVars.NetPredict, b => IsPredictionEnabled = b, true);
@@ -245,6 +257,8 @@ namespace Robust.Client.GameStates
             _movementShards.Clear();
             _playout = default;
             _missedPlayout = false;
+            _perfPreviousTarget = default;
+            _perfPreviousPosition = null;
             _processor.Reset();
             _detachedDirtyComponents.Clear();
             _timing.CurTick = GameTick.Zero;
@@ -440,6 +454,7 @@ namespace Robust.Client.GameStates
             _prof.WriteValue($"State apply count", targetProcessedTick.Value - _timing.LastProcessedTick.Value);
             _prof.EmitEntities(_entities.EntityCount);
 
+            using var networkPerf = NetworkPerf.Measure("gamestate_reconcile_and_tick");
             bool processedAny = false;
 
             var previousRealTick = _timing.LastRealTick;
@@ -561,6 +576,20 @@ namespace Robust.Client.GameStates
             {
                 _entities.TickUpdate((float)_timing.TickPeriod.TotalSeconds, noPredictions: !IsPredictionEnabled, histogram: null);
             }
+
+            if (NetworkPerf.Enabled && IsPredictionEnabled)
+            {
+                _perfPreviousTarget = _timing.CurTick;
+                _perfPreviousPosition = NetworkPerfPosition();
+            }
+        }
+
+        private (EntityUid Entity, EntityUid Parent, Vector2 Position)? NetworkPerfPosition()
+        {
+            if (_players.LocalEntity is { } entity && _entities.TryGetComponent<TransformComponent>(entity, out var transform))
+                return (entity, transform.ParentUid, transform.LocalPosition);
+
+            return null;
         }
 
         public void RequestFullState(NetEntity? missingEntity = null, GameTick? tick = null)
@@ -574,6 +603,9 @@ namespace Robust.Client.GameStates
         {
             using var _p = _prof.Group("Prediction");
             using var _ = _timing.StartPastPredictionArea();
+            using var networkPerf = NetworkPerf.Measure("prediction");
+            var measurePrediction = NetworkPerf.Enabled;
+            var replayedTicks = 0;
 
             if (_pendingInputs.Count > 0)
             {
@@ -633,12 +665,31 @@ namespace Robust.Client.GameStates
                     }
                 }
 
+                if (measurePrediction && _timing.CurTick != predictionTarget)
+                {
+                    if (_timing.CurTick <= _perfPreviousTarget)
+                        replayedTicks++;
+
+                    if (_timing.CurTick == _perfPreviousTarget && _perfPreviousPosition is { } before &&
+                        NetworkPerfPosition() is { } after && before.Entity == after.Entity && before.Parent == after.Parent)
+                    {
+                        NetworkPerf.Value("prediction_correction_units", Vector2.Distance(before.Position, after.Position));
+                    }
+                }
+
                 _prof.WriteGroupEnd(groupStart, "Prediction tick", ProfData.Int64(_timing.CurTick.Value));
+            }
+
+            if (measurePrediction)
+            {
+                NetworkPerf.Value("prediction_depth_ticks", Math.Max(0L, (long) _timing.CurTick.Value - _timing.LastRealTick.Value));
+                NetworkPerf.Value("prediction_resimulated_ticks", replayedTicks);
             }
         }
 
         public void ResetPredictedEntities()
         {
+            using var networkRollback = NetworkPerf.Measure("rollback");
             using var _ = _prof.Group("ResetPredictedEntities");
             using var __ = _timing.StartStateApplicationArea();
 
@@ -648,9 +699,46 @@ namespace Robust.Client.GameStates
             if (!PredictionNeedsResetting)
                 return;
 
+            var pool = _predictionScratch;
+            if (pool == null)
+            {
+                ValueList<EntityUid> predicted = new();
+                RemQueue<IComponent> toRemove = new();
+                ResetPredictedEntities(ref predicted, ref toRemove);
+                return;
+            }
+
+            var scratch = pool.Rent();
+            try
+            {
+                ResetPredictedEntities(ref scratch.Predicted, ref scratch.ToRemove);
+            }
+            finally
+            {
+                pool.Return(scratch);
+                _prof.WriteValue("Prediction scratch retained bytes", ProfData.Int64(pool.RetainedBytes));
+                _prof.WriteValue("Prediction scratch discarded scopes", ProfData.Int64(pool.DiscardedScopes));
+            }
+        }
+
+        private sealed class PredictionScratch : IClientScratch
+        {
+            public ValueList<EntityUid> Predicted;
+            public RemQueue<IComponent> ToRemove;
+
+            public long Reset()
+            {
+                Predicted.Clear();
+                ToRemove.Clear();
+                return (long) Predicted.Capacity * sizeof(int) +
+                    (long) (ToRemove.List?.Capacity ?? 0) * IntPtr.Size;
+            }
+        }
+
+        private void ResetPredictedEntities(ref ValueList<EntityUid> predicted, ref RemQueue<IComponent> toRemove)
+        {
             // Handle predicted entity spawns before applying state-created entities. This
             // keeps predicted chunk entities from colliding with authoritative chunk entities.
-            var predicted = new ValueList<EntityUid>();
             var predictedQuery = _entities.AllEntityQueryEnumerator<PredictedSpawnComponent>();
 
             while (predictedQuery.MoveNext(out var uid, out var _))
@@ -668,7 +756,6 @@ namespace Robust.Client.GameStates
             var countReset = 0;
             var system = _entitySystemManager.GetEntitySystem<ClientDirtySystem>();
             var metaQuery = _entities.GetEntityQuery<MetaDataComponent>();
-            RemQueue<IComponent> toRemove = new();
 
             foreach (var entity in system.DirtyEntities)
             {
@@ -875,6 +962,7 @@ namespace Robust.Client.GameStates
                 _timing.CurTick = _timing.LastRealTick = _timing.LastProcessedTick;
                 using (_prof.Group("FullRep"))
                     _processor.UpdateFullRep(state, requireBaseline: true);
+                using (NetworkPerf.Measure("gamestate_apply"))
                 using (_prof.Group("ApplyGameState"))
                     ApplyGameState(state, _timing.LastProcessedTick < target ? null : next);
 

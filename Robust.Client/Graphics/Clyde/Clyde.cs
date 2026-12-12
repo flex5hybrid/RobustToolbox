@@ -582,6 +582,7 @@ namespace Robust.Client.Graphics.Clyde
             ClearPostShaderRenderTargetPool();
             _postShaderEventEntries.Clear();
 
+            ReleasePerfGpuQueries();
             _glContext?.Shutdown();
             ShutdownWindowing();
         }

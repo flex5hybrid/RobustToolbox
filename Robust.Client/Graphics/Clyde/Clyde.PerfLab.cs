@@ -30,6 +30,9 @@ internal sealed partial class Clyde
     internal sealed class ClydePerfStats
     {
         // Sprites (Clyde.Sprite.cs)
+        public long SpriteSnapshotTicks;
+        public int SpriteProjectionsReused;
+        public int SpriteProjectionsUpdated;
         public long SpriteQueryTicks;      // dynamic tree AABB queries
         public long SpriteProcessTicks;    // bounding box / world position computation (wall time incl. parallel)
         public long SpriteParallelTicks;   // portion spent in Parallel.For
@@ -71,6 +74,8 @@ internal sealed partial class Clyde
         public void Reset()
         {
             SpriteQueryTicks = SpriteProcessTicks = SpriteParallelTicks = SpriteSortTicks = 0;
+            SpriteSnapshotTicks = 0;
+            SpriteProjectionsReused = SpriteProjectionsUpdated = 0;
             SpritesQueried = SpriteParallelJobs = 0;
             FlushTicks = 0;
             Flushes = 0;
@@ -116,6 +121,7 @@ internal sealed partial class Clyde
 
     internal readonly ClydePerfStats PerfStats = new();
     private ClydeHandle _perfLastBatchTexture;
+    internal bool PerfCountersEnabled;
 
     /// <summary>When true, CPU stage probes take timestamps.</summary>
     internal bool PerfStagesEnabled;
@@ -155,7 +161,8 @@ internal sealed partial class Clyde
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void PerfBreak(PerfBatchBreak reason)
     {
-        PerfStats.BatchBreaks[(int) reason] += 1;
+        if (PerfCountersEnabled)
+            PerfStats.BatchBreaks[(int) reason] += 1;
     }
 
     /// <summary>
@@ -188,6 +195,17 @@ internal sealed partial class Clyde
             ["cap.timer_query"] = _hasGLTimerQuery.ToString(),
             ["vsync"] = _vSync.ToString(),
         };
+    }
+
+    private void ReleasePerfGpuQueries()
+    {
+        if (_perfGpuQueries == null)
+            return;
+
+        GL.DeleteQueries(_perfGpuQueries.Length, _perfGpuQueries);
+        _perfGpuQueries = null;
+        _perfGpuFrameOpen = false;
+        _perfGpuPending = _perfGpuWrite = 0;
     }
 
     // ---------------- GPU timestamps ----------------
@@ -318,7 +336,8 @@ internal sealed partial class Clyde
         Screenshot(ScreenshotType.Final, img =>
         {
             // Rgb24 → Rgba32 for a uniform output format.
-            var rgba = img.CloneAs<Rgba32>();
+            using var source = img;
+            var rgba = source.CloneAs<Rgba32>();
             callback("final", rgba);
         });
     }

@@ -23,6 +23,7 @@
     <PackageReference Include="BenchmarkDotNet" PrivateAssets="none" />
 
     <PackageReference Include="JetBrains.Annotations" />
+    <PackageReference Include="SpaceWizards.NetSerializer" />
 
     <PackageReference Include="System.Numerics.Tensors" />
     <PackageReference Include="YamlDotNet" />

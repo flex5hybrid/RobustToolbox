@@ -403,7 +403,9 @@ internal sealed class BenchmarkDirector
         {
             // Engine feature switches that change performance without changing the build (RuCM Simulation
             // Enhanced). Looked up by name so that this does not depend on those features being present.
-            if (name.StartsWith("sim.", StringComparison.Ordinal))
+            if (name.StartsWith("sim.", StringComparison.Ordinal) ||
+                name.StartsWith("rtcoa.", StringComparison.Ordinal) ||
+                name.StartsWith("rtinfra.", StringComparison.Ordinal))
             {
                 try
                 {

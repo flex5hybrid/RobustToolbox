@@ -30,6 +30,7 @@ internal struct ClydeFrame
     public int VboBytes, EboBytes;
     public long BatchedVertices;
     public int BrkTexture, BrkShader, BrkPrimitive, BrkScreenUv, BrkState, BrkBufferFull, BrkImmediate;
+    public int SpriteSnapshotUs, SpriteProjectionsReused, SpriteProjectionsUpdated;
     public int OccBuildUs, OccUploadUs, OccUploadBytes;
     public int ShadowDepthUs, ShadowDepthDraws, FovDepthUs;
     public int ScreenCopies;
@@ -55,11 +56,9 @@ internal enum PerfCollectionMode
 internal sealed partial class ClientPerfLab
 {
     /// <summary>
-    /// 1.2.0: loop phase timestamps come from GameLoop events (client-only) instead of a GameLoop observer.
-    /// Phase boundaries move by well under a microsecond; frame time (start to start) and all Clyde counters are
-    /// unchanged, so results stay comparable with 1.1.x (same major).
+    /// 1.3 adds client snapshot timing and projection reuse counters. It retains the 1.2 frame phase boundaries.
     /// </summary>
-    public const string InstrumentationVersion = "1.2.0";
+    public const string InstrumentationVersion = "1.3.0";
 
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private ProfManager _prof = default!;
@@ -222,6 +221,7 @@ internal sealed partial class ClientPerfLab
 
         if (_clydeImpl != null)
         {
+            _clydeImpl.PerfCountersEnabled = CountersClyde;
             _clydeImpl.PerfStagesEnabled = CountersClydeStages;
             _clydeImpl.PerfGpuEnabled = CountersGpu;
         }
@@ -261,8 +261,13 @@ internal sealed partial class ClientPerfLab
         Phase = phase;
         if (_sampler != null)
             _sampler.Phase = phase;
-        if (CurrentRun != null && phase == PerfPhase.Measure)
-            CurrentRun.MeasureStartTicks = Stopwatch.GetTimestamp();
+        if (CurrentRun is { } run)
+        {
+            if (phase == PerfPhase.Measure)
+                run.MeasureStartTicks = Stopwatch.GetTimestamp();
+            else if (phase == PerfPhase.Cooldown)
+                run.MeasureEndTicks = Stopwatch.GetTimestamp();
+        }
     }
 
     /// <summary>Stop recording and export on a background thread.</summary>
@@ -286,6 +291,7 @@ internal sealed partial class ClientPerfLab
         if (_clydeImpl != null)
         {
             run.GpuDroppedFrames = _clydeImpl.PerfGpuDroppedFrames;
+            _clydeImpl.PerfCountersEnabled = false;
             _clydeImpl.PerfStagesEnabled = false;
             _clydeImpl.PerfGpuEnabled = false;
         }
@@ -560,6 +566,7 @@ internal sealed partial class ClientPerfLab
         _abReduced = reduced;
         if (_clydeImpl != null)
         {
+            _clydeImpl.PerfCountersEnabled = !reduced && CountersClyde;
             _clydeImpl.PerfStagesEnabled = !reduced && CountersClydeStages;
             _clydeImpl.PerfGpuEnabled = !reduced && CountersGpu;
         }
@@ -595,6 +602,8 @@ internal sealed partial class ClientPerfLab
         f.Vertices = (int) Math.Min(int.MaxValue, s.BatchedVertices);
 
         c.SpritesQueried = s.SpritesQueried;
+        c.SpriteProjectionsReused = s.SpriteProjectionsReused;
+        c.SpriteProjectionsUpdated = s.SpriteProjectionsUpdated;
         c.SpriteParallelJobs = s.SpriteParallelJobs;
         c.Flushes = s.Flushes;
         c.VboBytes = (int) Math.Min(int.MaxValue, s.VboBytes);
@@ -617,13 +626,14 @@ internal sealed partial class ClientPerfLab
 
         if (!CountersClydeStages)
         {
-            c.SpriteQueryUs = c.SpriteProcessUs = c.SpriteParallelUs = c.SpriteSortUs = -1;
+            c.SpriteQueryUs = c.SpriteProcessUs = c.SpriteParallelUs = c.SpriteSortUs = c.SpriteSnapshotUs = -1;
             c.FlushUs = c.OccBuildUs = c.OccUploadUs = c.ShadowDepthUs = c.FovDepthUs = -1;
             c.ScreenCopyUs = c.PostShaderUs = c.PresentUs = c.RenderCpuUs = -1;
             return;
         }
 
         c.SpriteQueryUs = ToUs(s.SpriteQueryTicks, freq);
+        c.SpriteSnapshotUs = ToUs(s.SpriteSnapshotTicks, freq);
         c.SpriteProcessUs = ToUs(s.SpriteProcessTicks, freq);
         c.SpriteParallelUs = ToUs(s.SpriteParallelTicks, freq);
         c.SpriteSortUs = ToUs(s.SpriteSortTicks, freq);
@@ -688,6 +698,7 @@ internal sealed class PerfRunInfo
     public double PlannedSeconds => WarmupSeconds + MeasureSeconds;
 
     public DateTime StartUtc;
+    public long MeasureEndTicks;
     public long StartTicks;
     public long MeasureStartTicks;
     public long EndTicks;

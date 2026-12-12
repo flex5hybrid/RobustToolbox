@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
@@ -64,7 +63,8 @@ namespace Robust.Client.Graphics.Clyde
             ClearRenderState();
 
             _debugStats.Reset();
-            PerfStats.Reset();
+            if (PerfCountersEnabled)
+                PerfStats.Reset();
             var perfRenderT0 = PerfT0();
             PerfGpuBeginFrame(_gameTiming.CurFrame);
 
@@ -134,6 +134,10 @@ namespace Robust.Client.Graphics.Clyde
                 _prof.WriteValue("Grid mesh rebuilds", ProfData.Int32(_debugStats.GridMeshesRebuilt));
                 _prof.WriteValue("Grid edge mesh rebuilds", ProfData.Int32(_debugStats.GridEdgeMeshesRebuilt));
                 _prof.WriteValue("Grid mesh upload bytes", ProfData.Int64(_debugStats.GridMeshUploadBytes));
+                _prof.WriteValue("Sprite scratch retained bytes", ProfData.Int64(_spriteFrames.RetainedBytes));
+                _prof.WriteValue("Sprite scratch discarded scopes", ProfData.Int64(_spriteFrames.DiscardedScopes));
+                _prof.WriteValue("Sprite projection reused rows", ProfData.Int64(_spriteProjectionCache?.ReusedRows ?? 0));
+                _prof.WriteValue("Sprite projection projected rows", ProfData.Int64(_spriteProjectionCache?.ProjectedRows ?? 0));
             }
         }
 
@@ -310,8 +314,11 @@ namespace Robust.Client.Graphics.Clyde
                 return null;
 
             var perfCopyT0 = PerfT0();
-            PerfStats.ScreenCopies += 1;
-            PerfStats.ScreenCopyPixels += (long) texture.Size.X * texture.Size.Y;
+            if (PerfCountersEnabled)
+            {
+                PerfStats.ScreenCopies += 1;
+                PerfStats.ScreenCopyPixels += (long) texture.Size.X * texture.Size.Y;
+            }
 
             if (lastFrameSize != texture.Size)
             {
@@ -338,80 +345,82 @@ namespace Robust.Client.Graphics.Clyde
             RenderOverlays(viewport, OverlaySpace.WorldSpaceBelowEntities, worldAABB, worldBounds);
             var worldOverlays = GetOverlaysForSpace(OverlaySpace.WorldSpaceEntities);
 
-            SpriteSortItem[]? order = null;
+            var spriteSystem = _entityManager.System<SpriteSystem>();
+            var previous = _spriteFrame;
+            var frame = _spriteFrames.Rent();
+            _spriteFrame = frame;
+            int[]? indexList = null;
             try
             {
                 using (_prof.Group("Gather Sprites"))
                 {
-                    ProcessSpriteEntities(mapId, viewport, eye, worldBounds, _drawingSpriteList);
-                    order = ArrayPool<SpriteSortItem>.Shared.Rent(_drawingSpriteList.Count);
-                    SortSprites(order.AsSpan(0, _drawingSpriteList.Count));
+                    GetSprites(mapId, viewport, eye, worldBounds, out indexList);
                 }
 
-                DrawSortedEntities(viewport, eye, worldAABB, worldBounds, worldOverlays, order.AsSpan(0, _drawingSpriteList.Count));
-                _debugStats.Entities += _drawingSpriteList.Count;
-            }
-            finally
-            {
-                _drawingSpriteList.Clear();
-                if (order != null)
-                    ArrayPool<SpriteSortItem>.Shared.Return(order);
-            }
-        }
+                var overlayIndex = 0;
 
-        private void DrawSortedEntities(Viewport viewport, IEye eye, Box2 worldAABB, Box2Rotated worldBounds,
-            List<Overlay> worldOverlays, ReadOnlySpan<SpriteSortItem> order)
-        {
-            var overlayIndex = 0;
-
-            bool flushed = false;
-            using var _drawZone = _prof.Group("Draw");
-            foreach (ref readonly var item in order)
-            {
-                ref var entry = ref _drawingSpriteList[item.Index];
-                var postShaders = _spriteSystem.GetPostShaders(entry.Sprite);
-
-                for (; overlayIndex < worldOverlays.Count; overlayIndex++)
+                bool flushed = false;
+                using var _drawZone = _prof.Group("Draw");
+                for (var i = 0; i < PreparedSpriteCount; i++)
                 {
-                    var overlay = worldOverlays[overlayIndex];
+                    var entry = GetPreparedSprite(GetSpriteDrawIndex(indexList, i));
+                    var postShaders = spriteSystem.GetPostShaders(entry.Sprite);
 
-                    if (overlay.ZIndex > entry.Sprite.DrawDepth)
+                    for (; overlayIndex < worldOverlays.Count; overlayIndex++)
                     {
-                        flushed = false;
-                        break;
+                        var overlay = worldOverlays[overlayIndex];
+
+                        if (overlay.ZIndex > entry.Sprite.DrawDepth)
+                        {
+                            flushed = false;
+                            break;
+                        }
+
+                        if (!flushed)
+                        {
+                            FlushRenderQueue();
+                            flushed = true;
+                        }
+
+                        RenderSingleWorldOverlay(overlay, viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
                     }
 
+                    spriteSystem.RenderSprite(
+                        new(entry.Uid, entry.Sprite),
+                        _renderHandle.DrawingHandleWorld,
+                        eye.Rotation,
+                        entry.WorldRot,
+                        entry.WorldPos,
+                        entry.Sprite.EnableDirectionOverride ? entry.Sprite.DirectionOverride : null,
+                        postShaders);
+                }
+
+                // draw remainder of overlays
+                for (; overlayIndex < worldOverlays.Count; overlayIndex++)
+                {
                     if (!flushed)
                     {
                         FlushRenderQueue();
                         flushed = true;
                     }
 
-                    RenderSingleWorldOverlay(overlay, viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
+                    RenderSingleWorldOverlay(worldOverlays[overlayIndex], viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
                 }
 
-                _spriteSystem.RenderSprite(
-                    new(entry.Uid, entry.Sprite),
-                    _renderHandle.DrawingHandleWorld,
-                    eye.Rotation,
-                    entry.WorldRot,
-                    entry.WorldPos,
-                    entry.Sprite.EnableDirectionOverride ? entry.Sprite.DirectionOverride : null,
-                    postShaders);
+                _debugStats.Entities += PreparedSpriteCount;
             }
-
-            // draw remainder of overlays
-            for (; overlayIndex < worldOverlays.Count; overlayIndex++)
+            finally
             {
-                if (!flushed)
+                try
                 {
-                    FlushRenderQueue();
-                    flushed = true;
+                    ReturnSpriteIndices(indexList);
                 }
-
-                RenderSingleWorldOverlay(worldOverlays[overlayIndex], viewport, OverlaySpace.WorldSpaceEntities, worldAABB, worldBounds);
+                finally
+                {
+                    _spriteFrame = previous;
+                    _spriteFrames.Return(frame);
+                }
             }
-
             FlushRenderQueue();
         }
 
@@ -428,7 +437,8 @@ namespace Robust.Client.Graphics.Clyde
             if (_currentViewport is not { } viewport)
                 throw new InvalidOperationException("Post-shader sprites must be rendered through their active viewport.");
 
-            PerfStats.PostShaderSprites += 1;
+            if (PerfCountersEnabled)
+                PerfStats.PostShaderSprites += 1;
             var perfPostT0 = PerfT0();
             try
             {
@@ -772,7 +782,8 @@ namespace Robust.Client.Graphics.Clyde
                 CalcWorldMatrices(viewport.RenderTarget.Size, viewport.RenderScale, eye, out var proj, out var view);
                 inputProjection = ViewportInputProjection.FromView(eye.Position.MapId, viewport.Size, view);
                 SetProjViewFull(proj, view);
-                PerfStats.Viewports += 1;
+                if (PerfCountersEnabled)
+                    PerfStats.Viewports += 1;
                 PerfGpuMarkNow(PerfGpuMark.ViewportBegin);
 
                 // Calculate world-space AABB for camera, to cull off-screen things.
