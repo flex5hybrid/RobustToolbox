@@ -3,6 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)\..\Robust.Shared\Robust.Shared.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)\..\Robust.Shared.Maths\Robust.Shared.Maths.csproj" />
-    <PackageReference Include="SpaceWizards.NetSerializer" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)\..\SpaceWizards.NetSerializer\SpaceWizards.NetSerializer.csproj" />
   </ItemGroup>
 </Project>

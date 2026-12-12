@@ -401,10 +401,32 @@ namespace Robust.Shared.GameObjects
 
         #region Dirtying
 
+        /// <summary>
+        /// RuCM Simulation Enhanced (R2): when set (client only, <c>sim.rollback_dirty_components</c>), component
+        /// modifications and additions are reported to <see cref="OnComponentModified"/>.
+        /// </summary>
+        internal bool TrackComponentModifications;
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (R2): a component was marked modified (<paramref name="previous"/> is its previous
+        /// <see cref="IComponent.LastModifiedTick"/>) or added (<paramref name="added"/>).
+        /// </summary>
+        internal virtual void OnComponentModified(EntityUid uid, IComponent component, GameTick previous, bool added)
+        {
+        }
+
         private bool DirtyComponent(IComponent component, bool isUnclassifiedChange = true)
         {
-            var newChange = component.LastModifiedTick != CurrentTick;
+            var previous = component.LastModifiedTick;
+            var newChange = previous != CurrentTick;
             component.LastModifiedTick = CurrentTick;
+
+            if (TrackComponentModifications)
+            {
+#pragma warning disable CS0618 // Type or member is obsolete
+                OnComponentModified(component.Owner, component, previous, false);
+#pragma warning restore CS0618
+            }
 
             if (isUnclassifiedChange && component is IComponentDelta delta)
             {

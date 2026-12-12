@@ -21,6 +21,12 @@ internal static class SimulationEnhancedSetup
             if (!v)
                 DeltaStatePools.Clear();
         }, true);
+        cfg.OnValueChanged(SimCVars.EntityStatePooling, v =>
+        {
+            SimOptions.EntityStatePooling = v;
+            if (!v)
+                EntityStatePool.Clear();
+        }, true);
 
         // Event bus tables are built with the comparer chosen here; changing it later has no effect.
         SimOptions.EventTypeHandleKeys = cfg.GetCVar(SimCVars.EventTypeHandleKeys);

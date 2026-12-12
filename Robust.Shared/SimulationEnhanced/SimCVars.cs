@@ -47,5 +47,21 @@ public sealed class SimCVars
     /// Experimental, off by default.
     /// </summary>
     public static readonly CVarDef<bool> StateDeltaPooling =
-        CVarDef.Create("sim.state_delta_pooling", true, CVar.CLIENTONLY);
+        CVarDef.Create("sim.state_delta_pooling", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Prediction rollback (R2): the client records which networked components prediction modified or added, and
+    /// the rollback of a dirty entity visits only those instead of every networked component of the entity. The
+    /// result is the same as the stock pass, which skips unmodified components anyway. Experimental, off by default.
+    /// </summary>
+    public static readonly CVarDef<bool> RollbackDirtyComponents =
+        CVarDef.Create("sim.rollback_dirty_components", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Game state reception (N2): the <c>EntityState</c> objects and component change arrays of received game states
+    /// are reused once the state has been applied and retired, instead of being left to the GC. Wire format and
+    /// serializer type hash are unchanged. Experimental, off by default.
+    /// </summary>
+    public static readonly CVarDef<bool> EntityStatePooling =
+        CVarDef.Create("sim.entity_state_pooling", false, CVar.CLIENTONLY);
 }

@@ -756,6 +756,7 @@ namespace Robust.Client.GameStates
             var countReset = 0;
             var system = _entitySystemManager.GetEntitySystem<ClientDirtySystem>();
             var metaQuery = _entities.GetEntityQuery<MetaDataComponent>();
+            var r2 = system.TracksModifiedComponents;
 
             foreach (var entity in system.DirtyEntities)
             {
@@ -782,52 +783,32 @@ namespace Robust.Client.GameStates
                     if (predictedDetached)
                         meta.Flags &= ~MetaDataFlags.Detached;
 
-                    foreach (var (netId, comp) in meta.NetComponents)
+                    if (r2 && system.ModifiedComponents.TryGetValue(entity, out var modified))
                     {
-                        if (!comp.NetSyncEnabled)
-                            continue;
-
-                        // Was this component added during prediction?
-                        if (comp.CreationTick > _timing.LastRealTick)
+                        // RuCM Simulation Enhanced (R2): only the components that count as modified. The stock
+                        // pass below skips every other component anyway.
+                        foreach (var comp in modified)
                         {
-                            if (last.ContainsKey(netId))
+                            if (comp.Deleted
+                                || _compFactory.GetRegistration(comp).NetID is not { } netId
+                                || !meta.NetComponents.TryGetValue(netId, out var current)
+                                || !ReferenceEquals(current, comp))
                             {
-                                // Component was probably removed and then re-addedd during a single prediction run
-                                // Just reset state as normal.
-                                comp.ClearCreationTick();
-                            }
-                            else
-                            {
-                                toRemove.Add(comp);
-                                if (_sawmill.Level <= LogLevel.Debug)
-                                    _sawmill.Debug($"  A new component was added: {comp.GetType()}");
                                 continue;
                             }
-                        }
 
-                        // If the component wasn't modified, or if we have no state to roll back to.
-                        if (comp.LastModifiedTick <= _timing.LastRealTick ||
-                            !last.TryGetValue(netId, out var compState))
+                            ResetComponent(entity, meta, last, netId, comp, ref toRemove);
+                        }
+#if DEBUG
+                        VerifyNoUnrecordedModification(entity, meta, last, toRemove);
+#endif
+                    }
+                    else
+                    {
+                        foreach (var (netId, comp) in meta.NetComponents)
                         {
-                            continue;
+                            ResetComponent(entity, meta, last, netId, comp, ref toRemove);
                         }
-
-                        if (_sawmill.Level <= LogLevel.Debug)
-                            _sawmill.Debug($"  A component was dirtied: {comp.GetType()}");
-
-                        // If we dirty a component outside of PVS range (god forbid) then we need to ensure
-                        // it gets states re-run for these components if it comes back into PVS range.
-                        if ((meta.Flags & MetaDataFlags.Detached) != 0)
-                        {
-                            _detachedDirtyComponents.GetOrNew(meta.NetEntity).Add(netId);
-                        }
-                        else if (compState != null)
-                        {
-                            var handleState = new ComponentHandleState(compState, null);
-                            _entities.EventBus.RaiseComponentEvent(entity, comp, ref handleState);
-                        }
-
-                        comp.LastModifiedTick = _timing.LastRealTick;
                     }
                 }
                 finally
@@ -883,6 +864,93 @@ namespace Robust.Client.GameStates
 
             _prof.WriteValue("Reset count", ProfData.Int32(countReset));
         }
+
+        /// <summary>
+        /// Rollback of one networked component of a dirty predicted entity: the stock loop body of
+        /// <see cref="ResetPredictedEntities"/>, shared with the R2 path.
+        /// </summary>
+        private void ResetComponent(
+            EntityUid entity,
+            MetaDataComponent meta,
+            Dictionary<ushort, IComponentState?> last,
+            ushort netId,
+            IComponent comp,
+            ref RemQueue<IComponent> toRemove)
+        {
+            if (!comp.NetSyncEnabled)
+                return;
+
+            // Was this component added during prediction?
+            if (comp.CreationTick > _timing.LastRealTick)
+            {
+                if (last.ContainsKey(netId))
+                {
+                    // Component was probably removed and then re-addedd during a single prediction run
+                    // Just reset state as normal.
+                    comp.ClearCreationTick();
+                }
+                else
+                {
+                    toRemove.Add(comp);
+                    if (_sawmill.Level <= LogLevel.Debug)
+                        _sawmill.Debug($"  A new component was added: {comp.GetType()}");
+                    return;
+                }
+            }
+
+            // If the component wasn't modified, or if we have no state to roll back to.
+            if (comp.LastModifiedTick <= _timing.LastRealTick ||
+                !last.TryGetValue(netId, out var compState))
+            {
+                return;
+            }
+
+            if (_sawmill.Level <= LogLevel.Debug)
+                _sawmill.Debug($"  A component was dirtied: {comp.GetType()}");
+
+            // If we dirty a component outside of PVS range (god forbid) then we need to ensure
+            // it gets states re-run for these components if it comes back into PVS range.
+            if ((meta.Flags & MetaDataFlags.Detached) != 0)
+            {
+                _detachedDirtyComponents.GetOrNew(meta.NetEntity).Add(netId);
+            }
+            else if (compState != null)
+            {
+                var handleState = new ComponentHandleState(compState, null);
+                _entities.EventBus.RaiseComponentEvent(entity, comp, ref handleState);
+            }
+
+            comp.LastModifiedTick = _timing.LastRealTick;
+        }
+
+#if DEBUG
+        /// <summary>
+        /// R2 check: a networked component that the stock pass would have rolled back but that was not recorded.
+        /// </summary>
+        private void VerifyNoUnrecordedModification(
+            EntityUid entity,
+            MetaDataComponent meta,
+            Dictionary<ushort, IComponentState?> last,
+            RemQueue<IComponent> toRemove)
+        {
+            foreach (var (netId, comp) in meta.NetComponents)
+            {
+                if (!comp.NetSyncEnabled)
+                    continue;
+
+                var addedInPrediction = comp.CreationTick > _timing.LastRealTick && !last.ContainsKey(netId);
+                var missed = addedInPrediction
+                    ? toRemove.List?.Contains(comp) != true
+                    : comp.LastModifiedTick > _timing.LastRealTick && last.ContainsKey(netId);
+
+                if (!missed)
+                    continue;
+
+                _sawmill.Error($"R2: unrecorded predicted modification of {comp.GetType()} on {_entities.ToPrettyString(entity)}");
+                DebugTools.Assert($"R2: unrecorded predicted modification of {comp.GetType()}");
+            }
+        }
+#endif
 
         /// <summary>
         ///     Infer implicit state data for newly created entities or entities in a full state.

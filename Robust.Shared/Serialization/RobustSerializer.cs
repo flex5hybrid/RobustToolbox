@@ -118,7 +118,10 @@ namespace Robust.Shared.Serialization
                     new NetFormattedStringSerializer(),
                     new NetUnsafeFloatSerializer(),
                     new NetVector2iUlongDictionarySerializer(), // CMU14: allocation-free roof dictionary writes, same wire format.
-                }
+                },
+                // RuCM N1/N2: entity states and component change arrays come from the client pool; same wire format.
+                ObjectFactories = SimulationEnhanced.EntityStatePool.ObjectFactories(),
+                ArrayFactories = SimulationEnhanced.EntityStatePool.ArrayFactories(),
             };
 
             if ((_floatFlags & SerializerFloatFlags.RemoveReadNan) != 0)

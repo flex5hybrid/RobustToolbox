@@ -10,6 +10,7 @@ using Robust.Shared.Network;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Player;
 using Robust.Shared.Replays;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace Robust.Client.GameObjects
@@ -134,6 +135,18 @@ namespace Robust.Client.GameObjects
             // Client only dirties during prediction
             if (_gameTiming.InPrediction)
                 base.Dirty(ent, meta);
+        }
+
+
+        /// <summary>
+        /// RuCM Simulation Enhanced (R2): receives component modifications while
+        /// <see cref="EntityManager.TrackComponentModifications"/> is set.
+        /// </summary>
+        internal ClientDirtySystem? DirtyTracker;
+
+        internal override void OnComponentModified(EntityUid uid, IComponent component, GameTick previous, bool added)
+        {
+            DirtyTracker?.RecordModified(uid, component, previous, added);
         }
 
         public override void DirtyField<T>(EntityUid uid, T comp, string fieldName, MetaDataComponent? metadata = null)

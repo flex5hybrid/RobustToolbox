@@ -17,4 +17,9 @@ public static class SimOptions
 
     /// <see cref="SimCVars.StateDeltaPooling"/>
     public static bool StateDeltaPooling;
+
+
+
+    /// <see cref="SimCVars.EntityStatePooling"/>
+    public static bool EntityStatePooling;
 }
