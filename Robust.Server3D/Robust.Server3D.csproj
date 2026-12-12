@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="../Robust.Shared/Timing/PrecisionSleep.cs" Link="Timing/PrecisionSleep.cs" />
     <PackageReference Include="TerraFX.Interop.Windows" PrivateAssets="compile" />
+    <InternalsVisibleTo Include="Robust.Server3D.Tests" />
     <ProjectReference Include="..\Robust.Shared3D\Robust.Shared3D.csproj" />
   </ItemGroup>
 
