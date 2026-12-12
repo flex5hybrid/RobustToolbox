@@ -112,6 +112,7 @@ internal sealed class AuthoritativeServer3D
 
         using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var acceptTask = AcceptLoopAsync(linkedCancellation.Token);
+        using var timer = Robust.Shared.Timing.PrecisionSleep.Create();
         var stopwatch = Stopwatch.StartNew();
         var nextTick = stopwatch.Elapsed;
 
@@ -147,7 +148,10 @@ internal sealed class AuthoritativeServer3D
                 if (remaining > TimeSpan.Zero)
                 {
                     var sleep = Perf3D.Now;
-                    await Task.Delay(remaining, linkedCancellation.Token);
+                    // Wait at most one step before observing cancellation. Never spin or skip a step.
+                    if (timer is Robust.Shared.Timing.PrecisionSleepUniversal && remaining < TimeSpan.FromMilliseconds(1))
+                        remaining = TimeSpan.FromMilliseconds(1);
+                    timer.Sleep(remaining);
                     Perf3D.Mark("sleep", sleep, tick, value: (long)remaining.TotalMicroseconds);
                 }
             }
