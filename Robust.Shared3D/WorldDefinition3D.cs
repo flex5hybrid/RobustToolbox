@@ -15,7 +15,7 @@ public sealed class WorldDefinition3D
     public string Name { get; }
     public IReadOnlyList<Vector3> SpawnPoints { get; }
     public IReadOnlyList<WorldObjectDefinition3D> Objects { get; }
-    public IReadOnlyList<Box3> CollisionBounds { get; }
+    public StaticCollisionIndex3D CollisionBounds { get; }
 
     internal WorldDefinition3D(
         string name,
@@ -25,10 +25,9 @@ public sealed class WorldDefinition3D
         Name = name;
         SpawnPoints = spawnPoints;
         Objects = objects;
-        CollisionBounds = objects
+        CollisionBounds = new StaticCollisionIndex3D(objects
             .Where(static definition => definition.WorldCollider is not null)
-            .Select(static definition => definition.WorldCollider!.Value)
-            .ToArray();
+            .Select(static definition => definition.WorldCollider!.Value));
     }
 
     public Vector3 GetPlayerSpawnPosition(int playerId)
