@@ -1,82 +1,48 @@
-using System.Linq;
+using Microsoft.CodeAnalysis;
 using NUnit.Framework;
-using Robust.Shared.Prototypes;
-using Robust.Shared.Serialization.Manager.Attributes;
 
-namespace Robust.Generators.UnitTesting
+namespace Robust.Generators.UnitTesting;
+
+[TestFixture]
+public sealed class DataClassTests : AnalyzerTest
 {
-    public class DataClassTests : AnalyzerTest
+    [Test]
+    public void SpatialFieldsAndTagsSurviveGeneration()
     {
-        [Test]
-        public void DCTest()
+        var (compilation, result) = Generate("""
+            using System.Numerics;
+            using Robust.Shared.Serialization.Manager.Attributes;
+
+            namespace Test;
+
+            [DataDefinition]
+            public sealed partial class Pose
+            {
+                [DataField("pos")] public Vector3 Position;
+                [DataField("rot")] public Quaternion Rotation;
+                [DataField("scale")] public Vector3 Scale;
+                public int Transient;
+            }
+            """);
+
+        Assert.That(result.GeneratedTrees, Has.Length.EqualTo(1));
+        var generated = result.GeneratedTrees[0].ToString();
+        var type = compilation.GetTypeByMetadataName("Test.Pose");
+        Assert.That(type, Is.Not.Null);
+        foreach (var (member, tag) in new[] { ("Position", "pos"), ("Rotation", "rot"), ("Scale", "scale") })
         {
-            const string source = @"
-using System.Collections.Generic;
-using Robust.Shared.Prototypes;
-//using Robust.Shared.Serialization;
-using DrawDepthTag = Robust.Shared.GameObjects.DrawDepth;
-using Robust.Shared.Serialization.Manager.Attributes;
-
-namespace Test{
-        [DataClass]
-        public class TestClass{
-        [DataFieldWithConstant(""drawdepth"", typeof(DrawDepthTag))]
-        private int _drawDepth = DrawDepthTag.Default;
-        [DataField(""myList"")]
-        public List<TestClass> testList;
-        [DataField(""myList"")]
-        public string abc = ""testing"";
-        [DataField(""drawdepth"", constType: typeof(TestClass))]
-        public int test;
-    }
-}
-";
-            var comp = CreateCompilation(source);
-
-            //Assert.IsEmpty(comp.GetDiagnostics());
-
-            var (newcomp, generatorDiags) = RunGenerators(comp, new DataClassGenerator());
-
-            Assert.IsEmpty(generatorDiags);
-
-            var type = newcomp.GetTypeByMetadataName("Test.TestClass_AUTODATA");
-            Assert.NotNull(type);
-
-            var memberNames = type.MemberNames.ToArray();
-
-            // 3 properties
-            Assert.That(memberNames, Has.Length.EqualTo(3));
-            Assert.That(memberNames, Contains.Item("testList"));
-            Assert.That(memberNames, Contains.Item("abc"));
-            Assert.That(memberNames, Contains.Item("test"));
-
-            var members = type.GetMembers();
-
-            // 3 properties + constructor
-            Assert.That(members, Has.Length.EqualTo(4));
-
-            var memberDictionary = members.ToDictionary(m => m.Name, m => m);
-            var yamlFieldNamespace = typeof(DataFieldAttribute).FullName;
-
-            Assert.NotNull(yamlFieldNamespace);
-
-            var yamlFieldAttribute = comp.GetTypeByMetadataName(yamlFieldNamespace);
-
-            var testListYamlAttribute = memberDictionary["testList"].GetAttribute(yamlFieldAttribute);
-            Assert.NotNull(testListYamlAttribute);
-            Assert.That(testListYamlAttribute.ConstructorArguments[0].Value, Is.EqualTo("myList"));
-
-            var abcYamlAttribute = memberDictionary["abc"].GetAttribute(yamlFieldAttribute);
-            Assert.NotNull(abcYamlAttribute);
-            Assert.That(abcYamlAttribute.ConstructorArguments[0].Value, Is.EqualTo("myList"));
-
-            var testYamlAttribute = memberDictionary["test"].GetAttribute(yamlFieldAttribute);
-            Assert.NotNull(testYamlAttribute);
-            Assert.That(testYamlAttribute.ConstructorArguments[0].Value, Is.EqualTo("drawdepth"));
-            Assert.NotNull(testYamlAttribute.ConstructorArguments[3].Value);
-            Assert.That(testYamlAttribute.ConstructorArguments[3].Value.ToString(), Is.EqualTo("Test.TestClass"));
-
-            //TODO Check for dataclass & if its correct
+            var field = type!.GetMembers(member).OfType<IFieldSymbol>().Single();
+            var data = field.GetAttributes().Single(a => a.AttributeClass?.Name == "DataFieldAttribute");
+            Assert.That(data.ConstructorArguments[0].Value, Is.EqualTo(tag));
+            Assert.That(generated, Does.Contain(member));
         }
+        Assert.That(generated, Does.Not.Contain("Transient"));
+    }
+
+    [Test]
+    public void UnmarkedTypeDoesNotGenerateSerializationCode()
+    {
+        var (_, result) = Generate("namespace Test; public sealed partial class Plain { public int X; }");
+        Assert.That(result.GeneratedTrees, Is.Empty);
     }
 }

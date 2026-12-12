@@ -1,63 +1,31 @@
-using System;
-using System.Collections.Generic;
-using System.Collections.Immutable;
-using System.IO;
-using System.Linq;
-using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
-using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager.Attributes;
 
-namespace Robust.Generators.UnitTesting
+namespace Robust.Generators.UnitTesting;
+
+public abstract class AnalyzerTest
 {
-    [Parallelizable]
-    public abstract class AnalyzerTest
+    private static readonly MetadataReference[] References =
+        ((string) AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        .Split(Path.PathSeparator)
+        .Append(typeof(DataFieldAttribute).Assembly.Location)
+        .Distinct()
+        .Select(static path => MetadataReference.CreateFromFile(path))
+        .ToArray();
+
+    protected static (Compilation Compilation, GeneratorDriverRunResult Result) Generate(string source)
     {
-        protected static Assembly GetAssemblyFromCompilation(Compilation newComp)
-        {
-            using var stream = new MemoryStream();
-            newComp.Emit(stream);
-            var assembly = Assembly.Load(stream.ToArray());
-            return assembly;
-        }
-
-        protected static Compilation CreateCompilation(string source)
-        {
-            var dd = typeof(Enumerable).GetTypeInfo().Assembly.Location;
-            var coreDir = Directory.GetParent(dd) ?? throw new Exception("Couldn't find location of coredir");
-
-            var references = new[]
-            {
-                MetadataReference.CreateFromFile(typeof(object).GetTypeInfo().Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(Enumerable).GetTypeInfo().Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(Dictionary<,>).GetTypeInfo().Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(DataFieldAttribute).GetTypeInfo().Assembly.Location),
-                MetadataReference.CreateFromFile(coreDir.FullName + Path.DirectorySeparatorChar + "mscorlib.dll"),
-                MetadataReference.CreateFromFile(coreDir.FullName + Path.DirectorySeparatorChar +
-                                                 "System.Runtime.dll"),
-                MetadataReference.CreateFromFile(coreDir.FullName + Path.DirectorySeparatorChar +
-                                                 "System.Collections.dll"),
-            };
-
-            var syntaxTree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));
-            return CSharpCompilation.Create(
-                "comp",
-                new[] {syntaxTree},
-                references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        }
-
-        protected static (Compilation, ImmutableArray<Diagnostic> diagnostics) RunGenerators(Compilation c,
-            params ISourceGenerator[] gens)
-        {
-            var driver = CSharpGeneratorDriver.Create(
-                ImmutableArray.Create(gens),
-                ImmutableArray<AdditionalText>.Empty,
-                (CSharpParseOptions) c.SyntaxTrees.First().Options);
-            driver.RunGeneratorsAndUpdateCompilation(c, out var d, out var diagnostics);
-            return (d, diagnostics);
-        }
+        var syntax = CSharpSyntaxTree.ParseText(source);
+        var input = CSharpCompilation.Create("GeneratorFixture", [syntax], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            new Robust.Serialization.Generator.Generator().AsSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics);
+        Assert.That(diagnostics, Is.Empty);
+        var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.That(errors, Is.Empty);
+        return (output, driver.GetRunResult());
     }
 }
