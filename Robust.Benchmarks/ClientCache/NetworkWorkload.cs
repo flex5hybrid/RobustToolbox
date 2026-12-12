@@ -51,7 +51,7 @@ internal sealed class NetworkWorkload
         {
             var from = 1 + i * 17 % count;
             var to = from + 32 + i % 7;
-            processor.TryAdd(new GameState(new GameTick((uint) from), new GameTick((uint) to), 0, default, default, default));
+            processor.AddNewState(new GameState(new GameTick((uint) from), new GameTick((uint) to), 0, default, default, default));
         }
         return _ => (processor.StateCount, processor.GetApplicableStateCount());
     }
