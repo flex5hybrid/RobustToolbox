@@ -22,4 +22,6 @@ public static class SimOptions
 
     /// <see cref="SimCVars.EntityStatePooling"/>
     public static bool EntityStatePooling;
+    /// <see cref="SimCVars.DenseCoreComponentIndex"/>
+    public static bool DenseCoreComponentIndex;
 }

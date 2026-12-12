@@ -64,4 +64,11 @@ public sealed class SimCVars
     /// </summary>
     public static readonly CVarDef<bool> EntityStatePooling =
         CVarDef.Create("sim.entity_state_pooling", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Reuse 298 dense storage for dynamic MetaData and Transform lookups by component index.
+    /// Fixed at entity manager initialization. No additional component arrays are allocated.
+    /// </summary>
+    public static readonly CVarDef<bool> DenseCoreComponentIndex =
+        CVarDef.Create("sim.dense_core_component_index", false, CVar.CLIENTONLY);
 }

@@ -67,6 +67,7 @@ namespace Robust.Shared.GameObjects
             if (Initialized)
                 throw new InvalidOperationException("Already initialized.");
 
+            _denseCoreIndex = SimulationEnhanced.SimOptions.DenseCoreComponentIndex;
             FillComponentDict();
             _componentFactory.ComponentsAdded += OnComponentsAdded;
         }
@@ -107,6 +108,45 @@ namespace Robust.Shared.GameObjects
         internal int GetDenseIndex(CompIdx idx)
         {
             return (uint) idx.Value < (uint) _denseIndexByComp.Length ? _denseIndexByComp[idx.Value] : -1;
+        }
+
+        // #21 on 298: generic getters already have dense storage. Dynamic lookups can
+        // share these same pages and their lifetime instead of maintaining a third copy.
+        private bool _denseCoreIndex;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool TryGetIndexed(CompIdx type, EntityUid uid, [NotNullWhen(true)] out IComponent? component)
+        {
+            if (_denseCoreIndex && uid.Id >= 0 &&
+                (type.Value == CompIdx.ArrayIndex<MetaDataComponent>() || type.Value == CompIdx.ArrayIndex<TransformComponent>()))
+            {
+                var idx = GetDenseIndex(type);
+                if (idx >= 0)
+                    return _entTraitJaggedArray[idx].TryGetValue(uid.Id, out component);
+            }
+
+            return _entTraitArray[type.Value].TryGetValue(uid, out component);
+        }
+
+        internal bool DenseIndexMirrorsStorage(out int indexedTypes)
+        {
+            indexedTypes = 0;
+            if (!_denseCoreIndex)
+                return true;
+
+            foreach (var type in new[] { CompIdx.Index<MetaDataComponent>(), CompIdx.Index<TransformComponent>() })
+            {
+                if (GetDenseIndex(type) < 0)
+                    return false;
+                indexedTypes++;
+                foreach (var (uid, expected) in _entTraitArray[type.Value])
+                {
+                    if (!TryGetIndexed(type, uid, out var actual) || !ReferenceEquals(actual, expected))
+                        return false;
+                }
+            }
+
+            return true;
         }
 
         private void RegisterComponents(IEnumerable<ComponentRegistration> components)
@@ -907,8 +947,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public bool HasComponent(EntityUid uid, ComponentRegistration reg)
         {
-            var dict = _entTraitArray[reg.Idx.Value];
-            return dict.TryGetValue(uid, out var comp) && !comp.Deleted;
+            return TryGetIndexed(reg.Idx, uid, out var comp) && !comp.Deleted;
         }
 
         /// <inheritdoc />
@@ -1036,8 +1075,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public IComponent GetComponent(EntityUid uid, CompIdx type)
         {
-            var dict = _entTraitArray[type.Value];
-            if (dict.TryGetValue(uid, out var comp))
+            if (TryGetIndexed(type, uid, out var comp))
             {
                 if (!comp.Deleted)
                     return comp;
@@ -1074,8 +1112,7 @@ namespace Robust.Shared.GameObjects
         [Pure]
         public IComponent GetComponentInternal(EntityUid uid, CompIdx type)
         {
-            var dict = _entTraitArray[type.Value];
-            if (dict.TryGetValue(uid, out var comp))
+            if (TryGetIndexed(type, uid, out var comp))
             {
                 return comp;
             }
@@ -1142,8 +1179,7 @@ namespace Robust.Shared.GameObjects
         /// <inheritdoc />
         public bool TryGetComponent(EntityUid uid, ComponentRegistration reg, [NotNullWhen(true)] out IComponent? component)
         {
-            var dict = _entTraitArray[reg.Idx.Value];
-            if (dict.TryGetValue(uid, out var comp))
+            if (TryGetIndexed(reg.Idx, uid, out var comp))
             {
                 if (!comp.Deleted)
                 {
@@ -1175,8 +1211,7 @@ namespace Robust.Shared.GameObjects
 
         public bool TryGetComponent(EntityUid uid, CompIdx type, [NotNullWhen(true)] out IComponent? component)
         {
-            var dict = _entTraitArray[type.Value];
-            if (dict.TryGetValue(uid, out var comp))
+            if (TryGetIndexed(type, uid, out var comp))
             {
                 if (!comp.Deleted)
                 {
@@ -1419,7 +1454,7 @@ namespace Robust.Shared.GameObjects
 
             for (var i = 0; i < types.Length; i++)
             {
-                buffer[i] = _entTraitArray[types[i].Value].TryGetValue(uid, out var comp) ? comp : null;
+                buffer[i] = TryGetIndexed(types[i], uid, out var comp) ? comp : null;
             }
 
             return buffer[..types.Length];
