@@ -49,16 +49,16 @@ internal sealed partial class OrphanSerializationTest : RobustIntegrationTest
         await server.WaitPost(() =>
         {
             mapSys.CreateMap(out mapId);
-            var entAUid = entMan.SpawnEntity(null, new MapCoordinates(0, 0, mapId));
-            var entBUid = entMan.SpawnEntity(null, new MapCoordinates(0, 0, mapId));
-            var childUid = entMan.SpawnEntity(null, new EntityCoordinates(entBUid, 0, 0));
+            var entAUid = entMan.SpawnEntity(null, new MapCoordinates(0, 0, 0f, mapId));
+            var entBUid = entMan.SpawnEntity(null, new MapCoordinates(0, 0, 0f, mapId));
+            var childUid = entMan.SpawnEntity(null, new EntityCoordinates(entBUid, 0, 0, 0f));
             entA = Get(entAUid, entMan);
             entB = Get(entBUid, entMan);
             child = Get(childUid, entMan);
             entA.Comp2.Id = nameof(entA);
             entB.Comp2.Id = nameof(entB);
             child.Comp2.Id = nameof(child);
-            xform.SetLocalPosition(entB.Owner, new (100,100));
+            xform.SetLocalPosition(entB.Owner, new (100,100,0));
         });
 
         // Entities are not in null-space
@@ -93,7 +93,7 @@ internal sealed partial class OrphanSerializationTest : RobustIntegrationTest
         // Even though the entities are in null-space their local position is preserved.
         // This is so that you can save multiple entities on a map, without saving the map, while still preserving
         // relative positions for loading them onto some other map.
-        Assert.That(entB.Comp1.LocalPosition, Is.Approximately(new Vector2(100, 100)));
+        Assert.That(entB.Comp1.LocalPosition, Is.Approximately(new Vector3(100, 100, 0)));
         Assert.That(entB.Comp1!.ParentUid, Is.EqualTo(EntityUid.Invalid));
         Assert.That(child.Comp1!.ParentUid, Is.EqualTo(entB.Owner));
         await server.WaitPost(() => entMan.DeleteEntity(entB));
@@ -110,7 +110,7 @@ internal sealed partial class OrphanSerializationTest : RobustIntegrationTest
         child = Find(nameof(child), entMan);
         Assert.That(entA.Comp1!.ParentUid, Is.EqualTo(EntityUid.Invalid));
         Assert.That(entB.Comp1!.ParentUid, Is.EqualTo(EntityUid.Invalid));
-        Assert.That(entB.Comp1.LocalPosition, Is.Approximately(new Vector2(100, 100)));
+        Assert.That(entB.Comp1.LocalPosition, Is.Approximately(new Vector3(100, 100, 0)));
         Assert.That(child.Comp1!.ParentUid, Is.EqualTo(entB.Owner));
         await server.WaitPost(() => entMan.DeleteEntity(entA));
         await server.WaitPost(() => entMan.DeleteEntity(entB));
@@ -152,13 +152,13 @@ internal sealed partial class OrphanSerializationTest : RobustIntegrationTest
             var gridAUid = mapSys.CreateGridEntity(mapId);
             mapSys.SetTile(gridAUid, Vector2i.Zero, new Tile(tDef.TileId));
             gridA = Get(gridAUid, entMan);
-            xform.SetLocalPosition(gridA.Owner, new(100, 100));
+            xform.SetLocalPosition(gridA.Owner, new(100, 100, 0));
 
             var gridBUid = mapSys.CreateGridEntity(mapId);
             mapSys.SetTile(gridBUid, Vector2i.Zero, new Tile(tDef.TileId));
             gridB = Get(gridBUid, entMan);
 
-            var childUid = entMan.SpawnEntity(null, new EntityCoordinates(gridBUid, 0.5f, 0.5f));
+            var childUid = entMan.SpawnEntity(null, new EntityCoordinates(gridBUid, 0.5f, 0.5f, 0f));
             child = Get(childUid, entMan);
 
             map.Comp2.Id = nameof(map);
@@ -193,7 +193,7 @@ internal sealed partial class OrphanSerializationTest : RobustIntegrationTest
         await server.WaitAssertion(() => Assert.That(loader.TryLoadGrid(mapId, pathA, out _)));
         Assert.That(entMan.Count<EntitySaveTestComponent>(), Is.EqualTo(1));
         gridA = Find(nameof(gridA), entMan);
-        Assert.That(gridA.Comp1.LocalPosition, Is.Approximately(new Vector2(100, 100)));
+        Assert.That(gridA.Comp1.LocalPosition, Is.Approximately(new Vector3(100, 100, 0)));
         Assert.That(gridA.Comp1!.ParentUid, Is.EqualTo(newMap));
         await server.WaitPost(() => mapSys.DeleteMap(mapId));
         Assert.That(entMan.Count<EntitySaveTestComponent>(), Is.EqualTo(0));
@@ -225,7 +225,7 @@ internal sealed partial class OrphanSerializationTest : RobustIntegrationTest
         gridA = Find(nameof(gridA), entMan);
         gridB = Find(nameof(gridB), entMan);
         child = Find(nameof(child), entMan);
-        Assert.That(gridA.Comp1.LocalPosition, Is.Approximately(new Vector2(100, 100)));
+        Assert.That(gridA.Comp1.LocalPosition, Is.Approximately(new Vector3(100, 100, 0)));
         Assert.That(gridA.Comp1!.ParentUid, Is.Not.EqualTo(EntityUid.Invalid));
         Assert.That(gridB.Comp1!.ParentUid, Is.Not.EqualTo(EntityUid.Invalid));
         Assert.That(child.Comp1!.ParentUid, Is.EqualTo(gridB.Owner));

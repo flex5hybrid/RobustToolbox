@@ -60,14 +60,14 @@ internal sealed class PhysicsTestBedTest : RobustIntegrationTest
         const int columnCount = 1;
         const int rowCount = 15;
         Entity<PhysicsComponent>[] bodies = new Entity<PhysicsComponent>[columnCount * rowCount];
-        Vector2 firstPos = Vector2.Zero;
+        Vector3 firstPos = Vector3.Zero;
 
         await server.WaitPost(() =>
         {
             var mapUid = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             physSystem.SetGravity(new Vector2(0f, -9.8f));
 
-            var groundUid = entityManager.SpawnEntity(null, new MapCoordinates(0, 0, mapId));
+            var groundUid = entityManager.SpawnEntity(null, new MapCoordinates(0, 0, 0f, mapId));
             var ground = entityManager.AddComponent<PhysicsComponent>(groundUid);
             var groundManager = entityManager.EnsureComponent<FixturesComponent>(groundUid);
 
@@ -91,7 +91,7 @@ internal sealed class PhysicsTestBedTest : RobustIntegrationTest
                     var x = 0.0f;
 
                     var boxUid = entityManager.SpawnEntity(null,
-                        new MapCoordinates(new Vector2(xs[j] + x, 0.55f + 2.1f * i), mapId));
+                        new MapCoordinates(new Vector3(xs[j] + x, 0.55f + 2.1f * i, 0f), mapId));
                     var box = entityManager.AddComponent<PhysicsComponent>(boxUid);
                     var manager = entityManager.EnsureComponent<FixturesComponent>(boxUid);
 
@@ -141,7 +141,7 @@ internal sealed class PhysicsTestBedTest : RobustIntegrationTest
 
                     // TODO: Multi-column support but I cbf right now
                     // Can't be more exact as some level of sinking is allowed.
-                    Assert.That(worldPos.EqualsApprox(new Vector2(0.0f, i + 0.5f), 0.2f), $"Expected y-value of {i + 0.5f} but found {worldPos.Y}");
+                    Assert.That(worldPos.EqualsApprox(new Vector3(0.0f, i + 0.5f, 0), 0.2f), $"Expected y-value of {i + 0.5f} but found {worldPos.Y}");
                     Assert.That(!body.Comp.Awake, $"Body {i} wasn't asleep");
                 }
             }
@@ -164,14 +164,14 @@ internal sealed class PhysicsTestBedTest : RobustIntegrationTest
         var columnCount = 1;
         var rowCount = 15;
         Entity<PhysicsComponent>[] bodies = new Entity<PhysicsComponent>[columnCount * rowCount];
-        Vector2 firstPos = Vector2.Zero;
+        Vector3 firstPos = Vector3.Zero;
 
         await server.WaitPost(() =>
         {
             var mapUid = entityManager.System<SharedMapSystem>().CreateMap(out mapId);
             physSystem.SetGravity(new Vector2(0f, -9.8f));
 
-            var groundUid = entityManager.SpawnEntity(null, new MapCoordinates(0, 0, mapId));
+            var groundUid = entityManager.SpawnEntity(null, new MapCoordinates(0, 0, 0f, mapId));
             var ground = entityManager.AddComponent<PhysicsComponent>(groundUid);
             var groundManager = entityManager.EnsureComponent<FixturesComponent>(groundUid);
 
@@ -197,7 +197,7 @@ internal sealed class PhysicsTestBedTest : RobustIntegrationTest
                     var x = 0.0f;
 
                     var circleUid = entityManager.SpawnEntity(null,
-                        new MapCoordinates(new Vector2(xs[j] + x, 0.55f + 1.1f * i), mapId));
+                        new MapCoordinates(new Vector3(xs[j] + x, 0.55f + 1.1f * i, 0f), mapId));
                     var circle = entityManager.AddComponent<PhysicsComponent>(circleUid);
                     var manager = entityManager.EnsureComponent<FixturesComponent>(circleUid);
 
@@ -242,7 +242,7 @@ internal sealed class PhysicsTestBedTest : RobustIntegrationTest
 
                     // TODO: Multi-column support but I cbf right now
                     // Can't be more exact as some level of sinking is allowed.
-                    Assert.That(worldPos.EqualsApproxPercent(new Vector2(0.0f, expectedY), 0.1f), $"Expected y-value of {expectedY} but found {worldPos.Y}");
+                    Assert.That(Vector3.Distance(worldPos, new Vector3(0f, expectedY, 0f)) <= 0.1f * MathF.Abs(expectedY), $"Expected y-value of {expectedY} but found {worldPos.Y}");
                     Assert.That(!body.Comp.Awake);
                 }
             }

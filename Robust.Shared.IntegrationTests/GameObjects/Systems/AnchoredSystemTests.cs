@@ -44,7 +44,7 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var mapSystem = entManager.System<SharedMapSystem>();
 
             mapSystem.CreateMap(out var testMapId);
-            var coords = new MapCoordinates(new Vector2(7, 7), testMapId);
+            var coords = new MapCoordinates(new Vector3(7, 7, 0f), testMapId);
             // Add grid 1, as the default grid to anchor things to.
             var grid = mapSystem.CreateGridEntity(testMapId);
 
@@ -78,7 +78,7 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var moveEventTest = entMan.System<MoveEventTestSystem>();
             moveEventTest.ResetCounters();
             xformSys.AnchorEntity(ent1);
-            Assert.That(xformSys.GetWorldPosition(ent1), Is.EqualTo(new Vector2(7.5f, 7.5f))); // centered on tile
+            Assert.That(xformSys.GetWorldPosition(ent1), Is.EqualTo(new Vector3(new Vector2(7.5f, 7.5f), 0f))); // centered on tile
             moveEventTest.AssertMoved(false);
         }
 
@@ -168,7 +168,7 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
 
             mapSys.CreateMap(out var mapId);
             var grid = mapSys.CreateGridEntity(mapId);
-            var coordinates = new MapCoordinates(new Vector2(7, 7), mapId);
+            var coordinates = new MapCoordinates(new Vector3(7, 7, 0f), mapId);
             var pos = mapSys.TileIndicesFor(grid, coordinates);
             mapSys.SetTile(grid, pos, new Tile(1));
 
@@ -260,7 +260,7 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var (sim, grid, coordinates, xformSys, mapSys, entMan) = SimulationFactory();
 
             // coordinates are already tile centered to prevent snapping and MoveEvent
-            coordinates = coordinates.Offset(new Vector2(0.5f, 0.5f));
+            coordinates = coordinates.Offset(new Vector3(0.5f, 0.5f, 0f));
 
             // can only be anchored to a tile
             mapSys.SetTile(grid, mapSys.TileIndicesFor(grid, coordinates), new Tile(1));
@@ -273,8 +273,8 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
 
             // Act
 #pragma warning disable CS0618 // Checking property setters.
-            xform.WorldPosition = new Vector2(99, 99);
-            xform.LocalPosition = new Vector2(99, 99);
+            xform.WorldPosition = new Vector3(99, 99, 0f);
+            xform.LocalPosition = new Vector3(99, 99, 0f);
 #pragma warning restore CS0618
 
             Assert.That(xformSys.GetMapCoordinates(ent1), Is.EqualTo(coordinates));

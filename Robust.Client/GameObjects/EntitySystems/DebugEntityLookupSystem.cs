@@ -78,7 +78,9 @@ public sealed class EntityLookupOverlay : Overlay
         // TODO: Static version
         _lookup.FindLookupsIntersecting(args.MapId, worldBounds, (uid, lookup) =>
         {
-            var (_, rotation, matrix, invMatrix) = _transform.GetWorldPositionRotationMatrixWithInv(uid);
+            var matrix = _transform.GetPhysicsPlaneMatrix(uid);
+            var rotation = matrix.Rotation();
+            Matrix3x2.Invert(matrix, out var invMatrix);
 
             worldHandle.SetTransform(matrix);
 
@@ -117,7 +119,7 @@ public sealed class EntityLookupOverlay : Overlay
                 var xform = _xformQuery.GetComponent(ent);
 
                 //DebugTools.Assert(!ent.IsInContainer(_entityManager));
-                var (entPos, entRot) = _transform.GetWorldPositionRotation(ent);
+                var (entPos, entRot) = _transform.GetPhysicsPlanePose(ent);
 
                 var lookupPos = Vector2.Transform(entPos, invMatrix);
                 var lookupRot = entRot - rotation;

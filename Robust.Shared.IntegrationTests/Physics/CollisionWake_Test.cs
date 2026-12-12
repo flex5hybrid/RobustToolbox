@@ -58,13 +58,13 @@ namespace Robust.UnitTesting.Shared.Physics
                 grid = mapSystem.CreateGridEntity(mapId);
                 mapSystem.SetTile(grid, Vector2i.Zero, new Tile(1));
 
-                entityOne = entManager.SpawnEntity("CollisionWakeTestItem", new MapCoordinates(Vector2.One * 2f, mapId));
+                entityOne = entManager.SpawnEntity("CollisionWakeTestItem", new MapCoordinates(new Vector3(Vector2.One * 2f, 0f), mapId));
                 entityOnePhysics = entManager.GetComponent<PhysicsComponent>(entityOne.Value);
                 xform = entManager.GetComponent<TransformComponent>(entityOne.Value);
                 mapSystem.TryGetMap(mapId, out var mapUid);
                 Assert.That(xform.ParentUid == mapUid);
 
-                entityTwo = entManager.SpawnEntity("CollisionWakeTestItem", new EntityCoordinates(grid, new Vector2(0.5f, 0.5f)));
+                entityTwo = entManager.SpawnEntity("CollisionWakeTestItem", new EntityCoordinates(grid, new Vector3(0.5f, 0.5f, 0f)));
                 entityTwoPhysics = entManager.GetComponent<PhysicsComponent>(entityTwo.Value);
                 Assert.That(entManager.GetComponent<TransformComponent>(entityTwo.Value).ParentUid == grid.Owner);
 
@@ -81,7 +81,7 @@ namespace Robust.UnitTesting.Shared.Physics
                 Assert.That(entityOnePhysics.Awake, Is.EqualTo(false));
                 Assert.That(entityOnePhysics.CanCollide, Is.EqualTo(true));
 
-                transformSystem.SetLocalPosition(entityOne.Value, new Vector2(0.5f, 0.5f), xform);
+                transformSystem.SetLocalPosition(entityOne.Value, new Vector3(0.5f, 0.5f, 0f), xform);
                 transformSystem.SetParent(entityOne.Value, xform, grid);
 
                 // Entity 2 should immediately not be collidable on spawn
@@ -96,7 +96,7 @@ namespace Robust.UnitTesting.Shared.Physics
                 Assert.That(entityOnePhysics.Awake, Is.EqualTo(false));
                 Assert.That(entityOnePhysics.CanCollide, Is.EqualTo(false));
 
-                transformSystem.SetLocalPosition(entityOne.Value, Vector2.One * 2f);
+                transformSystem.SetLocalPosition(entityOne.Value, new Vector3(Vector2.One * 2f, 0f));
                 transformSystem.SetParent(entityOne.Value, xform, mapSystem.GetMapOrInvalid(mapId));
             });
 

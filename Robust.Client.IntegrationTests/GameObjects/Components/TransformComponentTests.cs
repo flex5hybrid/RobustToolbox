@@ -30,6 +30,45 @@ namespace Robust.UnitTesting.Client.GameObjects.Components
             return (sim, gridA, gridB);
         }
 
+        [TestCase("full")]
+        [TestCase("scale")]
+        [TestCase("other-parent")]
+        [TestCase("delta-parent")]
+        [TestCase("absent")]
+        public void PreviewAppliesOnlyPoseFieldsOnTheSameParent(string mode)
+        {
+            var (sim, grid, other) = SimulationFactory();
+            var entities = sim.Resolve<IEntityManager>();
+            entities.System<SharedGridTraversalSystem>().Enabled = false;
+            var uid = entities.SpawnEntity(null, new EntityCoordinates(grid, Vector3.Zero));
+            var transform = entities.GetComponent<TransformComponent>(uid);
+            var position = new Vector3(3, -1, 4);
+            var rotation = Quaternion.CreateFromYawPitchRoll(.23f, -.34f, .9f);
+            var scale = new Vector3(2, 1, .5f);
+            var netParent = entities.GetNetEntity(mode is "other-parent" or "delta-parent" ? other : grid);
+            var next = new TransformComponentState(position, rotation, scale, netParent, false, false);
+            var delta = new TransformComponentDeltaState
+            {
+                ChangedFields = (1UL << TransformStateFields.TransformLocalScaleIndex) |
+                                (mode == "delta-parent" ? 1UL << TransformStateFields.TransformParentIndex : 0),
+                ParentID = netParent,
+                LocalPosition = position,
+                Rotation = rotation,
+                LocalScale = scale
+            };
+            var args = new ComponentHandleState(null, mode switch
+            {
+                "absent" => null,
+                "scale" or "delta-parent" => delta,
+                _ => next,
+            });
+            entities.System<SharedTransformSystem>().OnHandleState(uid, transform, ref args);
+            Assert.That(transform.NextPosition, Is.EqualTo(mode == "full" ? (Vector3?) position : null));
+            Assert.That(transform.NextRotation, Is.EqualTo(mode == "full" ? (Quaternion?) rotation : null));
+            Assert.That(transform.NextScale, Is.EqualTo(mode is "full" or "scale" ? (Vector3?) scale : null));
+            Assert.That(transform.ParentUid, Is.EqualTo(grid));
+        }
+
         /// <summary>
         ///     Make sure that component state locations are RELATIVE.
         /// </summary>
@@ -43,25 +82,25 @@ namespace Robust.UnitTesting.Client.GameObjects.Components
             gridSystem.Enabled = false;
 
             // Arrange
-            var initialPos = new EntityCoordinates(gridIdA, new Vector2(0, 0));
+            var initialPos = new EntityCoordinates(gridIdA, new Vector3(0, 0, 0f));
             var parent = entMan.SpawnEntity(null, initialPos);
             var child = entMan.SpawnEntity(null, initialPos);
             var parentTrans = entMan.GetComponent<TransformComponent>(parent);
             var childTrans = entMan.GetComponent<TransformComponent>(child);
             ComponentHandleState handleState;
 
-            var compState = new TransformComponentState(new Vector2(5, 5), new Angle(0), entMan.GetNetEntity(gridIdB), false, false);
+            var compState = new TransformComponentState(new Vector3(5, 5, 0), SpatialMath.FromYaw(new Angle(0)), Vector3.One, entMan.GetNetEntity(gridIdB), false, false);
             handleState = new ComponentHandleState(compState, null);
             xformSystem.OnHandleState(parent, parentTrans, ref handleState);
 
-            compState = new TransformComponentState(new Vector2(6, 6), new Angle(0), entMan.GetNetEntity(gridIdB), false, false);
+            compState = new TransformComponentState(new Vector3(6, 6, 0), SpatialMath.FromYaw(new Angle(0)), Vector3.One, entMan.GetNetEntity(gridIdB), false, false);
             handleState = new ComponentHandleState(compState, null);
             xformSystem.OnHandleState(child, childTrans, ref handleState);
             // World pos should be 6, 6 now.
 
             // Act
             var oldWpos = xformSystem.GetWorldPosition(childTrans);
-            compState = new TransformComponentState(new Vector2(1, 1), new Angle(0), entMan.GetNetEntity(parent), false, false);
+            compState = new TransformComponentState(new Vector3(1, 1, 0), SpatialMath.FromYaw(new Angle(0)), Vector3.One, entMan.GetNetEntity(parent), false, false);
             handleState = new ComponentHandleState(compState, null);
             xformSystem.OnHandleState(child, childTrans, ref handleState);
             var newWpos = xformSystem.GetWorldPosition(childTrans);
@@ -86,7 +125,7 @@ namespace Robust.UnitTesting.Client.GameObjects.Components
             gridSystem.Enabled = false;
 
             // Arrange
-            var initalPos = new EntityCoordinates(gridIdA, new Vector2(0, 0));
+            var initalPos = new EntityCoordinates(gridIdA, new Vector3(0, 0, 0f));
             var node1 = entMan.SpawnEntity(null, initalPos);
             var node2 = entMan.SpawnEntity(null, initalPos);
             var node3 = entMan.SpawnEntity(null, initalPos);
@@ -99,15 +138,15 @@ namespace Robust.UnitTesting.Client.GameObjects.Components
             var node2Trans = entMan.GetComponent<TransformComponent>(node2);
             var node3Trans = entMan.GetComponent<TransformComponent>(node3);
 
-            var compState = new TransformComponentState(new Vector2(6, 6), Angle.FromDegrees(135), entMan.GetNetEntity(gridIdB), false, false);
+            var compState = new TransformComponentState(new Vector3(6, 6, 0), SpatialMath.FromYaw(Angle.FromDegrees(135)), Vector3.One, entMan.GetNetEntity(gridIdB), false, false);
             var handleState = new ComponentHandleState(compState, null);
             xformSystem.OnHandleState(node1, node1Trans, ref handleState);
 
-            compState = new TransformComponentState(new Vector2(1, 1), Angle.FromDegrees(45), entMan.GetNetEntity(node1), false, false);
+            compState = new TransformComponentState(new Vector3(1, 1, 0), SpatialMath.FromYaw(Angle.FromDegrees(45)), Vector3.One, entMan.GetNetEntity(node1), false, false);
             handleState = new ComponentHandleState(compState, null);
             xformSystem.OnHandleState(node2, node2Trans, ref handleState);
 
-            compState = new TransformComponentState(new Vector2(0, 0), Angle.FromDegrees(45), entMan.GetNetEntity(node2), false, false);
+            compState = new TransformComponentState(new Vector3(0, 0, 0), SpatialMath.FromYaw(Angle.FromDegrees(45)), Vector3.One, entMan.GetNetEntity(node2), false, false);
             handleState = new ComponentHandleState(compState, null);
             xformSystem.OnHandleState(node3, node3Trans, ref handleState);
 
@@ -117,7 +156,7 @@ namespace Robust.UnitTesting.Client.GameObjects.Components
             gridSystem.Enabled = true;
 
             // Assert (135 + 45 + 45 = 225)
-            Assert.That(result, new ApproxEqualityConstraint(Angle.FromDegrees(225)));
+            Assert.That(result, new ApproxEqualityConstraint(SpatialMath.FromYaw(Angle.FromDegrees(225))));
         }
     }
 }

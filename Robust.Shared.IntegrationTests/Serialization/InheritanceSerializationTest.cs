@@ -62,7 +62,7 @@ namespace Robust.UnitTesting.Shared.Serialization
             var entityManager = IoCManager.Resolve<IEntityManager>();
             entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
 
-            var coordinates = new MapCoordinates(0, 0, mapId);
+            var coordinates = new MapCoordinates(0, 0, 0f, mapId);
 
             var baseEntity = entityManager.SpawnEntity(BaseEntityId, coordinates);
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -338,16 +339,22 @@ namespace Robust.Shared.GameObjects
 
         /// <inheritdoc />
         public virtual EntityUid CreateEntityUninitialized(string? prototypeName, EntityCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default)
+            => CreateEntityUninitialized(prototypeName, coordinates, SpatialMath.FromYaw(rotation), overrides);
+
+        public virtual EntityUid CreateEntityUninitialized(string? prototypeName, EntityCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null)
         {
             var newEntity = CreateEntity(prototypeName, out _, overrides);
 
             var xformComp = TransformQuery.GetComponent(newEntity);
-            _xforms.SetCoordinates(newEntity, xformComp, coordinates, rotation: rotation, unanchor: false);
+            _xforms.SetCoordinates(newEntity, xformComp, coordinates, rotation: orientation, unanchor: false);
             return newEntity;
         }
 
         /// <inheritdoc />
         public virtual EntityUid CreateEntityUninitialized(string? prototypeName, MapCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default!)
+            => CreateEntityUninitialized(prototypeName, coordinates, SpatialMath.FromYaw(rotation), overrides);
+
+        public virtual EntityUid CreateEntityUninitialized(string? prototypeName, MapCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null)
         {
             var newEntity = CreateEntity(prototypeName, out _, overrides);
             var transform = TransformQuery.GetComponent(newEntity);
@@ -371,13 +378,13 @@ namespace Robust.Shared.GameObjects
                 && meta.EntityLifeStage < EntityLifeStage.Terminating)
             {
                 coords = new EntityCoordinates(gridUid, _mapSystem.WorldToLocal(gridUid, grid, coordinates.Position));
-                var relativeRotation = rotation - _xforms.GetWorldRotation(gridUid);
+                var relativeRotation = SpatialMath.RelativeTo(orientation, _xforms.GetWorldRotation(gridUid));
                 _xforms.SetCoordinates(newEntity, transform, coords, relativeRotation, unanchor: false);
             }
             else
             {
                 coords = new EntityCoordinates(mapEnt, coordinates.Position);
-                _xforms.SetCoordinates(newEntity, transform, coords, rotation, newParent: mapXform);
+                _xforms.SetCoordinates(newEntity, transform, coords, orientation, newParent: mapXform);
             }
 
             return newEntity;

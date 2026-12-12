@@ -50,7 +50,7 @@ public abstract partial class EntitySpawnHelpersTest : RobustIntegrationTest
         await Server.WaitPost(() =>
         {
             Map = Server.System<SharedMapSystem>().CreateMap(out MapId);
-            Parent = EntMan.SpawnEntity(null, new EntityCoordinates(Map, new(1,2)));
+            Parent = EntMan.SpawnEntity(null, new EntityCoordinates(Map, new(1,2,0)));
             ChildA = EntMan.SpawnEntity(null, new EntityCoordinates(Map, default));
             ChildB = EntMan.SpawnEntity(null, new EntityCoordinates(Map, default));
             GrandChildA = EntMan.SpawnEntity(null, new EntityCoordinates(Map, default));
@@ -60,7 +60,7 @@ public abstract partial class EntitySpawnHelpersTest : RobustIntegrationTest
             Container.Insert(ChildA, Container.EnsureContainer<TestContainer>(Parent, "childA"));
             Container.Insert(ChildB, Container.EnsureContainer<TestContainer>(Parent, "childB"));
             Container.Insert(GrandChildA, Container.EnsureContainer<TestContainer>(ChildA, "grandChildA"));
-            Xforms.SetCoordinates(GrandChildB, new EntityCoordinates(ChildB, new(2,1)));
+            Xforms.SetCoordinates(GrandChildB, new EntityCoordinates(ChildB, new(2,1,0)));
             Container.Insert(GreatGrandChildA, Container.EnsureContainer<TestContainer>(GrandChildA, "greatGrandChildA"));
             Container.Insert(GreatGrandChildB, Container.EnsureContainer<TestContainer>(GrandChildB, "greatGrandChildB"));
         });
@@ -94,8 +94,8 @@ public abstract partial class EntitySpawnHelpersTest : RobustIntegrationTest
         ParentPos = EntMan.GetComponent<TransformComponent>(Parent).Coordinates;
         GrandChildBPos = EntMan.GetComponent<TransformComponent>(GrandChildB).Coordinates;
 
-        Assert.That(ParentPos.Position, Is.EqualTo(new Vector2(1, 2)));
-        Assert.That(GrandChildBPos.Position, Is.EqualTo(new Vector2(2, 1)));
+        Assert.That(ParentPos.Position, Is.EqualTo(new Vector3(new Vector2(1, 2), 0f)));
+        Assert.That(GrandChildBPos.Position, Is.EqualTo(new Vector3(new Vector2(2, 1), 0f)));
     }
 
     [TearDown]

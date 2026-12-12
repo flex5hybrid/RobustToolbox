@@ -48,7 +48,7 @@ public sealed partial class LightLevelSystem : EntitySystem
     /// lights or lights with client-side animations.
     /// </remarks>
     public float CalculateLightLevel(EntityUid uid)
-        => CalculateLightLevel(_transform.GetMapCoordinates(uid));
+        => TryCalculateLightLevel(uid, out var level) ? level : 0f;
 
     /// <summary>
     /// Compute the light level at the given coordinates.
@@ -58,21 +58,24 @@ public sealed partial class LightLevelSystem : EntitySystem
     /// lights or lights with client-side animations.
     /// </remarks>
     public float CalculateLightLevel(EntityCoordinates point)
-        => CalculateLightLevel(_transform.ToMapCoordinates(point));
+        => TryCalculateLightLevel(point, out var level) ? level : 0f;
 
     /// <inheritdoc cref="CalculateLightLevel(EntityCoordinates)"/>
     public float CalculateLightLevel(MapCoordinates point)
         => TryCalculateLightLevel(point, out var level) ? level : 0f;
 
     public bool TryCalculateLightLevel(EntityUid uid, out float level, LightLevelQueryOptions options = default)
-        => TryCalculateLightLevel(_transform.GetMapCoordinates(uid), out level, options);
+        => TryGetLevel(TryCalculateLightColor(uid, out var color, options), color, out level);
 
     public bool TryCalculateLightLevel(EntityCoordinates point, out float level, LightLevelQueryOptions options = default)
-        => TryCalculateLightLevel(_transform.ToMapCoordinates(point), out level, options);
+        => TryGetLevel(TryCalculateLightColor(point, out var color, options), color, out level);
 
     public bool TryCalculateLightLevel(MapCoordinates point, out float level, LightLevelQueryOptions options = default)
+        => TryGetLevel(TryCalculateLightColor(point, out var color, options), color, out level);
+
+    private bool TryGetLevel(bool found, Color color, out float level)
     {
-        if (!TryCalculateLightColor(point, out var color, options))
+        if (!found)
         {
             level = default;
             return false;
@@ -94,11 +97,11 @@ public sealed partial class LightLevelSystem : EntitySystem
 
     /// <inheritdoc cref="CalculateLightLevel(EntityUid)"/>
     public Color CalculateLightColor(EntityUid uid)
-        => CalculateLightColor(_transform.GetMapCoordinates(uid));
+        => TryCalculateLightColor(uid, out var color) ? color : Color.Black;
 
     /// <inheritdoc cref="CalculateLightLevel(EntityCoordinates)"/>
     public Color CalculateLightColor(EntityCoordinates point)
-        => CalculateLightColor(_transform.ToMapCoordinates(point));
+        => TryCalculateLightColor(point, out var color) ? color : Color.Black;
 
     /// <inheritdoc cref="CalculateLightLevel(EntityCoordinates)"/>
     public Color CalculateLightColor(MapCoordinates point)
@@ -113,13 +116,26 @@ public sealed partial class LightLevelSystem : EntitySystem
     /// this can differ from a client viewport that overrides the lighting clear color locally.
     /// </remarks>
     public bool TryCalculateLightColor(EntityUid uid, out Color color, LightLevelQueryOptions options = default)
-        => TryCalculateLightColor(_transform.GetMapCoordinates(uid), out color, options);
+        => TryCalculateLightColor(_transform.GetPhysicsPlane(uid), _transform.GetMapCoordinates(uid), out color, options);
 
     public bool TryCalculateLightColor(EntityCoordinates point, out Color color, LightLevelQueryOptions options = default)
-        => TryCalculateLightColor(_transform.ToMapCoordinates(point), out color, options);
+        => TryCalculateLightColor(_transform.GetPhysicsPlane(point.EntityId), _transform.ToMapCoordinates(point), out color, options);
 
     public bool TryCalculateLightColor(MapCoordinates point, out Color color, LightLevelQueryOptions options = default)
     {
+        color = default;
+        return _map.TryGetMap(point.MapId, out var map) && TryCalculateLightColor(map.Value, point, out color, options);
+    }
+
+    /// <summary>Samples surface lights on a specific plane, including a plane embedded in a larger volume.</summary>
+    public bool TryCalculateLightColor(EntityUid plane, MapCoordinates point, out Color color, LightLevelQueryOptions options = default)
+    {
+        color = default;
+        if (!TryComp(plane, out TransformComponent? owner) || owner.MapID != point.MapId ||
+            _transform.GetPhysicsPlane(plane) != plane ||
+            !_transform.GetPhysicsPlaneFrame(plane).TryProjectPoint(point.Position, out var pos))
+            return false;
+
         if (!TryGetAmbientLight(point, out color, out var lightingEnabled))
             return false;
 
@@ -129,23 +145,23 @@ public sealed partial class LightLevelSystem : EntitySystem
         if (!_tree.IsAvailable)
             return false;
 
-        var pos = point.Position;
         var treeSearchAabb = new Box2(pos, pos).Enlarged(_maxLightRadius);
         var lights = new ValueList<Light>();
 
         // We manually do a tree lookup instead of using LightTreeSystem.QueryAabb
         // This is because the actual area we want to query for intersecting lights is a point, but we want to include trees from further away.
-        foreach (var (tree, treeComp) in _tree.GetIntersectingTrees(point.MapId, treeSearchAabb))
+        var lightTrees = new ValueList<(EntityUid, LightTreeComponent)>();
+        _tree.GetIntersectingTrees(point.MapId, plane, treeSearchAabb, ref lightTrees);
+        foreach (var (tree, treeComp) in lightTrees)
         {
-            var localPos = Vector2.Transform(pos, _transform.GetInvWorldMatrix(tree));
+            var localPos = Vector2.Transform(pos, _transform.GetInvPhysicsPlaneMatrix(tree));
             treeComp.Tree.QueryPoint(ref lights, options.ShadowCastingOnly ? ShadowcastingCallback : AllLightCallback, localPos, true);
         }
 
         // Compute light positions, and get the maximum radius
         var lightSpan = lights.Span;
-        var maxRadius = 0f;
         var maxShadowRadius = 0f;
-        ComputeLightPositions(lightSpan, ref maxRadius);
+        ComputeLightPositions(lightSpan);
 
         foreach (ref var light in lightSpan)
         {
@@ -163,7 +179,8 @@ public sealed partial class LightLevelSystem : EntitySystem
         // contains the centre point of all lights, which would allow us to use the HandleSingleOccluder branch more,
         // but this approximation is probably fine most of the time.
         var occluderAabb = new Box2(pos, pos).Enlarged(maxShadowRadius);
-        var occluderTrees = _occluder.GetIntersectingTreesInternal(point.MapId, occluderAabb);
+        var occluderTrees = new ValueList<(EntityUid Uid, OccluderTreeComponent Comp)>();
+        _occluder.GetIntersectingTrees(point.MapId, plane, occluderAabb, ref occluderTrees);
 
         // Most of the time, there will probably only be one occluder tree in range
         var lightColor = occluderTrees.Count == 1
@@ -186,13 +203,13 @@ public sealed partial class LightLevelSystem : EntitySystem
         }
     }
 
-    private void ComputeLightPositions(Span<Light> lights, ref float maxRadius)
+    private void ComputeLightPositions(Span<Light> lights)
     {
         foreach (ref var light in lights)
         {
-            (light.Position, light.Rotation) = _transform.GetWorldPositionRotation(light.Entity.Comp2);
-            light.Position += light.Rotation.RotateVec(light.Entity.Comp1.Offset);
-            maxRadius = Math.Max(Math.Min(light.Entity.Comp1.Radius, _maxLightRadius), maxRadius);
+            var matrix = _transform.GetPhysicsPlaneMatrix(light.Entity.Owner);
+            light.Position = Vector2.Transform(light.Entity.Comp1.Offset, matrix);
+            light.Rotation = new Angle(MathF.Atan2(matrix.M12, matrix.M11));
         }
     }
 
@@ -232,8 +249,7 @@ public sealed partial class LightLevelSystem : EntitySystem
 
     private Color HandleSingleOccluder(Vector2 pos, Span<Light> lights, Entity<OccluderTreeComponent> tree)
     {
-        var (_, rot, mat) = _transform.GetWorldPositionRotationInvMatrix(tree.Owner);
-        rot = -rot;
+        var mat = _transform.GetInvPhysicsPlaneMatrix(tree.Owner);
 
         var color = Vector4.Zero;
         foreach (ref var entry in lights)
@@ -243,7 +259,7 @@ public sealed partial class LightLevelSystem : EntitySystem
                 continue;
 
             if (!entry.Entity.Comp1.CastShadows ||
-                Unoccluded(entry.Position, delta, tree.Comp, in mat, rot))
+                Unoccluded(entry.Position, delta, tree.Comp, in mat))
                 color += GetColourFromLight(entry.Entity.Comp1, delta, entry.Rotation);
         }
 
@@ -256,13 +272,12 @@ public sealed partial class LightLevelSystem : EntitySystem
         Span<(EntityUid Uid, OccluderTreeComponent Comp)> trees)
     {
         var occluderXforms = trees.Length < 16
-            ? stackalloc OccluderTransform[trees.Length]
-            : new OccluderTransform[trees.Length];
+            ? stackalloc Matrix3x2[trees.Length]
+            : new Matrix3x2[trees.Length];
 
         for (var i = 0; i < trees.Length; i++)
         {
-            var (_, rot, mat) = _transform.GetWorldPositionRotationInvMatrix(trees[i].Uid);
-            occluderXforms[i] = new(-rot, mat);
+            occluderXforms[i] = _transform.GetInvPhysicsPlaneMatrix(trees[i].Uid);
         }
 
         var color = Vector4.Zero;
@@ -290,21 +305,11 @@ public sealed partial class LightLevelSystem : EntitySystem
         Vector2 lightPos,
         Vector2 delta,
         ReadOnlySpan<(EntityUid, OccluderTreeComponent)> trees,
-        Span<OccluderTransform> treeXforms)
+        ReadOnlySpan<Matrix3x2> treeXforms)
     {
-        var length = delta.Length();
-        if (MathHelper.CloseTo(length, 0))
-            return true;
-
-        var normalized = delta / length;
-
-        (bool Hit, float Length) state = (false, length);
         for (var i = 0; i < trees.Length; i++)
         {
-            var relativeAngle = treeXforms[i].Rotation.RotateVec(normalized);
-            var treeRay = new Ray(Vector2.Transform(lightPos, treeXforms[i].Matrix), relativeAngle);
-            trees[i].Item2.Tree.QueryRay(ref state, Callback, treeRay);
-            if (state.Hit)
+            if (!Unoccluded(lightPos, delta, trees[i].Item2, treeXforms[i]))
                 return false;
         }
 
@@ -315,17 +320,12 @@ public sealed partial class LightLevelSystem : EntitySystem
         Vector2 lightPos,
         Vector2 delta,
         OccluderTreeComponent tree,
-        in Matrix3x2 treeXform,
-        Angle treeRot)
+        in Matrix3x2 treeXform)
     {
-        var length = delta.Length();
-        if (MathHelper.CloseTo(length, 0))
+        if (!treeXform.TryTransformDisplacement(delta, out var direction, out var length))
             return true;
 
-        var normalized = delta / length;
-
-        var relativeAngle = treeRot.RotateVec(normalized);
-        var treeRay = new Ray(Vector2.Transform(lightPos, treeXform), relativeAngle);
+        var treeRay = new Ray(Vector2.Transform(lightPos, treeXform), direction);
         (bool Hit, float Length) state = (false, length);
         tree.Tree.QueryRay(ref state, Callback, treeRay);
         return !state.Hit;
@@ -385,8 +385,6 @@ public sealed partial class LightLevelSystem : EntitySystem
 
         return finalLightVal * MathF.Min(1, (float)calculatedLight);
     }
-
-    private record struct OccluderTransform(Angle Rotation, Matrix3x2 Matrix);
 
     private record struct Light(
         Entity<SharedPointLightComponent, TransformComponent> Entity,

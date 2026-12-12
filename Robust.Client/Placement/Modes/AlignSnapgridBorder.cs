@@ -43,7 +43,7 @@ namespace Robust.Client.Placement.Modes
             //Convert back to original world and screen coordinates after applying offset
             MouseCoords =
                 new EntityCoordinates(
-                    MouseCoords.EntityId, mouselocal + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y));
+                    MouseCoords.EntityId, (mouselocal + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y)).WithZ(MouseCoords.Z));
         }
     }
 }

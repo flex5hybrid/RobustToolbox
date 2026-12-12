@@ -79,9 +79,9 @@ internal sealed class CollisionPredictionTest : RobustIntegrationTest
             var radius = 0.25f;
             map = server.System<SharedMapSystem>().CreateMap(out var mapId);
             coords1 = new(default, mapId);
-            coords2 = new(Vector2.One, mapId);
+            coords2 = new(new Vector3(Vector2.One, 0f), mapId);
             sEntity1 = server.EntMan.Spawn("CollisionTest1", coords1);
-            sEntity2 = server.EntMan.Spawn("CollisionTest2", new MapCoordinates(coords2.Position + new Vector2(0, radius), mapId));
+            sEntity2 = server.EntMan.Spawn("CollisionTest2", new MapCoordinates(coords2.Position + new Vector3(0, radius, 0), mapId));
             sFix.CreateFixture(sEntity1, "a", new Fixture(new PhysShapeCircle(radius), 1, 1, hard1));
             sFix.CreateFixture(sEntity2, "a", new Fixture(new PhysShapeCircle(radius), 1, 1, hard2));
             sPhys.SetCanCollide(sEntity1, true);

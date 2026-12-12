@@ -49,7 +49,7 @@ internal sealed partial class ComponentStateTests : RobustIntegrationTest
 
         // Spawn entities
         var coordsA = new EntityCoordinates(map, default);
-        var coordsB = new EntityCoordinates(map, new Vector2(100, 100));
+        var coordsB = new EntityCoordinates(map, new Vector3(100, 100, 0f));
         EntityUid player = default;
         EntityUid cPlayer = default;
         EntityUid serverEntA = default;
@@ -176,7 +176,7 @@ internal sealed partial class ComponentStateTests : RobustIntegrationTest
 
         // Spawn entities
         var coordsA = new EntityCoordinates(map, default);
-        var coordsB = new EntityCoordinates(map, new Vector2(100, 100));
+        var coordsB = new EntityCoordinates(map, new Vector3(100, 100, 0f));
         EntityUid player = default;
         EntityUid cPlayer = default;
         EntityUid serverEntA = default;

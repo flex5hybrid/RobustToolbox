@@ -70,7 +70,7 @@ internal sealed class BroadphaseNetworkingTest : RobustIntegrationTest
         EntityUid player = default;
         await server.WaitPost(() =>
         {
-            var coords = new EntityCoordinates(grid1, new Vector2(0.5f, 0.5f));
+            var coords = new EntityCoordinates(grid1, new Vector3(0.5f, 0.5f, 0f));
             player = sEntMan.SpawnEntity(null, coords);
 
             // Enable physics
@@ -134,7 +134,7 @@ internal sealed class BroadphaseNetworkingTest : RobustIntegrationTest
             grid2 = gridEnt.Owner;
 
             // Move player
-            var coords = new EntityCoordinates(grid2, Vector2.Zero);
+            var coords = new EntityCoordinates(grid2, Vector3.Zero);
             sEntMan.System<SharedTransformSystem>().SetCoordinates(player, coords);
 
         });

@@ -27,7 +27,7 @@ internal sealed class Fixtures_Test
         var mapSystem = entManager.System<SharedMapSystem>();
         mapSystem.CreateMap(out var map);
 
-        var ent = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, map));
+        var ent = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, map));
         var body = entManager.AddComponent<PhysicsComponent>(ent);
         physicsSystem.SetBodyType(ent, BodyType.Dynamic, body: body);
         var fixture = new Fixture();
@@ -204,7 +204,7 @@ internal sealed class Fixtures_Test
         var entManager = sim.Resolve<IEntityManager>();
         var fixturesSystem = entManager.System<FixtureSystem>();
         var physicsSystem = entManager.System<SharedPhysicsSystem>();
-        var ent = entManager.SpawnEntity(null, new MapCoordinates(Vector2.Zero, mapId));
+        var ent = entManager.SpawnEntity(null, new MapCoordinates(Vector3.Zero, mapId));
         var body = entManager.AddComponent<PhysicsComponent>(ent);
         var shape = new PolygonShape();
         shape.SetAsBox(0.5f, 0.5f);

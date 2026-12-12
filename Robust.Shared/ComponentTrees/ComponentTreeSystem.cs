@@ -5,6 +5,7 @@ using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Systems;
+using Robust.Shared.Physics.Components;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -25,7 +26,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 {
     [Dependency] private RecursiveMoveSystem _recursiveMoveSys = default!;
     [Dependency] protected SharedTransformSystem XformSystem = default!;
-    [Dependency] private SharedMapSystem _mapSystem = default!;
+    [Dependency] protected SharedMapSystem MapSystem = default!;
 
     private readonly Queue<ComponentTreeEntry<TComp>> _updateQueue = new();
     protected EntityQuery<TComp> Query;
@@ -74,6 +75,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
         SubscribeLocalEvent<MapCreatedEvent>(MapManagerOnMapCreated);
         SubscribeLocalEvent<GridInitializeEvent>(MapManagerOnGridCreated);
+        SubscribeLocalEvent<PhysicsPlaneChangedEvent>(OnPlaneChanged);
 
         // Yipeee point light
         if (!typeof(TComp).IsAbstract)
@@ -193,6 +195,26 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
     {
         EnsureComp<TTreeComp>(ev.EntityUid);
     }
+
+    private void OnPlaneChanged(PhysicsPlaneChangedEvent change)
+    {
+        if (change.Active)
+            EnsureComp<TTreeComp>(change.Plane);
+        QueuePlaneSubtree(change.Plane);
+    }
+
+    private void QueuePlaneSubtree(EntityUid uid)
+    {
+        if (!TryComp(uid, out TransformComponent? xform))
+            return;
+        if (Query.TryGetComponent(uid, out var component))
+            QueueTreeUpdate(uid, component, xform);
+        foreach (var child in xform._children)
+        {
+            if (!HasComp<PhysicsPlaneComponent>(child))
+                QueuePlaneSubtree(child);
+        }
+    }
     #endregion
 
     #region Update Trees
@@ -241,35 +263,27 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
                     continue;
                 }
 
-                var newTree = xform.GridUid ?? xform.MapUid;
-                if (!trees.TryGetComponent(newTree, out var newTreeComp) && comp.TreeUid == null)
+                var plane = XformSystem.GetPhysicsPlane(entry.Uid);
+                var newTree = xform.GridUid is { } grid && XformSystem.GetPhysicsPlane(grid) == plane ? grid : plane;
+                if (!plane.IsValid() || !trees.TryGetComponent(newTree, out var newTreeComp) ||
+                    !TryGetTreePose(entry, newTree, plane, out var pose, out var planeToTree))
+                {
+                    RemoveFromTree(comp);
                     continue;
+                }
 
-                Vector2 pos;
-                Angle rot;
                 if (comp.TreeUid == newTree)
                 {
-                    (pos, rot) = XformSystem.GetRelativePositionRotation(
-                        entry.Transform,
-                        newTree.Value);
-
-                    newTreeComp?.Tree.Update(entry, ExtractAabb(entry, pos, rot));
+                    newTreeComp.Tree.Update(entry, ExtractAabb(entry, pose, planeToTree));
                     continue;
                 }
 
                 RemoveFromTree(comp);
 
-                if (newTreeComp == null)
-                    return;
-
                 comp.TreeUid = newTree;
                 comp.Tree = newTreeComp.Tree;
 
-                (pos, rot) = XformSystem.GetRelativePositionRotation(
-                    entry.Transform,
-                    newTree.Value);
-
-                newTreeComp.Tree.Add(entry, ExtractAabb(entry, pos, rot));
+                newTreeComp.Tree.Add(entry, ExtractAabb(entry, pose, planeToTree));
             }
         }
         finally
@@ -289,14 +303,33 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
     #region AABBs
     protected virtual Box2 ExtractAabb(in ComponentTreeEntry<TComp> entry)
     {
-        if (entry.Component.TreeUid == null)
+        if (entry.Component.TreeUid is not { } tree ||
+            !TryGetTreePose(entry, tree, XformSystem.GetPhysicsPlane(entry.Uid), out var pose, out var planeToTree))
             return default;
 
-        var (pos, rot) = XformSystem.GetRelativePositionRotation(
-            entry.Transform,
-            entry.Component.TreeUid.Value);
+        return ExtractAabb(entry, pose, planeToTree);
+    }
 
-        return ExtractAabb(in entry, pos, rot);
+    private bool TryGetTreePose(in ComponentTreeEntry<TComp> entry, EntityUid tree, EntityUid plane,
+        out Matrix3x2 pose, out Matrix3x2 planeToTree)
+    {
+        var planeFromWorld = XformSystem.GetPhysicsPlaneFrame(plane).PlaneFromWorld;
+        pose = planeToTree = default;
+        if (!SpatialMath.TryGetMapPlane(XformSystem.GetWorldMatrix(tree) * planeFromWorld, out var treeToPlane)
+            || !Matrix3x2.Invert(treeToPlane, out planeToTree)
+            || !SpatialMath.TryGetMapPlane(XformSystem.GetWorldMatrix(entry.Transform) * planeFromWorld, out var entityToPlane))
+            return false;
+        pose = entityToPlane * planeToTree;
+        return true;
+    }
+
+    protected virtual Box2 ExtractAabb(in ComponentTreeEntry<TComp> entry, in Matrix3x2 pose, in Matrix3x2 planeToTree)
+    {
+        var axis = new Vector2(pose.M11, pose.M12);
+        if (MathHelper.CloseTo(axis.LengthSquared(), 1) && MathHelper.CloseTo(pose.M21, -axis.Y) &&
+            MathHelper.CloseTo(pose.M22, axis.X))
+            return ExtractAabb(entry, pose.Translation, new Angle(MathF.Atan2(axis.Y, axis.X)));
+        return pose.TransformBox(ExtractAabb(entry, Vector2.Zero, Angle.Zero));
     }
 
     protected abstract Box2 ExtractAabb(in ComponentTreeEntry<TComp> entry, Vector2 pos, Angle rot);
@@ -311,41 +344,53 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
     internal ValueList<(EntityUid Uid, TTreeComp Comp)> GetIntersectingTreesInternal(MapId mapId, Box2 worldAABB)
     {
+        var trees = new ValueList<(EntityUid Uid, TTreeComp Comp)>();
+        GetIntersectingTrees(mapId, worldAABB, ref trees);
+        return trees;
+    }
+
+    public void GetIntersectingTrees<TCollection>(MapId mapId, Box2 worldAABB, ref TCollection trees) where TCollection : ICollection<(EntityUid Uid, TTreeComp Comp)>
+    {
+        if (MapSystem.TryGetMap(mapId, out var map))
+            GetIntersectingTrees(mapId, map.Value, worldAABB, ref trees);
+    }
+
+    public ValueList<(EntityUid Uid, TTreeComp Comp)> GetIntersectingTrees(MapId mapId, EntityUid plane, Box2 bounds)
+    {
+        var trees = new ValueList<(EntityUid Uid, TTreeComp Comp)>();
+        GetIntersectingTrees(mapId, plane, bounds, ref trees);
+        return trees;
+    }
+
+    /// <summary>Finds planar component trees intersecting bounds expressed in the selected plane.</summary>
+    public void GetIntersectingTrees<TCollection>(MapId mapId, EntityUid plane, Box2 planeBounds, ref TCollection trees) where TCollection : ICollection<(EntityUid Uid, TTreeComp Comp)>
+    {
         if (!CheckEnabled())
-            return default;
+            return;
         // Anything that queries these trees should only do so if there are no queued updates, otherwise it can lead to
         // errors. Currently, there is no easy way to enforce this, but this should work as long as nothing queries the
         // trees directly:
         UpdateTreePositions();
 
-        var trees = new ValueList<(EntityUid Uid, TTreeComp Comp)>();
+        if (mapId == MapId.Nullspace || !TryComp(plane, out TransformComponent? owner) || owner.MapID != mapId ||
+            XformSystem.GetPhysicsPlane(plane) != plane)
+            return;
 
-        if (mapId == MapId.Nullspace)
-            return trees;
-
-        // TODO LOOKUPS pass in entity query, not entity manager.
-        var state = (EntityManager, trees);
-
-        _mapSystem.FindGridsIntersecting(mapId, worldAABB, ref state,
-            (EntityUid uid, MapGridComponent grid,
-                ref (EntityManager EntityManager, ValueList<(EntityUid, TTreeComp)> trees) tuple) =>
-            {
-                if (tuple.EntityManager.TryGetComponent<TTreeComp>(uid, out var treeComp))
-                {
-                    tuple.trees.Add((uid, treeComp));
-                }
-
-                return true;
-            }, includeMap: false);
-
-        if (_mapSystem.TryGetMap(mapId, out var mapUid)
-            && TryComp(mapUid, out TTreeComp? mapTreeComp)
-            && mapTreeComp.Tree.Count != 0) // TODO LOOKUPS why does space have an occluder tree?
+        var state = (System: this, Plane: plane, Trees: trees);
+        MapSystem.FindGridsOnPhysicsPlane(plane, planeBounds, ref state, static (EntityUid uid, MapGridComponent _,
+            ref (ComponentTreeSystem<TTreeComp, TComp> System, EntityUid Plane, TCollection Trees) query) =>
         {
-            state.trees.Add((mapUid.Value, mapTreeComp));
+            if (uid != query.Plane && query.System.TryComp(uid, out TTreeComp? tree) && tree.Tree.Count != 0)
+                query.Trees.Add((uid, tree));
+            return true;
+        });
+        trees = state.Trees;
+
+        if (TryComp(plane, out TTreeComp? planeTree) && planeTree.Tree.Count != 0)
+        {
+            trees.Add((plane, planeTree));
         }
 
-        return state.trees;
     }
 
     #region HashSet
@@ -376,7 +421,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
         foreach (var (tree, treeComp) in GetIntersectingTrees(mapId, worldBounds))
         {
-            var bounds = XformSystem.GetInvWorldMatrix(tree).TransformBox(worldBounds);
+            var bounds = XformSystem.GetInvPhysicsPlaneMatrix(tree).TransformBox(worldBounds);
 
             treeComp.Tree.QueryAabb(ref results,
                 static (ref HashSet<ComponentTreeEntry<TComp>> state, in ComponentTreeEntry<TComp> value) =>
@@ -400,7 +445,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
         foreach (var (tree, treeComp) in GetIntersectingTrees(mapId, worldBounds))
         {
-            var bounds = XformSystem.GetInvWorldMatrix(tree).TransformBox(worldBounds);
+            var bounds = XformSystem.GetInvPhysicsPlaneMatrix(tree).TransformBox(worldBounds);
 
             treeComp.Tree.QueryAabb(ref results,
                 static (ref HashSet<Entity<TComp, TransformComponent>> state, in ComponentTreeEntry<TComp> value) =>
@@ -432,7 +477,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
         foreach (var (tree, treeComp) in GetIntersectingTrees(mapId, worldBounds))
         {
-            var bounds = XformSystem.GetInvWorldMatrix(tree).TransformBox(worldBounds);
+            var bounds = XformSystem.GetInvPhysicsPlaneMatrix(tree).TransformBox(worldBounds);
 
             treeComp.Tree.QueryAabb(ref results,
                 static (ref List<Entity<TComp, TransformComponent>> state, in ComponentTreeEntry<TComp> value) =>
@@ -469,7 +514,7 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
 
         foreach (var (tree, treeComp) in GetIntersectingTrees(mapId, worldBounds))
         {
-            var bounds = XformSystem.GetInvWorldMatrix(tree).TransformBox(worldBounds);
+            var bounds = XformSystem.GetInvPhysicsPlaneMatrix(tree).TransformBox(worldBounds);
             treeComp.Tree.QueryAabb(ref state, callback, bounds, approx);
         }
     }
@@ -517,6 +562,13 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
         IntersectRayInternal(mapId, in ray, maxLength, ref state, QueryCallback);
     }
 
+    public void IntersectRay(List<RayCastResults> results, MapId mapId, EntityUid plane, in Ray ray, float maxLength)
+    {
+        results.Clear();
+        var state = new QueryState(maxLength, results);
+        IntersectRayInternal(mapId, in ray, maxLength, ref state, QueryCallback, plane);
+    }
+
     /// <summary>
     /// Perform a ray intersection with a predicate and return on the first hit.
     /// </summary>
@@ -552,10 +604,11 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
         in Ray ray,
         float maxLength,
         ref TState state,
-        DynamicTree<ComponentTreeEntry<TComp>>.RayQueryCallbackDelegate<TState> callback)
+        DynamicTree<ComponentTreeEntry<TComp>>.RayQueryCallbackDelegate<TState> callback,
+        EntityUid? selectedPlane = null)
         where TState : IDone
     {
-        if (mapId == MapId.Nullspace)
+        if (!MapSystem.TryGetMap(mapId, out var map))
             return;
 
         if (!CheckEnabled())
@@ -563,12 +616,24 @@ public abstract partial class ComponentTreeSystem<TTreeComp, TComp> : EntitySyst
         var endPoint = ray.Position + ray.Direction * maxLength;
         var worldBox = new Box2(Vector2.Min(ray.Position, endPoint), Vector2.Max(ray.Position, endPoint));
 
-        foreach (var (treeUid, comp) in GetIntersectingTrees(mapId, worldBox))
+        var trees = new ValueList<(EntityUid, TTreeComp)>();
+        GetIntersectingTrees(mapId, selectedPlane ?? map.Value, worldBox, ref trees);
+        foreach (var (treeUid, comp) in trees)
         {
-            var (_, treeRot, matrix) = XformSystem.GetWorldPositionRotationInvMatrix(treeUid);
-            var relativeAngle = new Angle(-treeRot.Theta).RotateVec(ray.Direction);
-            var treeRay = new Ray(Vector2.Transform(ray.Position, matrix), relativeAngle);
-            comp.Tree.QueryRay(ref state, callback, treeRay);
+            var inverse = XformSystem.GetInvPhysicsPlaneMatrix(treeUid);
+            if (!inverse.TryTransformDisplacement(ray.Direction, out var direction, out var scale))
+                continue;
+            var localRay = new Ray(Vector2.Transform(ray.Position, inverse), direction);
+            var query = (State: state, Callback: callback, Ray: ray, Scale: scale);
+            comp.Tree.QueryRay(ref query, static (ref (TState State,
+                DynamicTree<ComponentTreeEntry<TComp>>.RayQueryCallbackDelegate<TState> Callback, Ray Ray, float Scale) q,
+                in ComponentTreeEntry<TComp> value, in Vector2 _, float localDistance) =>
+            {
+                var distance = localDistance / q.Scale;
+                var hit = q.Ray.Position + q.Ray.Direction * distance;
+                return q.Callback(ref q.State, value, hit, distance);
+            }, localRay);
+            state = query.State;
             if (state.Done)
                 return;
         }

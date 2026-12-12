@@ -57,6 +57,9 @@ public sealed partial class GridFixtureSystem
         if (!Resolve(gridBUid, ref gridB, ref xformB))
             return;
 
+        if (_xformSystem.GetPhysicsPlane(gridAUid) != _xformSystem.GetPhysicsPlane(gridBUid))
+            throw new System.InvalidOperationException("Cannot merge grids across distinct Box2D planes.");
+        var rotationDiff = SpatialMath.FromYaw(PhysicsPlaneFrame.GetRigidAngle(matrix));
         var sw = new Stopwatch();
         var tiles = new List<(Vector2i Indices, Tile Tile)>();
         foreach (var tileRef in _maps.GetAllTiles(gridBUid, gridB))
@@ -66,8 +69,6 @@ public sealed partial class GridFixtureSystem
         }
 
         _maps.SetTiles(gridAUid, gridA, tiles);
-
-        var rotationDiff = matrix.Rotation();
 
         foreach (var tileRef in _maps.GetAllTiles(gridBUid, gridB))
         {
@@ -104,25 +105,19 @@ public sealed partial class GridFixtureSystem
             DebugTools.Assert(snapgrid.Count == 0);
         }
 
-        foreach (var tileRef in _maps.GetAllTiles(gridBUid, gridB))
+        // A grid owns all its remaining children, including non-colliding and elevated entities.
+        // SetCoordinates mutates the child collection, so first capture their IDs once.
+        _entSet.Clear();
+        var children = xformB.ChildEnumerator;
+        while (children.MoveNext(out var child))
+            _entSet.Add(child);
+        var transform = new Matrix4x4(matrix);
+        foreach (var child in _entSet)
         {
-            var bounds = _lookup.GetLocalBounds(tileRef.GridIndices, gridB.TileSize);
-
-            _entSet.Clear();
-            _lookup.GetLocalEntitiesIntersecting(gridBUid, bounds, _entSet, LookupFlags.All | ~LookupFlags.Contained | LookupFlags.Approximate);
-
-            foreach (var ent in _entSet)
-            {
-                // Consider centre of entity position maybe?
-                var entXform = _xformQuery.GetComponent(ent);
-
-                if (entXform.ParentUid != gridBUid ||
-                    !bounds.Contains(entXform.LocalPosition)) continue;
-
-                var newPos = Vector2.Transform(entXform.LocalPosition, matrix);
-
-                _xformSystem.SetCoordinates(ent, entXform, new EntityCoordinates(gridAUid, newPos), entXform.LocalRotation + rotationDiff, oldParent: xformB, newParent: xformA);
-            }
+            var xform = _xformQuery.GetComponent(child);
+            var position = Vector3.Transform(xform.LocalPosition, transform);
+            var rotation = SpatialMath.Compose(xform.LocalRotation, rotationDiff);
+            _xformSystem.SetCoordinates(child, xform, new EntityCoordinates(gridAUid, position), rotation, oldParent: xformB, newParent: xformA);
         }
 
         DebugTools.Assert(xformB.ChildCount == 0);

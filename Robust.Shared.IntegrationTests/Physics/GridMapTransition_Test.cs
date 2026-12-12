@@ -59,7 +59,7 @@ internal sealed class GridMapTransition_Test
         state.Xforms.DetachEntity(state.Grid, state.GridXform);
         AssertNoQueuedProxy(state);
 
-        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapA, Vector2.Zero));
+        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapA, Vector3.Zero));
 
         Assert.That(childXform.MapUid, Is.EqualTo(state.MapA));
         Assert.That(childXform.Broadphase, Is.EqualTo(new BroadphaseData(state.Grid, true, true)));
@@ -76,7 +76,7 @@ internal sealed class GridMapTransition_Test
         var childXform = state.EntManager.GetComponent<TransformComponent>(state.Child);
         var proxyId = state.Proxy.ProxyId;
 
-        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector2.Zero));
+        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector3.Zero));
 
         Assert.That(childXform.MapUid, Is.EqualTo(state.MapB));
         Assert.That(childXform.Broadphase, Is.EqualTo(new BroadphaseData(state.Grid, true, true)));
@@ -92,10 +92,10 @@ internal sealed class GridMapTransition_Test
         var state = SetupGridChild();
         var proxyId = state.Proxy.ProxyId;
 
-        state.Xforms.SetLocalPosition(state.Child, new Vector2(0.25f, 0f));
+        state.Xforms.SetLocalPosition(state.Child, new Vector3(0.25f, 0f, 0f));
         AssertQueuedProxyOnce(state);
 
-        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector2.Zero));
+        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector3.Zero));
 
         Assert.That(state.Fixture.Proxies[0].ProxyId, Is.EqualTo(proxyId));
         Assert.That(state.EntManager.GetComponent<TransformComponent>(state.Child).MapUid, Is.EqualTo(state.MapB));
@@ -111,7 +111,7 @@ internal sealed class GridMapTransition_Test
         var parentXform = state.EntManager.GetComponent<TransformComponent>(state.Parent!.Value);
         var childXform = state.EntManager.GetComponent<TransformComponent>(state.Child);
 
-        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector2.Zero));
+        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector3.Zero));
 
         Assert.That(parentXform.MapUid, Is.EqualTo(state.MapB));
         Assert.That(childXform.MapUid, Is.EqualTo(state.MapB));
@@ -131,7 +131,7 @@ internal sealed class GridMapTransition_Test
         state.Broadphase.FindNewContacts();
         Assert.That(childBody.ContactCount, Is.EqualTo(0));
 
-        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector2.Zero));
+        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapB, Vector3.Zero));
         AssertQueuedProxyOnce(state);
 
         state.Broadphase.FindNewContacts();
@@ -147,7 +147,7 @@ internal sealed class GridMapTransition_Test
         var proxyId = state.Proxy.ProxyId;
 
         state.Xforms.DetachEntity(state.Grid, state.GridXform);
-        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapA, Vector2.Zero));
+        state.Xforms.SetCoordinates(state.Grid, state.GridXform, new EntityCoordinates(state.MapA, Vector3.Zero));
 
         Assert.That(state.Fixture.ProxyCount, Is.EqualTo(1));
         Assert.That(state.Fixture.Proxies[0].ProxyId, Is.EqualTo(proxyId));
@@ -177,11 +177,11 @@ internal sealed class GridMapTransition_Test
         var fixtureParent = grid.Owner;
         if (nested)
         {
-            parent = entManager.SpawnEntity(null, new EntityCoordinates(grid, Vector2.Zero));
+            parent = entManager.SpawnEntity(null, new EntityCoordinates(grid, Vector3.Zero));
             fixtureParent = parent.Value;
         }
 
-        var child = entManager.SpawnEntity(null, new EntityCoordinates(fixtureParent, new Vector2(0.5f, 0.5f)));
+        var child = entManager.SpawnEntity(null, new EntityCoordinates(fixtureParent, new Vector3(0.5f, 0.5f, 0f)));
         var body = entManager.AddComponent<PhysicsComponent>(child);
         physics.SetBodyType(child, bodyType, body: body);
         var shape = new PolygonShape();
@@ -225,7 +225,7 @@ internal sealed class GridMapTransition_Test
         var entManager = sim.Resolve<IEntityManager>();
         var physics = entManager.System<SharedPhysicsSystem>();
         var fixtures = entManager.System<FixtureSystem>();
-        var uid = entManager.SpawnEntity(null, new MapCoordinates(position, mapId));
+        var uid = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(position, 0f), mapId));
         var body = entManager.AddComponent<PhysicsComponent>(uid);
         physics.SetBodyType(uid, bodyType, body: body);
         var shape = new PolygonShape();

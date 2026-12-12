@@ -75,7 +75,7 @@ internal sealed class RobustCloneableTest() : RobustIntegrationTest
         await server.WaitPost(() =>
         {
             server.System<SharedMapSystem>().CreateMap(out mapId);
-            var coords = new MapCoordinates(0, 0, mapId);
+            var coords = new MapCoordinates(0, 0, 0f, mapId);
             var uid = sEntMan.SpawnEntity(null, coords);
             var comp = sEntMan.EnsureComponent<RobustCloneableTestComponent>(uid);
             comp.TestClass.IntValue = 50;
@@ -100,7 +100,7 @@ internal sealed class RobustCloneableTest() : RobustIntegrationTest
         EntityUid player = default;
         await server.WaitPost(() =>
         {
-            var coords = new MapCoordinates(0, 0, mapId);
+            var coords = new MapCoordinates(0, 0, 0f, mapId);
             player = sEntMan.SpawnEntity(null, coords);
             var session = sPlayerMan.Sessions.First();
             server.PlayerMan.SetAttachedEntity(session, player);

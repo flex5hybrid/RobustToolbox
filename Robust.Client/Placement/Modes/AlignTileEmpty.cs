@@ -32,13 +32,13 @@ namespace Robust.Client.Placement.Modes
             if (pManager.CurrentPermission!.IsTile)
             {
                 MouseCoords = new EntityCoordinates(MouseCoords.EntityId,
-                    new Vector2(CurrentTile.X + tileSize / 2, CurrentTile.Y + tileSize / 2));
+                    new Vector3(CurrentTile.X + tileSize / 2, CurrentTile.Y + tileSize / 2, 0));
             }
             else
             {
                 MouseCoords = new EntityCoordinates(MouseCoords.EntityId,
-                    new Vector2(CurrentTile.X + tileSize / 2 + pManager.PlacementOffset.X,
-                        CurrentTile.Y + tileSize / 2 + pManager.PlacementOffset.Y));
+                    new Vector3(CurrentTile.X + tileSize / 2 + pManager.PlacementOffset.X,
+                        CurrentTile.Y + tileSize / 2 + pManager.PlacementOffset.Y, 0));
             }
         }
 

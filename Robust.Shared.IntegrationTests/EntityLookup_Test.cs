@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -23,42 +24,43 @@ namespace Robust.UnitTesting.Shared
         private const int FixtureLayer = 1;
         private const int FixtureMask = 2;
 
+
         private static readonly TestCaseData[] IntersectingCases = new[]
         {
             // Big offset
-            new TestCaseData(true, new MapCoordinates(new Vector2(10.5f, 10.5f), MapId), new MapCoordinates(new Vector2(10.5f, 10.5f), MapId), 0.25f, true),
+            new TestCaseData(true, new MapCoordinates(new Vector3(10.5f, 10.5f, 0f), MapId), new MapCoordinates(new Vector3(10.5f, 10.5f, 0f), MapId), 0.25f, true),
         };
 
         private static readonly TestCaseData[] InRangeCases = new[]
         {
-            new TestCaseData(true, new MapCoordinates(Vector2.One, MapId), new MapCoordinates(Vector2.Zero, MapId), 0.5f, false),
-            new TestCaseData(true, new MapCoordinates(new Vector2(10f, 10f), MapId), new MapCoordinates(new Vector2(9.5f, 9.5f), MapId), 0.5f, true),
+            new TestCaseData(true, new MapCoordinates(new Vector3(Vector2.One, 0f), MapId), new MapCoordinates(Vector3.Zero, MapId), 0.5f, false),
+            new TestCaseData(true, new MapCoordinates(new Vector3(10f, 10f, 0f), MapId), new MapCoordinates(new Vector3(9.5f, 9.5f, 0f), MapId), 0.5f, true),
             // Close but no cigar
-            new TestCaseData(true, new MapCoordinates(new Vector2(10f, 10f), MapId), new MapCoordinates(new Vector2(9f, 9f), MapId), 0.5f, false),
+            new TestCaseData(true, new MapCoordinates(new Vector3(10f, 10f, 0f), MapId), new MapCoordinates(new Vector3(9f, 9f, 0f), MapId), 0.5f, false),
             // Large area so useboundsquery
-            new TestCaseData(true, new MapCoordinates(new Vector2(0f, 0f), MapId), new MapCoordinates(new Vector2(0f, 1000f), MapId), 999f, false),
-            new TestCaseData(true, new MapCoordinates(new Vector2(0f, 0f), MapId), new MapCoordinates(new Vector2(0f, 999f), MapId), 999f, true),
+            new TestCaseData(true, new MapCoordinates(new Vector3(0f, 0f, 0f), MapId), new MapCoordinates(new Vector3(0f, 1000f, 0f), MapId), 999f, false),
+            new TestCaseData(true, new MapCoordinates(new Vector3(0f, 0f, 0f), MapId), new MapCoordinates(new Vector3(0f, 999f, 0f), MapId), 999f, true),
 
             // NoFixturecases
-            new TestCaseData(false, new MapCoordinates(Vector2.One, MapId), new MapCoordinates(Vector2.Zero, MapId), 0.5f, false),
-            new TestCaseData(false, new MapCoordinates(new Vector2(10f, 10f), MapId), new MapCoordinates(new Vector2(9.5f, 9.5f), MapId), 0.5f, false),
+            new TestCaseData(false, new MapCoordinates(new Vector3(Vector2.One, 0f), MapId), new MapCoordinates(Vector3.Zero, MapId), 0.5f, false),
+            new TestCaseData(false, new MapCoordinates(new Vector3(10f, 10f, 0f), MapId), new MapCoordinates(new Vector3(9.5f, 9.5f, 0f), MapId), 0.5f, false),
             // Close but no cigar
-            new TestCaseData(false, new MapCoordinates(new Vector2(10f, 10f), MapId), new MapCoordinates(new Vector2(9f, 9f), MapId), 0.5f, false),
+            new TestCaseData(false, new MapCoordinates(new Vector3(10f, 10f, 0f), MapId), new MapCoordinates(new Vector3(9f, 9f, 0f), MapId), 0.5f, false),
         };
 
         // Remember this test data is relative.
         private static readonly TestCaseData[] Box2Cases = new[]
         {
-            new TestCaseData(true, new MapCoordinates(Vector2.One, MapId), Box2.UnitCentered, false),
-            new TestCaseData(true, new MapCoordinates(new Vector2(10f, 10f), MapId), Box2.UnitCentered, true),
+            new TestCaseData(true, new MapCoordinates(new Vector3(Vector2.One, 0f), MapId), Box2.UnitCentered, false),
+            new TestCaseData(true, new MapCoordinates(new Vector3(10f, 10f, 0f), MapId), Box2.UnitCentered, true),
         };
 
         private static readonly TestCaseData[] TileCases = new[]
         {
-            new TestCaseData(true, new MapCoordinates(Vector2.One, MapId), Vector2i.Zero, false),
-            new TestCaseData(true, new MapCoordinates(new Vector2(10f, 10f), MapId), Vector2i.Zero, true),
+            new TestCaseData(true, new MapCoordinates(new Vector3(Vector2.One, 0f), MapId), Vector2i.Zero, false),
+            new TestCaseData(true, new MapCoordinates(new Vector3(10f, 10f, 0f), MapId), Vector2i.Zero, true),
             // Need to make sure we don't pull out neighbor fixtures even if they barely touch our tile
-            new TestCaseData(true, new MapCoordinates(new Vector2(11f + 0.35f, 10f), MapId), Vector2i.Zero, false),
+            new TestCaseData(true, new MapCoordinates(new Vector3(11f + 0.35f, 10f, 0f), MapId), Vector2i.Zero, false),
         };
 
         private EntityUid GetPhysicsEntity(
@@ -98,7 +100,7 @@ namespace Robust.UnitTesting.Shared
         private Entity<MapGridComponent> SetupGrid(MapId mapId, SharedMapSystem mapSystem, IEntityManager entManager)
         {
             var grid = mapSystem.CreateGridEntity(mapId);
-            entManager.System<SharedTransformSystem>().SetLocalPosition(grid.Owner, new Vector2(10f, 10f));
+            entManager.System<SharedTransformSystem>().SetLocalPosition(grid.Owner, new Vector3(10f, 10f, 0f));
             mapSystem.SetTile(grid, Vector2i.Zero, new Tile(1));
             return grid;
         }
@@ -258,7 +260,7 @@ namespace Robust.UnitTesting.Shared
                 entManager.Spawn(null, spawnPos);
 
             _ = entManager.SpawnEntity(null, spawnPos);
-            var bounds = new Box2Rotated(Box2.CenteredAround(queryPos.Position, new Vector2(range, range)));
+            var bounds = new Box2Rotated(Box2.CenteredAround(new Vector2(queryPos.Position.X, queryPos.Position.Y), new Vector2(range, range)));
 
             Assert.That(lookup.GetEntitiesIntersecting(queryPos.MapId, bounds).Count > 0, Is.EqualTo(result));
             mapSystem.DeleteMap(spawnPos.MapId);
@@ -378,9 +380,9 @@ namespace Robust.UnitTesting.Shared
             var mapSystem = entManager.System<SharedMapSystem>();
             mapSystem.CreateMap(MapId);
 
-            var matching = GetPhysicsEntity(entManager, new MapCoordinates(Vector2.Zero, MapId), FixtureLayer, FixtureMask);
-            _ = GetPhysicsEntity(entManager, new MapCoordinates(Vector2.Zero, MapId), collisionLayer: 4, collisionMask: 8);
-            _ = GetPhysicsEntity(entManager, new MapCoordinates(new Vector2(5f, 0f), MapId), FixtureLayer, FixtureMask);
+            var matching = GetPhysicsEntity(entManager, new MapCoordinates(Vector3.Zero, MapId), FixtureLayer, FixtureMask);
+            _ = GetPhysicsEntity(entManager, new MapCoordinates(Vector3.Zero, MapId), collisionLayer: 4, collisionMask: 8);
+            _ = GetPhysicsEntity(entManager, new MapCoordinates(new Vector3(5f, 0f, 0f), MapId), FixtureLayer, FixtureMask);
 
             var fixtures = new HashSet<FixtureProxy>();
             lookup.GetFixturesIntersecting(
@@ -409,8 +411,8 @@ namespace Robust.UnitTesting.Shared
             var mapSystem = entManager.System<SharedMapSystem>();
             mapSystem.CreateMap(MapId);
 
-            _ = GetPhysicsEntity(entManager, new MapCoordinates(Vector2.Zero, MapId), FixtureLayer, FixtureMask);
-            _ = GetPhysicsEntity(entManager, new MapCoordinates(new Vector2(0.1f, 0f), MapId), FixtureLayer, FixtureMask);
+            _ = GetPhysicsEntity(entManager, new MapCoordinates(Vector3.Zero, MapId), FixtureLayer, FixtureMask);
+            _ = GetPhysicsEntity(entManager, new MapCoordinates(new Vector3(0.1f, 0f, 0f), MapId), FixtureLayer, FixtureMask);
 
             var state = new FixtureCallbackState { StopAfter = 1 };
             var completed = lookup.ForEachFixtureIntersecting(
@@ -440,7 +442,7 @@ namespace Robust.UnitTesting.Shared
             var mapSystem = entManager.System<SharedMapSystem>();
             mapSystem.CreateMap(MapId);
 
-            var target = GetPhysicsEntity(entManager, new MapCoordinates(Vector2.Zero, MapId), FixtureLayer, FixtureMask);
+            var target = GetPhysicsEntity(entManager, new MapCoordinates(Vector3.Zero, MapId), FixtureLayer, FixtureMask);
             var queryShape = new PhysShapeCircle(0.05f);
             var queryTransform = new Transform(new Vector2(0.39f, 0.39f), 0f);
 
@@ -481,7 +483,7 @@ namespace Robust.UnitTesting.Shared
 
             mapSystem.CreateMap(MapId);
             var grid = SetupGrid(MapId, mapSystem, entManager);
-            var matching = GetPhysicsEntity(entManager, new MapCoordinates(new Vector2(10.5f, 10.5f), MapId), FixtureLayer, FixtureMask);
+            var matching = GetPhysicsEntity(entManager, new MapCoordinates(new Vector3(10.5f, 10.5f, 0f), MapId), FixtureLayer, FixtureMask);
 
             var state = new FixtureCallbackState();
             var completed = lookup.ForEachLocalFixtureIntersecting(
@@ -527,7 +529,7 @@ namespace Robust.UnitTesting.Shared
             Assert.That(lookup.GetEntitiesIntersecting(mapId, theMapSpotBeingUsed).ToList(), Is.Empty);
 
             // Setup and check it actually worked
-            var dummy = entManager.SpawnEntity(null, new MapCoordinates(Vector2.Zero, mapId));
+            var dummy = entManager.SpawnEntity(null, new MapCoordinates(Vector3.Zero, mapId));
             Assert.That(lookup.GetEntitiesIntersecting(mapId, theMapSpotBeingUsed).ToList(), Has.Count.EqualTo(1));
 
             var xform = entManager.GetComponent<TransformComponent>(dummy);

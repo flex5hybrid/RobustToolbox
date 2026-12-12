@@ -223,8 +223,8 @@ public sealed partial class MapLoaderSystem
             throw new Exception($"Target map {targetId} does not exist");
 
         deserializer.Result.Category = FileCategory.Unknown;
-        var rotation = opts.Rotation;
-        var matrix = Matrix3Helpers.CreateTransform(opts.Offset, rotation);
+        var rotation = SpatialMath.FromYaw(opts.Rotation);
+        var matrix = SpatialMath.CreateTransform(opts.Offset.WithZ(), rotation, Vector3.One);
         var target = new Entity<TransformComponent>(targetUid.Value, Transform(targetUid.Value));
 
         // We want to apply the transforms to all children of any loaded maps. However, we can't just iterate over the
@@ -238,9 +238,10 @@ public sealed partial class MapLoaderSystem
             if (!_mapQuery.HasComp(xform.ParentUid))
                 continue;
 
-            if (_gridQuery.HasComponent(xform.ParentUid) && logged.Add(xform.ParentUid))
+            if (_gridQuery.HasComponent(xform.ParentUid))
             {
-                Log.Error($"Merging a grid-map onto another map is not supported.");
+                if (logged.Add(xform.ParentUid))
+                    Log.Error($"Merging a grid-map onto another map is not supported.");
                 continue;
             }
 
@@ -263,15 +264,15 @@ public sealed partial class MapLoaderSystem
         HashSet<EntityUid> merged,
         EntityUid uid,
         Entity<TransformComponent> target,
-        in Matrix3x2 matrix,
-        Angle rotation)
+        in Matrix4x4 matrix,
+        Quaternion rotation)
     {
         merged.Add(uid);
         var xform = Transform(uid);
-        var angle = xform.LocalRotation + rotation;
-        var pos = Vector2.Transform(xform.LocalPosition, matrix);
+        var orientation = SpatialMath.Compose(xform.LocalRotation, rotation);
+        var pos = Vector3.Transform(xform.LocalPosition, matrix);
         var coords = new EntityCoordinates(target.Owner, pos);
-        _xform.SetCoordinates((uid, xform, MetaData(uid)), coords, rotation: angle, newParent: target.Comp);
+        _xform.SetCoordinates((uid, xform, MetaData(uid)), coords, rotation: orientation, newParent: target.Comp);
     }
 
     private void MapInitalizeMerged(HashSet<EntityUid> merged, MapId targetId)

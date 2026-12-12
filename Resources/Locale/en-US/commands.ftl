@@ -303,7 +303,7 @@ cmd-loc-desc = Prints the absolute location of the player's entity to console.
 cmd-loc-help = Usage: {$command}
 
 cmd-tpgrid-desc = Teleports a grid to a new location.
-cmd-tpgrid-help = Usage: {$command} <gridId> <X> <Y> [<MapId>]
+cmd-tpgrid-help = Usage: {$command} <gridId> <X> <Y> [<MapId>] [<z>]
 
 cmd-rmgrid-desc = Removes a grid from a map. You cannot remove the default grid.
 cmd-rmgrid-help = Usage: {$command} <gridId>
@@ -413,7 +413,7 @@ cmd-netaudit-help = Usage: {$command}
 
 # Player commands
 cmd-tp-desc = Teleports a player to any location in the round.
-cmd-tp-help = Usage: {$command} <x> <y> [<mapID>]
+cmd-tp-help = Usage: {$command} <x> <y> [<mapID>] [<z>]
 
 cmd-tpto-desc = Teleports the current player or the specified players/entities to the location of the first player/entity.
 cmd-tpto-help = Usage: {$command} <username|uid> [username|NetEntity]...
@@ -437,7 +437,7 @@ cmd-rldloc-help = Usage: {$command}
 
 # Debug entity controls
 cmd-spawn-desc = Spawns an entity with specific type.
-cmd-spawn-help = Usage: {$command} <prototype> | {$command} <prototype> <relative entity ID> | {$command} <prototype> <x> <y>
+cmd-spawn-help = Usage: {$command} <prototype> | {$command} <prototype> <relative entity ID> | {$command} <prototype> <x> <y> [<z>]
 cmd-cspawn-desc = Spawns a client-side entity with specific type at your feet.
 cmd-cspawn-help = Usage: {$command} <entity type>
 

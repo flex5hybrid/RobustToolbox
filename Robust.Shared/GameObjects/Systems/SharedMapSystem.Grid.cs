@@ -175,6 +175,7 @@ public abstract partial class SharedMapSystem
         SubscribeLocalEvent<MapGridComponent, ComponentStartup>(OnGridStartup);
         SubscribeLocalEvent<MapGridComponent, ComponentShutdown>(OnGridRemove);
         SubscribeLocalEvent<MapGridComponent, MoveEvent>(OnGridMove);
+        SubscribeLocalEvent<MapGridComponent, TransformScaleChangedEvent>(OnGridScaleChanged);
     }
 
     /// <summary>
@@ -191,14 +192,17 @@ public abstract partial class SharedMapSystem
     /// <summary>
     /// Gets the mapgrid's position considering its local physics center.
     /// </summary>
-    public Vector2 GetGridPosition(Entity<PhysicsComponent?, TransformComponent?> grid)
+    public Vector3 GetGridPosition(Entity<PhysicsComponent?, TransformComponent?> grid)
     {
         if (!Resolve(grid.Owner, ref grid.Comp1, ref grid.Comp2))
-            return Vector2.Zero;
+            return Vector3.Zero;
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(grid.Comp2);
+        return Vector3.Transform(grid.Comp1.LocalCenter.WithZ(), _transform.GetWorldMatrix(grid.Comp2));
+    }
 
-        return GetGridPosition((grid.Owner, grid.Comp1), worldPos, worldRot);
+    private void OnGridScaleChanged(EntityUid uid, MapGridComponent grid, ref TransformScaleChangedEvent ev)
+    {
+        OnGridBoundsChange(uid, grid);
     }
 
     private void OnGridBoundsChange(EntityUid uid, MapGridComponent component)
@@ -258,10 +262,11 @@ public abstract partial class SharedMapSystem
 
         if (xform.MapUid != null &&
             xform.ParentUid != xform.MapUid &&
+            !HasComp<PhysicsPlaneComponent>(xform.ParentUid) &&
             meta.EntityLifeStage < EntityLifeStage.Terminating &&
             _netManager.IsServer)
         {
-            Log.Error($"Grid {ToPrettyString(uid, meta)} is parented to {ToPrettyString(xform._parent)} which is not a map.  y'all need jesus. {Environment.StackTrace}");
+            Log.Error($"Grid {ToPrettyString(uid, meta)} must be parented to a map or a physics plane.");
             return;
         }
 
@@ -574,8 +579,8 @@ public abstract partial class SharedMapSystem
 
         component.LastTileModifiedTick = curTick;
 
-        if (xform.MapUid != null && xform.MapUid != uid)
-            _transform.SetParent(uid, xform, xform.MapUid.Value);
+        if (xform.MapUid is {} map && map != uid && !HasComp<PhysicsPlaneComponent>(xform.ParentUid))
+            _transform.SetParent(uid, xform, map);
 
         if (!_mapQuery.HasComponent(uid))
         {
@@ -621,10 +626,8 @@ public abstract partial class SharedMapSystem
         if (!Resolve(uid, ref xform))
             return new Box2();
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-        var aabb = grid.LocalAABB.Translated(worldPos);
-
-        return new Box2Rotated(aabb, worldRot, worldPos).CalcBoundingBox();
+        // Grids first enter the map's XY candidate tree. Exact point membership requires the 3D local frame.
+        return SpatialMath.MapFootprint(_transform.GetWorldMatrix(xform), grid.LocalAABB);
     }
 
     private void AddGrid(EntityUid uid, MapGridComponent grid)
@@ -994,7 +997,7 @@ public abstract partial class SharedMapSystem
         Predicate<TileRef>? predicate = null)
     {
         var matrix = _transform.GetInvWorldMatrix(uid);
-        var localArea = matrix.TransformBox(worldArea);
+        var localArea = SpatialMath.RequireMapPlane(matrix).TransformBox(worldArea);
         return new TilesEnumerator(this, ignoreEmpty, predicate, uid, grid, localArea);
     }
 
@@ -1002,7 +1005,7 @@ public abstract partial class SharedMapSystem
         Predicate<TileRef>? predicate = null)
     {
         var matrix = _transform.GetInvWorldMatrix(uid);
-        var localArea = matrix.TransformBox(worldArea);
+        var localArea = SpatialMath.RequireMapPlane(matrix).TransformBox(worldArea);
         return new TilesEnumerator(this, ignoreEmpty, predicate, uid, grid, localArea);
     }
 
@@ -1013,18 +1016,19 @@ public abstract partial class SharedMapSystem
             localCircle.Position.X + localCircle.Radius, localCircle.Position.Y + localCircle.Radius);
 
         var tileEnumerator = GetLocalTilesIntersecting(uid, grid, aabb, ignoreEmpty, predicate);
-        return new CircleTilesEnumerator(tileEnumerator, grid, localCircle.Position, localCircle.Radius);
+        return new CircleTilesEnumerator(tileEnumerator, grid, localCircle.Position, localCircle.Radius, Matrix3x2.Identity);
     }
 
     public CircleTilesEnumerator GetTilesIntersecting(EntityUid uid, MapGridComponent grid, Circle worldArea, bool ignoreEmpty = true,
         Predicate<TileRef>? predicate = null)
     {
-        var localPosition = WorldToLocal(uid, grid, worldArea.Position);
-        var aabb = new Box2(localPosition.X - worldArea.Radius, localPosition.Y - worldArea.Radius,
-            localPosition.X + worldArea.Radius, localPosition.Y + worldArea.Radius);
-
+        var localFromMap = SpatialMath.RequireMapPlane(_transform.GetInvWorldMatrix(uid));
+        var mapFromLocal = SpatialMath.RequireMapPlane(_transform.GetWorldMatrix(uid));
+        var extent = new Vector2(worldArea.Radius);
+        var aabb = localFromMap.TransformBox(new Box2(worldArea.Position - extent, worldArea.Position + extent));
         var tileEnumerator = GetLocalTilesIntersecting(uid, grid, aabb, ignoreEmpty, predicate);
-        return new CircleTilesEnumerator(tileEnumerator, grid, localPosition, worldArea.Radius);
+        return new CircleTilesEnumerator(tileEnumerator, grid, Vector2.Transform(worldArea.Position, localFromMap),
+            worldArea.Radius, mapFromLocal);
     }
 
     private bool TryGetTile(EntityUid uid, MapGridComponent grid, Vector2i indices, bool ignoreEmpty, [NotNullWhen(true)] out TileRef? tileRef, Predicate<TileRef>? predicate = null)
@@ -1103,14 +1107,14 @@ public abstract partial class SharedMapSystem
 
     internal ChunkEnumerator GetMapChunks(EntityUid uid, MapGridComponent grid, Box2 worldAABB)
     {
-        var localAABB = _transform.GetInvWorldMatrix(uid).TransformBox(worldAABB);
+        var localAABB = SpatialMath.RequireMapPlane(_transform.GetInvWorldMatrix(uid)).TransformBox(worldAABB);
         return GetLocalMapChunks(uid, grid, localAABB);
     }
 
     internal ChunkEnumerator GetMapChunks(EntityUid uid, MapGridComponent grid, Box2Rotated worldArea)
     {
         var matrix = _transform.GetInvWorldMatrix(uid);
-        var localArea = matrix.TransformBox(worldArea);
+        var localArea = SpatialMath.RequireMapPlane(matrix).TransformBox(worldArea);
         return GetLocalMapChunks(uid, grid, localArea);
     }
 
@@ -1214,7 +1218,7 @@ public abstract partial class SharedMapSystem
     public AnchoredEntitiesInTilesEnumerator GetAnchoredEntities(EntityUid uid, MapGridComponent grid, Box2 worldAABB)
     {
         var invWorldMatrix = _transform.GetInvWorldMatrix(uid);
-        var localAABB = invWorldMatrix.TransformBox(worldAABB);
+        var localAABB = SpatialMath.RequireMapPlane(invWorldMatrix).TransformBox(worldAABB);
         var enumerator = new TilesEnumerator(this, true, null, uid, grid, localAABB);
         return new AnchoredEntitiesInTilesEnumerator(this, uid, grid, enumerator);
     }
@@ -1256,7 +1260,7 @@ public abstract partial class SharedMapSystem
         return TileIndicesFor(grid.Owner, grid.Comp, coords);
     }
 
-    private Vector2i SnapGridLocalCellFor(EntityUid uid, MapGridComponent grid, Vector2 localPos)
+    private Vector2i SnapGridLocalCellFor(EntityUid uid, MapGridComponent grid, Vector3 localPos)
     {
         var x = (int)Math.Floor(localPos.X / grid.TileSize);
         var y = (int)Math.Floor(localPos.Y / grid.TileSize);
@@ -1563,10 +1567,20 @@ public abstract partial class SharedMapSystem
 
     #region Transforms
 
+    public Vector3 WorldToLocal(EntityUid uid, MapGridComponent grid, Vector3 posWorld)
+    {
+        return Vector3.Transform(posWorld, _transform.GetInvWorldMatrix(uid));
+    }
+
+    public Vector3 LocalToWorld(EntityUid uid, MapGridComponent grid, Vector3 posLocal)
+    {
+        return Vector3.Transform(posLocal, _transform.GetWorldMatrix(uid));
+    }
+
     public Vector2 WorldToLocal(EntityUid uid, MapGridComponent grid, Vector2 posWorld)
     {
         var matrix = _transform.GetInvWorldMatrix(uid);
-        return Vector2.Transform(posWorld, matrix);
+        return Vector2.Transform(posWorld, SpatialMath.RequireMapPlane(matrix));
     }
 
     public EntityCoordinates MapToGrid(EntityUid uid, MapCoordinates posWorld)
@@ -1580,7 +1594,7 @@ public abstract partial class SharedMapSystem
 
         if (!_gridQuery.TryGetComponent(uid, out var grid))
         {
-            return new EntityCoordinates(GetMapOrInvalid(posWorld.MapId), new Vector2(posWorld.X, posWorld.Y));
+            return new EntityCoordinates(GetMapOrInvalid(posWorld.MapId), posWorld.Position);
         }
 
         return new EntityCoordinates(uid, WorldToLocal(uid, grid, posWorld.Position));
@@ -1589,7 +1603,7 @@ public abstract partial class SharedMapSystem
     public Vector2 LocalToWorld(EntityUid uid, MapGridComponent grid, Vector2 posLocal)
     {
         var matrix = _transform.GetWorldMatrix(uid);
-        return Vector2.Transform(posLocal, matrix);
+        return Vector2.Transform(posLocal, SpatialMath.RequireMapPlane(matrix));
     }
 
     public Vector2i WorldToTile(EntityUid uid, MapGridComponent grid, Vector2 posWorld)
@@ -1606,7 +1620,7 @@ public abstract partial class SharedMapSystem
         return new Vector2i((int) Math.Floor(position.X / grid.TileSize), (int) Math.Floor(position.Y / grid.TileSize));
     }
 
-        public Vector2i CoordinatesToTile(EntityUid uid, MapGridComponent grid, MapCoordinates coords)
+    public Vector2i CoordinatesToTile(EntityUid uid, MapGridComponent grid, MapCoordinates coords)
     {
 #if DEBUG
         var mapId = _xformQuery.GetComponent(uid).MapID;
@@ -1642,7 +1656,7 @@ public abstract partial class SharedMapSystem
         return new Vector2i(x, y);
     }
 
-    public Vector2 LocalToGrid(EntityUid uid, MapGridComponent grid, EntityCoordinates position)
+    public Vector3 LocalToGrid(EntityUid uid, MapGridComponent grid, EntityCoordinates position)
     {
         return position.EntityId == uid
             ? position.Position
@@ -1674,7 +1688,7 @@ public abstract partial class SharedMapSystem
     {
         var position = TileCenterToVector(uid, grid, gridTile);
 
-        return new(uid, position);
+        return new(uid, position.WithZ());
     }
 
     /// <summary>
@@ -1704,12 +1718,12 @@ public abstract partial class SharedMapSystem
         return new Vector2(gridTile.X * grid.Comp.TileSize, gridTile.Y * grid.Comp.TileSize) + grid.Comp.TileSizeHalfVector;
     }
 
-    public Vector2 GridTileToWorldPos(EntityUid uid, MapGridComponent grid, Vector2i gridTile)
+    public Vector3 GridTileToWorldPos(EntityUid uid, MapGridComponent grid, Vector2i gridTile)
     {
         var locX = gridTile.X * grid.TileSize + (grid.TileSize / 2f);
         var locY = gridTile.Y * grid.TileSize + (grid.TileSize / 2f);
 
-        return Vector2.Transform(new Vector2(locX, locY), _transform.GetWorldMatrix(uid));
+        return LocalToWorld(uid, grid, new Vector3(locX, locY, 0));
     }
 
     public MapCoordinates GridTileToWorld(EntityUid uid, MapGridComponent grid, Vector2i gridTile)
@@ -1780,20 +1794,9 @@ public abstract partial class SharedMapSystem
     /// </summary>
     internal Box2 CalcWorldAABB(EntityUid uid, MapGridComponent grid, MapChunk mapChunk)
     {
-        var (position, rotation) =
-            _transform.GetWorldPositionRotation(uid);
-
-        var chunkPosition = mapChunk.Indices;
-        var tileScale = grid.TileSize;
-        var chunkScale = mapChunk.ChunkSize;
-
-        var worldPos = position + rotation.RotateVec(chunkPosition * tileScale * chunkScale);
-
-        return new Box2Rotated(
-            ((Box2)mapChunk.CachedBounds
-                .Scale(tileScale))
-            .Translated(worldPos),
-            rotation, worldPos).CalcBoundingBox();
+        var chunkOffset = mapChunk.Indices * grid.TileSize * mapChunk.ChunkSize;
+        var localBounds = ((Box2)mapChunk.CachedBounds.Scale(grid.TileSize)).Translated(chunkOffset);
+        return SpatialMath.MapFootprint(_transform.GetWorldMatrix(uid), localBounds);
     }
 
     private void OnTileModified(EntityUid uid, MapGridComponent grid, MapChunk mapChunk, Vector2i tileIndices, Tile newTile, Tile oldTile,
@@ -1967,14 +1970,16 @@ public abstract partial class SharedMapSystem
         private readonly MapGridComponent _grid;
         private readonly Vector2 _center;
         private readonly float _radius;
+        private readonly Matrix3x2 _localToQuery;
         private TileRef _current;
 
-        internal CircleTilesEnumerator(TilesEnumerator tiles, MapGridComponent grid, Vector2 center, float radius)
+        internal CircleTilesEnumerator(TilesEnumerator tiles, MapGridComponent grid, Vector2 center, float radius, Matrix3x2 localToQuery)
         {
             _tiles = tiles;
             _grid = grid;
             _center = center;
             _radius = radius;
+            _localToQuery = localToQuery;
             _current = default;
         }
 
@@ -1988,8 +1993,8 @@ public abstract partial class SharedMapSystem
         {
             while (_tiles.MoveNext(out var tile))
             {
-                var tileCenter = tile.GridIndices + _grid.TileSizeHalfVector;
-                var direction = tileCenter - _center;
+                var tileCenter = tile.GridIndices * _grid.TileSize + _grid.TileSizeHalfVector;
+                var direction = Vector2.TransformNormal(tileCenter - _center, _localToQuery);
 
                 if (!direction.IsShorterThanOrEqualTo(_radius))
                     continue;

@@ -278,7 +278,7 @@ public partial class SharedPhysicsSystem
         }
 
         SetLinearVelocity(uid, body.LinearVelocity + impulse * body._invMass, body: body);
-        var matrix = _transform.GetWorldMatrix(uid);
+        var matrix = _transform.GetPhysicsPlaneMatrix(uid);
         SetAngularVelocity(uid, body.AngularVelocity + body.InvI * Vector2Helpers.Cross(Vector2.Transform(point, matrix) - Vector2.Transform(body._localCenter, matrix), impulse), body: body);
     }
 
@@ -756,10 +756,9 @@ public partial class SharedPhysicsSystem
         if (!XformQuery.Resolve(relative.Owner, ref relative.Comp))
             return Physics.Transform.Empty;
 
-        var (_, broadphaseRot, _, broadphaseInv) = _transform.GetWorldPositionRotationMatrixWithInv(relative.Comp);
-
-        return new Transform(Vector2.Transform(worldTransform.Position, broadphaseInv),
-            worldTransform.Quaternion2D.Angle - broadphaseRot);
+        var inv = _transform.GetInvPhysicsPlaneMatrix(relative.Owner);
+        return new Transform(Vector2.Transform(worldTransform.Position, inv),
+            worldTransform.Quaternion2D.Angle + PhysicsPlaneFrame.GetRigidAngle(inv));
     }
 
     /// <summary>
@@ -775,10 +774,10 @@ public partial class SharedPhysicsSystem
             return Physics.Transform.Empty;
         }
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(entity.Comp);
-        var (_, broadphaseRot, _, broadphaseInv) = _transform.GetWorldPositionRotationMatrixWithInv(relative.Comp);
-
-        return new Transform(Vector2.Transform(worldPos, broadphaseInv), worldRot - broadphaseRot);
+        if (_transform.GetPhysicsPlane(entity.Owner) != _transform.GetPhysicsPlane(relative.Owner))
+            throw new InvalidOperationException("Bodies on different Box2D planes have no relative physics transform.");
+        var pose = _transform.GetPhysicsPlaneMatrix(entity.Owner) * _transform.GetInvPhysicsPlaneMatrix(relative.Owner);
+        return new Transform(pose.Translation, PhysicsPlaneFrame.GetRigidAngle(pose));
     }
 
     /// <summary>
@@ -791,11 +790,6 @@ public partial class SharedPhysicsSystem
 
         var broadphase = xform.Broadphase.Value.Uid;
 
-        if (xform.ParentUid == broadphase)
-        {
-            return new Transform(xform.LocalPosition, xform.LocalRotation);
-        }
-
         return GetRelativePhysicsTransform((uid, xform), broadphase);
     }
 
@@ -804,9 +798,8 @@ public partial class SharedPhysicsSystem
         if (!XformQuery.Resolve(uid, ref xform))
             return Physics.Transform.Empty;
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-
-        return new Transform(worldPos, worldRot);
+        var pose = _transform.GetPhysicsPlaneMatrix(uid);
+        return new Transform(pose.Translation, PhysicsPlaneFrame.GetRigidAngle(pose));
     }
 
     /// <summary>
@@ -817,9 +810,7 @@ public partial class SharedPhysicsSystem
         if (!Resolve(uid, ref manager, ref body, ref xform))
             return new Box2();
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-
-        var transform = new Transform(worldPos, (float)worldRot.Theta);
+        var transform = GetPhysicsTransform(uid, xform);
 
         var bounds = new Box2(transform.Position, transform.Position);
 
@@ -844,9 +835,7 @@ public partial class SharedPhysicsSystem
             return Box2.Empty;
         }
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-
-        var transform = new Transform(worldPos, (float)worldRot.Theta);
+        var transform = GetPhysicsTransform(uid, xform);
 
         var bounds = new Box2(transform.Position, transform.Position);
 

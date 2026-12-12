@@ -34,7 +34,7 @@ namespace Robust.UnitTesting.Shared.Map
             var entityManager = IoCManager.Resolve<IEntityManager>();
 
             // Same as EntityCoordinates.Invalid
-            var coords = new EntityCoordinates(EntityUid.Invalid, Vector2.Zero);
+            var coords = new EntityCoordinates(EntityUid.Invalid, Vector3.Zero);
 
             Assert.That(coords.IsValid(entityManager), Is.False);
         }
@@ -48,7 +48,7 @@ namespace Robust.UnitTesting.Shared.Map
             var entityManager = IoCManager.Resolve<IEntityManager>();
 
             var mapEntity = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
-            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(Vector2.Zero, mapId));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(Vector3.Zero, mapId));
 
             var coords = IoCManager.Resolve<IEntityManager>().GetComponent<TransformComponent>(newEnt).Coordinates;
 
@@ -74,7 +74,7 @@ namespace Robust.UnitTesting.Shared.Map
             var entityManager = IoCManager.Resolve<IEntityManager>();
             entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
 
-            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(new Vector2(x, y), mapId));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(new Vector3(x, y, 0f), mapId));
             var coords = IoCManager.Resolve<IEntityManager>().GetComponent<TransformComponent>(newEnt).Coordinates;
 
             Assert.That(coords.IsValid(entityManager), Is.False);
@@ -99,9 +99,9 @@ namespace Robust.UnitTesting.Shared.Map
             var xformSys = entMan.System<SharedTransformSystem>();
             var uid = entMan.SpawnEntity(null, MapCoordinates.Nullspace);
             var xform = entMan.GetComponent<TransformComponent>(uid);
-            Assert.That(xform.Coordinates.Position, Is.EqualTo(Vector2.Zero));
-            xformSys.SetLocalPosition(uid, Vector2.One);
-            Assert.That(xform.Coordinates.Position, Is.EqualTo(Vector2.Zero));
+            Assert.That(xform.Coordinates.Position, Is.EqualTo(Vector3.Zero));
+            xformSys.SetLocalPosition(uid, new Vector3(Vector2.One, 0f));
+            Assert.That(xform.Coordinates.Position, Is.EqualTo(Vector3.Zero));
         }
 
         [Test]
@@ -110,7 +110,7 @@ namespace Robust.UnitTesting.Shared.Map
             var entityManager = IoCManager.Resolve<IEntityManager>();
             var xformSys = entityManager.System<SharedTransformSystem>();
             var mapEnt = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
-            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(Vector2.Zero, mapId));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(Vector3.Zero, mapId));
 
             Assert.That(xformSys.GetGrid(entityManager.GetComponent<TransformComponent>(mapEnt).Coordinates), Is.Null);
             Assert.That(xformSys.GetGrid(entityManager.GetComponent<TransformComponent>(newEnt).Coordinates), Is.Null);
@@ -127,7 +127,7 @@ namespace Robust.UnitTesting.Shared.Map
             entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             var grid = mapSystem.CreateGridEntity(mapId);
             var gridEnt = grid.Owner;
-            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(gridEnt, Vector2.Zero));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(gridEnt, Vector3.Zero));
 
             // Grids aren't parented to other grids.
             Assert.That(xformSys.GetGrid(entityManager.GetComponent<TransformComponent>(gridEnt).Coordinates), Is.Null);
@@ -141,7 +141,7 @@ namespace Robust.UnitTesting.Shared.Map
             var entityManager = IoCManager.Resolve<IEntityManager>();
             var xformSys = entityManager.System<SharedTransformSystem>();
             var mapEnt = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
-            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(Vector2.Zero, mapId));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new MapCoordinates(Vector3.Zero, mapId));
 
             Assert.That(xformSys.GetMapId(entityManager.GetComponent<TransformComponent>(mapEnt).Coordinates), Is.EqualTo(mapId));
             Assert.That(xformSys.GetMapId(entityManager.GetComponent<TransformComponent>(newEnt).Coordinates), Is.EqualTo(mapId));
@@ -157,7 +157,7 @@ namespace Robust.UnitTesting.Shared.Map
             entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             var grid = mapSystem.CreateGridEntity(mapId);
             var gridEnt = grid.Owner;
-            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(gridEnt, Vector2.Zero));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(gridEnt, Vector3.Zero));
 
             Assert.That(xformSys.GetMapId(entityManager.GetComponent<TransformComponent>(gridEnt).Coordinates), Is.EqualTo(mapId));
             Assert.That(xformSys.GetMapId(entityManager.GetComponent<TransformComponent>(newEnt).Coordinates), Is.EqualTo(mapId));
@@ -173,7 +173,7 @@ namespace Robust.UnitTesting.Shared.Map
             var mapEnt = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             var grid = mapSystem.CreateGridEntity(mapId);
             var gridEnt = grid.Owner;
-            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, Vector2.Zero));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, Vector3.Zero));
 
             Assert.That(entityManager.GetComponent<TransformComponent>(mapEnt).Coordinates.EntityId, Is.EqualTo(mapEnt));
             Assert.That(entityManager.GetComponent<TransformComponent>(gridEnt).Coordinates.EntityId, Is.EqualTo(mapEnt));
@@ -195,7 +195,7 @@ namespace Robust.UnitTesting.Shared.Map
             var mapEnt = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             var grid = mapSystem.CreateGridEntity(mapId);
             var gridEnt = grid.Owner;
-            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, Vector2.Zero));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, Vector3.Zero));
 
             var mapCoords = entityManager.GetComponent<TransformComponent>(mapEnt).Coordinates;
             Assert.That(mapCoords.IsValid(entityManager), Is.EqualTo(true));
@@ -246,15 +246,15 @@ namespace Robust.UnitTesting.Shared.Map
             entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             var grid = mapSystem.CreateGridEntity(mapId);
             var gridEnt = grid.Owner;
-            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, entPos));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, new Vector3(entPos, 0f)));
             var newXform = entityManager.GetComponent<TransformComponent>(newEnt);
 
-            Assert.That(xformSys.ToMapCoordinates(newXform.Coordinates), Is.EqualTo(new MapCoordinates(entPos, mapId)));
+            Assert.That(xformSys.ToMapCoordinates(newXform.Coordinates), Is.EqualTo(new MapCoordinates(new Vector3(entPos, 0f), mapId)));
             Assert.That(xformSys.ToMapCoordinates(newXform.Coordinates).Position, Is.EqualTo(xformSys.ToWorldPosition(newXform.Coordinates)));
 
-            xformSys.SetLocalPosition(gridEnt, entityManager.GetComponent<TransformComponent>(gridEnt).LocalPosition + gridPos);
+            xformSys.SetLocalPosition(gridEnt, entityManager.GetComponent<TransformComponent>(gridEnt).LocalPosition + new Vector3(gridPos, 0f));
 
-            Assert.That(xformSys.ToMapCoordinates(newXform.Coordinates), Is.EqualTo(new MapCoordinates(entPos + gridPos, mapId)));
+            Assert.That(xformSys.ToMapCoordinates(newXform.Coordinates), Is.EqualTo(new MapCoordinates(new Vector3(entPos + gridPos, 0f), mapId)));
             Assert.That(xformSys.ToMapCoordinates(newXform.Coordinates).Position, Is.EqualTo(xformSys.ToWorldPosition(newXform.Coordinates)));
         }
 
@@ -268,33 +268,33 @@ namespace Robust.UnitTesting.Shared.Map
             var mapEnt = entityManager.System<SharedMapSystem>().CreateMap(out var mapId);
             var grid = mapSystem.CreateGridEntity(mapId);
             var gridEnt = grid.Owner;
-            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, Vector2.Zero));
+            var newEnt = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(grid, Vector3.Zero));
             var newEntXform = entityManager.GetComponent<TransformComponent>(newEnt);
 
-            Assert.That(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position, Is.EqualTo(Vector2.Zero));
+            Assert.That(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position, Is.EqualTo(Vector3.Zero));
 
-            xformSys.SetLocalPosition(newEnt, Vector2.One);
+            xformSys.SetLocalPosition(newEnt, new Vector3(Vector2.One, 0f));
 
-            Assert.That(newEntXform.Coordinates.Position, Is.EqualTo(Vector2.One));
-            Assert.That(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position, Is.EqualTo(Vector2.One));
+            Assert.That(newEntXform.Coordinates.Position, Is.EqualTo(new Vector3(Vector2.One, 0f)));
+            Assert.That(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position, Is.EqualTo(new Vector3(Vector2.One, 0f)));
 
-            xformSys.SetLocalPosition(gridEnt, Vector2.One);
+            xformSys.SetLocalPosition(gridEnt, new Vector3(Vector2.One, 0f));
 
-            Assert.That(newEntXform.Coordinates.Position, Is.EqualTo(Vector2.One));
-            Assert.That(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position, Is.EqualTo(new Vector2(2, 2)));
+            Assert.That(newEntXform.Coordinates.Position, Is.EqualTo(new Vector3(Vector2.One, 0f)));
+            Assert.That(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position, Is.EqualTo(new Vector3(new Vector2(2, 2), 0f)));
 
-            var newEntTwo = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(newEnt, Vector2.Zero));
+            var newEntTwo = entityManager.CreateEntityUninitialized(null, new EntityCoordinates(newEnt, Vector3.Zero));
             var newEntTwoXform = entityManager.GetComponent<TransformComponent>(newEntTwo);
 
-            Assert.That(newEntTwoXform.Coordinates.Position, Is.EqualTo(Vector2.Zero));
+            Assert.That(newEntTwoXform.Coordinates.Position, Is.EqualTo(Vector3.Zero));
             Assert.That(xformSys.WithEntityId(newEntTwoXform.Coordinates, mapEnt).Position, Is.EqualTo(xformSys.WithEntityId(newEntXform.Coordinates, mapEnt).Position));
             Assert.That(xformSys.WithEntityId(newEntTwoXform.Coordinates, gridEnt).Position, Is.EqualTo(newEntXform.Coordinates.Position));
 
-            xformSys.SetLocalPosition(newEntTwo, -Vector2.One);
+            xformSys.SetLocalPosition(newEntTwo, new Vector3(-Vector2.One, 0f));
 
-            Assert.That(newEntTwoXform.Coordinates.Position, Is.EqualTo(-Vector2.One));
-            Assert.That(xformSys.WithEntityId(newEntTwoXform.Coordinates, mapEnt).Position, Is.EqualTo(Vector2.One));
-            Assert.That(xformSys.WithEntityId(newEntTwoXform.Coordinates, gridEnt).Position, Is.EqualTo(Vector2.Zero));
+            Assert.That(newEntTwoXform.Coordinates.Position, Is.EqualTo(new Vector3(-Vector2.One, 0f)));
+            Assert.That(xformSys.WithEntityId(newEntTwoXform.Coordinates, mapEnt).Position, Is.EqualTo(new Vector3(Vector2.One, 0f)));
+            Assert.That(xformSys.WithEntityId(newEntTwoXform.Coordinates, gridEnt).Position, Is.EqualTo(Vector3.Zero));
         }
     }
 }

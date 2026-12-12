@@ -63,13 +63,13 @@ internal sealed class DeletionNetworkingTests : RobustIntegrationTest
             var gridComp = mapSys.CreateGridEntity(mapId);
             mapSys.SetTile(gridComp, Vector2i.Zero, new Tile(1));
             grid1 = gridComp.Owner;
-            xformSys.SetLocalPosition(grid1, new Vector2(-2,0));
+            xformSys.SetLocalPosition(grid1, new Vector3(-2,0, 0f));
             grid1Net = sEntMan.GetNetEntity(grid1);
 
             gridComp = mapSys.CreateGridEntity(mapId);
             mapSys.SetTile(gridComp, Vector2i.Zero, new Tile(1));
             grid2 = gridComp.Owner;
-            xformSys.SetLocalPosition(grid2, new Vector2(2,0));
+            xformSys.SetLocalPosition(grid2, new Vector3(2,0, 0f));
             grid2Net = sEntMan.GetNetEntity(grid2);
         });
 
@@ -77,7 +77,7 @@ internal sealed class DeletionNetworkingTests : RobustIntegrationTest
         EntityUid player = default;
         await server.WaitPost(() =>
         {
-            var coords = new EntityCoordinates(grid1, new Vector2(0.5f, 0.5f));
+            var coords = new EntityCoordinates(grid1, new Vector3(0.5f, 0.5f, 0f));
             player = sEntMan.SpawnEntity(null, coords);
             var session = sPlayerMan.Sessions.First();
             server.PlayerMan.SetAttachedEntity(session, player);
@@ -104,7 +104,7 @@ internal sealed class DeletionNetworkingTests : RobustIntegrationTest
         NetEntity childANet = default;
         NetEntity childBNet = default!;
 
-        var coords = new EntityCoordinates(grid2, new Vector2(0.5f, 0.5f));
+        var coords = new EntityCoordinates(grid2, new Vector3(0.5f, 0.5f, 0f));
         await server.WaitPost(() =>
         {
             entA = sEntMan.SpawnEntity(null, coords);

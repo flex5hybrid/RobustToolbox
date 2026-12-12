@@ -54,15 +54,8 @@ public abstract partial class OccluderSystem : ComponentTreeSystem<OccluderTreeC
     // if this ever changes, this will make server move events very expensive.
     protected override bool Recursive => false;
 
-    protected override Box2 ExtractAabb(in ComponentTreeEntry<OccluderComponent> entry)
-    {
-        DebugTools.Assert(entry.Transform.ParentUid == entry.Component.TreeUid);
-        var position = entry.Transform.LocalPosition;
-        return new Box2Rotated(
-            entry.Component.LocalBounds.Translated(position),
-            entry.Transform.LocalRotation,
-            position).CalcBoundingBox();
-    }
+    protected override Box2 ExtractAabb(in ComponentTreeEntry<OccluderComponent> entry, in Matrix3x2 pose, in Matrix3x2 planeToTree)
+        => pose.TransformBox(entry.Component.LocalBounds);
 
     protected override Box2 ExtractAabb(in ComponentTreeEntry<OccluderComponent> entry, Vector2 pos, Angle rot)
         => new Box2Rotated(entry.Component.LocalBounds.Translated(pos), rot, pos).CalcBoundingBox();
@@ -122,11 +115,16 @@ public abstract partial class OccluderSystem : ComponentTreeSystem<OccluderTreeC
         float range,
         TState state,
         Func<Entity<OccluderComponent, TransformComponent>, TState, bool> ignore)
+        => MapSystem.TryGetMap(origin.MapId, out var map) &&
+            InRangeUnoccluded(map.Value, origin, other, range, state, ignore);
+
+    public bool InRangeUnoccluded<TState>(EntityUid plane, MapCoordinates origin, MapCoordinates other, float range,
+        TState state, Func<Entity<OccluderComponent, TransformComponent>, TState, bool> ignore)
     {
-        if (!GetRay(origin, other, range, out var length, out var ray, out var result))
+        if (!GetRay(plane, origin, other, range, out var length, out var ray, out var result))
             return result;
 
-        IntersectRay(_raycastResults, origin.MapId, ray, length);
+        IntersectRay(_raycastResults, origin.MapId, plane, ray, length);
         foreach (var rayResult in _raycastResults)
         {
             if (!_occluderQuery.TryComp(rayResult.HitEntity, out var occluder) ||
@@ -147,11 +145,22 @@ public abstract partial class OccluderSystem : ComponentTreeSystem<OccluderTreeC
     /// </summary>
     /// <param name="ignoreTouching">If true, this will ignore occluders that contain the start or end point.</param>
     public bool InRangeUnoccluded(MapCoordinates origin, MapCoordinates other, float range, bool ignoreTouching)
+        => MapSystem.TryGetMap(origin.MapId, out var map) && InRangeUnoccluded(map.Value, origin, other, range, ignoreTouching);
+
+    /// <summary>Checks two entity-relative points only when they belong to the same planar world.</summary>
+    public bool InRangeUnoccluded(EntityCoordinates origin, EntityCoordinates other, float range, bool ignoreTouching)
     {
-        if (!GetRay(origin, other, range, out var length, out var ray, out var result))
+        var plane = XformSystem.GetPhysicsPlane(origin.EntityId);
+        return plane.IsValid() && plane == XformSystem.GetPhysicsPlane(other.EntityId) &&
+               InRangeUnoccluded(plane, XformSystem.ToMapCoordinates(origin), XformSystem.ToMapCoordinates(other), range, ignoreTouching);
+    }
+
+    public bool InRangeUnoccluded(EntityUid plane, MapCoordinates origin, MapCoordinates other, float range, bool ignoreTouching)
+    {
+        if (!GetRay(plane, origin, other, range, out var length, out var ray, out var result))
             return result;
 
-        IntersectRay(_raycastResults, origin.MapId, ray, length);
+        IntersectRay(_raycastResults, origin.MapId, plane, ray, length);
         foreach (var rayResult in _raycastResults)
         {
             if (!ignoreTouching)
@@ -175,15 +184,21 @@ public abstract partial class OccluderSystem : ComponentTreeSystem<OccluderTreeC
         return true;
     }
 
-    private bool GetRay(MapCoordinates origin, MapCoordinates other, float range, out float length, out Ray ray, out bool result)
+    private bool GetRay(EntityUid plane, MapCoordinates origin, MapCoordinates other, float range, out float length, out Ray ray, out bool result)
     {
         ray = default;
         length = default;
         result = false;
-        if (other.MapId != origin.MapId || other.MapId == MapId.Nullspace)
+        if (other.MapId != origin.MapId || other.MapId == MapId.Nullspace ||
+            !_xformQuery.TryComp(plane, out var planeTransform) || planeTransform.MapID != origin.MapId ||
+            XformSystem.GetPhysicsPlane(plane) != plane)
             return false;
 
-        var dir = other.Position - origin.Position;
+        var frame = XformSystem.GetPhysicsPlaneFrame(plane);
+        if (!frame.TryProjectPoint(origin.Position, out var start) || !frame.TryProjectPoint(other.Position, out var end))
+            return false;
+
+        var dir = end - start;
         length = dir.Length();
         if (MathHelper.CloseTo(length, 0))
         {
@@ -202,26 +217,27 @@ public abstract partial class OccluderSystem : ComponentTreeSystem<OccluderTreeC
             length = MaxRaycastRange;
         }
 
-        ray = new Ray(origin.Position, normalized);
+        ray = new Ray(start, normalized);
         return true;
     }
 
     public bool ContainsPoint(OccluderComponent occluder, TransformComponent xform, Vector2 point)
     {
-        // Broadphase check
-        var (worldPosition, worldRotation) = XformSystem.GetWorldPositionRotation(xform);
-        var worldBounds = new Box2Rotated(
-            occluder.LocalBounds.Translated(worldPosition),
-            worldRotation,
-            worldPosition).CalcBoundingBox();
+        var local = Vector2.Transform(point, XformSystem.GetInvPhysicsPlaneMatrix(xform.Owner));
+        return ContainsLocalPoint(occluder, local);
+    }
 
-        if (!worldBounds.Contains(point))
-            return false;
+    public bool ContainsPoint(OccluderComponent occluder, TransformComponent xform, Vector3 world)
+    {
+        return SpatialMath.TryGetTileSurfacePoint(XformSystem.GetInvWorldMatrix(xform), world, out var local) &&
+               ContainsLocalPoint(occluder, local);
+    }
 
-        // Narrowphase check
+    private bool ContainsLocalPoint(OccluderComponent occluder, Vector2 point)
+    {
         var polygon = new Polygon(occluder.PolygonArray);
-        return polygon.VertexCount >= 3 &&
-               _fixtureSystem.TestPoint(polygon, new Transform(worldPosition, worldRotation), point);
+        return occluder.LocalBounds.Contains(point) && polygon.VertexCount >= 3 &&
+               _fixtureSystem.TestPoint(polygon, Physics.Transform.Empty, point);
     }
 
     private static Box2 CalculateLocalBounds(ReadOnlySpan<Vector2> polygon)

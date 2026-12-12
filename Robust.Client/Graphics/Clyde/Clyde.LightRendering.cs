@@ -9,6 +9,7 @@ using Robust.Client.GameObjects;
 using Robust.Client.ResourceManagement;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Collections;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
@@ -30,6 +31,8 @@ namespace Robust.Client.Graphics.Clyde
 
     internal partial class Clyde
     {
+        private ValueList<(EntityUid Uid, OccluderTreeComponent Comp)> _occluderTrees = new();
+
         // Horizontal width, in pixels, of the shadow maps used to render regular lights.
         private const int ShadowMapSize = 512;
 
@@ -253,12 +256,12 @@ namespace Robust.Client.Graphics.Clyde
                 GL.CullFace(CullFaceMode.Back);
                 CheckGlError();
 
-                DrawOcclusionDepth(eye.Position.Position, _fovRenderTarget.Size.X, maxDist, 0);
+                DrawOcclusionDepth(eye.PlanePosition, _fovRenderTarget.Size.X, maxDist, 0);
 
                 GL.CullFace(CullFaceMode.Front);
                 CheckGlError();
 
-                DrawOcclusionDepth(eye.Position.Position, _fovRenderTarget.Size.X, maxDist, 1);
+                DrawOcclusionDepth(eye.PlanePosition, _fovRenderTarget.Size.X, maxDist, 1);
             }
 
             FinalizeDepthDraw();
@@ -370,10 +373,10 @@ namespace Robust.Client.Graphics.Clyde
             Box2 expandedBounds;
             using (_prof.Group("LightsToRender"))
             {
-                (count, expandedBounds) = GetLightsToRender(mapId, worldBounds, worldAABB);
+                (count, expandedBounds) = GetLightsToRender(mapId, eye.PhysicsPlane ?? _mapSystem.GetMapOrInvalid(mapId), worldBounds, worldAABB);
             }
 
-            UpdateOcclusionGeometry(mapId, expandedBounds, eye.Position.Position);
+            UpdateOcclusionGeometry(mapId, eye.PhysicsPlane ?? _mapSystem.GetMapOrInvalid(mapId), expandedBounds, eye.PlanePosition);
 
             DrawFov(viewport, eye);
 
@@ -589,6 +592,7 @@ namespace Robust.Client.Graphics.Clyde
         private static bool LightQuery(ref (
             Clyde clyde,
             MapId map,
+            EntityUid plane,
             int count,
             int shadowCastingCount,
             EntityQuery<TransformComponent> xforms,
@@ -606,7 +610,7 @@ namespace Robust.Client.Graphics.Clyde
             if (light is not PointLightComponent pointLight)
                 return true;
 
-            var (lightPos, rot) = state.clyde._transformSystem.GetWorldPositionRotation(transform, state.xforms);
+            var (lightPos, rot) = state.clyde._transformSystem.GetPhysicsPlanePose(value.Uid);
             lightPos += rot.RotateVec(light.Offset);
             var circle = new Circle(lightPos, light.Radius);
 
@@ -619,7 +623,7 @@ namespace Robust.Client.Graphics.Clyde
             {
                 // Shadow-casting lights embedded inside an occluder cannot work consistently.
                 // As such we just disable them! If you want light inside an occluder use non-shadow casting lights!
-                if (state.clyde.IsLightEmbeddedInOccluder(state.map, lightPos, state.xforms))
+                if (state.clyde.IsLightEmbeddedInOccluder(state.map, state.plane, lightPos, state.xforms))
                     return true;
 
                 // If the light is a shadow casting light, keep a separate track of that.
@@ -680,17 +684,18 @@ namespace Robust.Client.Graphics.Clyde
 
         private (int count, Box2 expandedBounds) GetLightsToRender(
             MapId map,
+            EntityUid plane,
             in Box2Rotated worldBounds,
             in Box2 worldAABB)
         {
             // Use worldbounds for this one as we only care if the light intersects our actual bounds
             var xforms = _entityManager.GetEntityQuery<TransformComponent>();
-            var state = (this, map, count: 0, shadowCastingCount: 0, xforms, worldAABB);
+            var state = (this, map, plane, count: 0, shadowCastingCount: 0, xforms, worldAABB);
             var lightAabb = worldAABB.Enlarged(_maxLightRadius);
 
-            foreach (var (uid, comp) in _lightTreeSystem.GetIntersectingTrees(map, lightAabb))
+            foreach (var (uid, comp) in _lightTreeSystem.GetIntersectingTrees(map, plane, lightAabb))
             {
-                var bounds = _transformSystem.GetInvWorldMatrix(uid, xforms).TransformBox(worldBounds);
+                var bounds = _transformSystem.GetInvPhysicsPlaneMatrix(uid).TransformBox(worldBounds);
                 comp.Tree.QueryAabb(ref state, LightQuery, bounds);
             }
 
@@ -752,6 +757,7 @@ namespace Robust.Client.Graphics.Clyde
 
         private bool IsLightEmbeddedInOccluder(
             MapId map,
+            EntityUid plane,
             Vector2 lightPosition,
             EntityQuery<TransformComponent> xforms)
         {
@@ -759,10 +765,11 @@ namespace Robust.Client.Graphics.Clyde
             // Do a narrow tree query around the light and only run the expensive polygon TestPoint
             // for occluders whose cached AABB can contain the light.
             var pointBounds = new Box2(lightPosition, lightPosition).Enlarged(SharedOccluderEdgeTolerance);
-
-            foreach (var (treeUid, comp) in _occluderSystem.GetIntersectingTrees(map, pointBounds))
+            _occluderTrees.Clear();
+            _occluderSystem.GetIntersectingTrees(map, plane, pointBounds, ref _occluderTrees);
+            foreach (var (treeUid, comp) in _occluderTrees)
             {
-                var treeBounds = _transformSystem.GetInvWorldMatrix(treeUid, xforms).TransformBox(pointBounds);
+                var treeBounds = _transformSystem.GetInvPhysicsPlaneMatrix(treeUid).TransformBox(pointBounds);
                 var state = new LightEmbeddedOccluderQueryState(
                     _fixtureSystem,
                     _transformSystem,
@@ -786,9 +793,7 @@ namespace Robust.Client.Graphics.Clyde
             if (!occluder.Enabled)
                 return true;
 
-            var (worldPosition, worldRotation) = state.TransformSystem.GetWorldPositionRotation(
-                entry.Transform,
-                state.Xforms);
+            var (worldPosition, worldRotation) = state.TransformSystem.GetPhysicsPlanePose(entry.Uid);
 
             if (!OccluderOverlapsPoint(
                     state.FixtureSystem,
@@ -1001,7 +1006,7 @@ namespace Robust.Client.Graphics.Clyde
                 color = Color.Black;
 
             fovShader.SetUniformMaybe("occludeColor", color);
-            FovSetTransformAndBlit(viewport, eye.Position.Position, fovShader);
+            FovSetTransformAndBlit(viewport, eye.PlanePosition, fovShader);
 
             GL.StencilMask(0x00);
             IsStencilling = false;
@@ -1044,7 +1049,7 @@ namespace Robust.Client.Graphics.Clyde
             CheckGlError();
 
             fovShader.SetUniformMaybe("occludeColor", Color.Black);
-            FovSetTransformAndBlit(viewport, eye.Position.Position, fovShader);
+            FovSetTransformAndBlit(viewport, eye.PlanePosition, fovShader);
 
             if (_hasGLSamplerObjects)
             {
@@ -1073,9 +1078,9 @@ namespace Robust.Client.Graphics.Clyde
             // Bit of an interesting little trick here - need to set things up correctly.
             // 0, 0 in clip-space is the centre of the screen, and 1, 1 is the top-right corner.
             var halfSize = vp.Size / 2.0f;
-            var uZero = vp.LocalToWorld(halfSize).Position;
-            var uX = vp.LocalToWorld(halfSize + (Vector2.UnitX * halfSize.X)).Position - uZero;
-            var uY = vp.LocalToWorld(halfSize - (Vector2.UnitY * halfSize.Y)).Position - uZero;
+            var uZero = vp.Eye!.PlaneFrame.ProjectPoint(vp.LocalToWorld(halfSize).Position);
+            var uX = vp.Eye!.PlaneFrame.ProjectPoint(vp.LocalToWorld(halfSize + Vector2.UnitX * halfSize.X).Position) - uZero;
+            var uY = vp.Eye!.PlaneFrame.ProjectPoint(vp.LocalToWorld(halfSize - Vector2.UnitY * halfSize.Y).Position) - uZero;
 
             // Second modification is that output must be fov-centred (difference-space)
             uZero -= fovCentre;
@@ -1575,7 +1580,7 @@ namespace Robust.Client.Graphics.Clyde
             return new Vector4(a.X, a.Y, b.X, b.Y);
         }
 
-        private void UpdateOcclusionGeometry(MapId map, Box2 expandedBounds, Vector2 eyePosition)
+        private void UpdateOcclusionGeometry(MapId map, EntityUid plane, Box2 expandedBounds, Vector2 eyePosition)
         {
             using var _ = _prof.Group("UpdateOcclusionGeometry");
             using var _p = DebugGroup(nameof(UpdateOcclusionGeometry));
@@ -1598,7 +1603,7 @@ namespace Robust.Client.Graphics.Clyde
             _occluderRenderEdges.Clear();
             _occluderRenderSharedEdges.Clear();
 
-            BuildFrameOccluderGeometry(map, expandedBounds, xforms);
+            BuildFrameOccluderGeometry(map, plane, expandedBounds, xforms);
 
             BuildSharedVertexEdges(
                 boundarySegments,
@@ -1617,6 +1622,7 @@ namespace Robust.Client.Graphics.Clyde
 
         private void BuildFrameOccluderGeometry(
             MapId map,
+            EntityUid plane,
             Box2 expandedBounds,
             EntityQuery<TransformComponent> xforms)
         {
@@ -1688,9 +1694,11 @@ namespace Robust.Client.Graphics.Clyde
                 // Include one tile around the rendered area so shared corners on the edge of the viewport have
                 // complete topology. Visible geometry is filtered back to expandedBounds below.
                 var boundaryBounds = expandedBounds.Enlarged(SharedOccluderNeighbourQueryPadding);
-                foreach (var (uid, comp) in _occluderSystem.GetIntersectingTrees(map, boundaryBounds))
+                _occluderTrees.Clear();
+                _occluderSystem.GetIntersectingTrees(map, plane, boundaryBounds, ref _occluderTrees);
+                foreach (var (uid, comp) in _occluderTrees)
                 {
-                    var treeBounds = _transformSystem.GetInvWorldMatrix(uid, xforms).TransformBox(boundaryBounds);
+                    var treeBounds = _transformSystem.GetInvPhysicsPlaneMatrix(uid).TransformBox(boundaryBounds);
 
                     comp.Tree.QueryAabb((in ComponentTreeEntry<OccluderComponent> entry) =>
                     {
@@ -1702,7 +1710,7 @@ namespace Robust.Client.Graphics.Clyde
                         if (polygon.Length < 3)
                             return true;
 
-                        var worldTransform = _transformSystem.GetWorldMatrix(transform, xforms);
+                        var worldTransform = _transformSystem.GetPhysicsPlaneMatrix(entry.Uid);
 
                         // Build source-dependent corner topology from the cached client-side shared edge mask.
                         AddOccluderBoundaryEdges(

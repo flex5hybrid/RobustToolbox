@@ -94,9 +94,9 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
             var gridComp = mapSys.CreateGridEntity(mapId);
             var grid = gridComp.Owner;
             mapSys.SetTile(grid, gridComp, Vector2i.Zero, new Tile(1));
-            _gridCoords = new EntityCoordinates(grid, .5f, .5f);
-            _gridCoords2 = new EntityCoordinates(grid, .5f, .6f);
-            _mapCoords = new EntityCoordinates(map, 100, 100);
+            _gridCoords = new EntityCoordinates(grid, .5f, .5f, 0f);
+            _gridCoords2 = new EntityCoordinates(grid, .5f, .6f, 0f);
+            _mapCoords = new EntityCoordinates(map, 100, 100, 0f);
 
             var playerUid = _entMan.SpawnEntity(null, _mapCoords);
 
@@ -233,7 +233,7 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
     }
 
     [Benchmark]
-    public Vector2 GetWorldPos()
+    public Vector3 GetWorldPos()
     {
         return _transform.GetWorldPosition(_childXform);
     }

@@ -61,7 +61,7 @@ internal sealed class AlwaysPushSerializationTest : RobustIntegrationTest
         await server.WaitPost(() =>
         {
             server.System<SharedMapSystem>().CreateMap(out mapId);
-            var coords = new MapCoordinates(0, 0, mapId);
+            var coords = new MapCoordinates(0, 0, 0f, mapId);
             var parent1Uid = entMan.Spawn("TestEntityCompositionParent", coords);
             var parent2Uid = entMan.Spawn("TestEntityCompositionParent", coords);
             var parent3Uid = entMan.Spawn("TestEntityCompositionParent", coords);

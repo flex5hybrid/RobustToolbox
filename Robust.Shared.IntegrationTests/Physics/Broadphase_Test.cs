@@ -34,7 +34,7 @@ internal sealed class Broadphase_Test
 
         var (mapEnt, mapId) = sim.CreateMap();
 
-        var dynamicEnt = entManager.SpawnAtPosition(null, new EntityCoordinates(mapEnt, Vector2.Zero));
+        var dynamicEnt = entManager.SpawnAtPosition(null, new EntityCoordinates(mapEnt, Vector3.Zero));
         var dynamicBody = entManager.AddComponent<PhysicsComponent>(dynamicEnt);
         physicsSystem.SetBodyType(dynamicEnt, BodyType.Dynamic, body: dynamicBody);
 
@@ -49,7 +49,7 @@ internal sealed class Broadphase_Test
         // Clear move buffer
         entManager.System<SharedBroadphaseSystem>().FindNewContacts();
 
-        var staticEnt = entManager.SpawnAtPosition(null, new EntityCoordinates(mapEnt, Vector2.Zero));
+        var staticEnt = entManager.SpawnAtPosition(null, new EntityCoordinates(mapEnt, Vector3.Zero));
         var staticBody = entManager.AddComponent<PhysicsComponent>(staticEnt);
         physicsSystem.SetBodyType(staticEnt, BodyType.Static, body: staticBody);
 
@@ -87,14 +87,14 @@ internal sealed class Broadphase_Test
         Assert.That(entManager.HasComponent<BroadphaseComponent>(grid));
         var broadphase = entManager.GetComponent<BroadphaseComponent>(grid);
 
-        var ent = entManager.SpawnEntity(null, new EntityCoordinates(grid, new Vector2(0.5f, 0.5f)));
+        var ent = entManager.SpawnEntity(null, new EntityCoordinates(grid, new Vector3(0.5f, 0.5f, 0f)));
         var xform = entManager.GetComponent<TransformComponent>(ent);
         Assert.That(broadphase.SundriesTree, Does.Contain(ent));
 
         var broadphaseData = xform.Broadphase;
         Assert.That(broadphaseData!.Value.Uid, Is.EqualTo(grid.Owner));
 
-        xformSys.SetCoordinates(ent, new EntityCoordinates(mapEnt, Vector2.One));
+        xformSys.SetCoordinates(ent, new EntityCoordinates(mapEnt, new Vector3(Vector2.One, 0f)));
         Assert.That(broadphase.SundriesTree, Does.Not.Contain(ent));
 
         Assert.That(entManager.GetComponent<BroadphaseComponent>(mapEnt).SundriesTree, Does.Contain(ent));
@@ -123,7 +123,7 @@ internal sealed class Broadphase_Test
         Assert.That(entManager.HasComponent<BroadphaseComponent>(gridUid));
         var broadphase = entManager.GetComponent<BroadphaseComponent>(gridUid);
 
-        var ent = entManager.SpawnEntity(null, new EntityCoordinates(gridUid, new Vector2(0.5f, 0.5f)));
+        var ent = entManager.SpawnEntity(null, new EntityCoordinates(gridUid, new Vector3(0.5f, 0.5f, 0f)));
         var physics = entManager.AddComponent<PhysicsComponent>(ent);
         var xform = entManager.GetComponent<TransformComponent>(ent);
 
@@ -145,7 +145,7 @@ internal sealed class Broadphase_Test
         Assert.That(broadphase.StaticTree.GetProxy(fixture.Proxies[0].ProxyId)!.Equals(fixture.Proxies[0]));
 
         // Now check we go to the map's tree correctly.
-        xformSys.SetCoordinates(ent, new EntityCoordinates(mapEnt, Vector2.One));
+        xformSys.SetCoordinates(ent, new EntityCoordinates(mapEnt, new Vector3(Vector2.One, 0f)));
         Assert.That(entManager.GetComponent<BroadphaseComponent>(mapEnt).StaticTree.GetProxy(fixture.Proxies[0].ProxyId)!.Equals(fixture.Proxies[0]));
         Assert.That(xform.Broadphase!.Value.Uid.Equals(mapEnt));
     }
@@ -176,7 +176,7 @@ internal sealed class Broadphase_Test
         Assert.That(mapBroadphase1.DynamicTree.Count, Is.EqualTo(0));
 #pragma warning restore NUnit2046
 
-        xformSys.SetCoordinates(grid, new EntityCoordinates(map1, Vector2.One));
+        xformSys.SetCoordinates(grid, new EntityCoordinates(map1, new Vector3(Vector2.One, 0f)));
         entManager.TickUpdate(0.016f, false);
 #pragma warning disable NUnit2046
         Assert.That(mapBroadphase2.DynamicTree.Count, Is.EqualTo(0));
@@ -205,13 +205,13 @@ internal sealed class Broadphase_Test
 
         Assert.That(entManager.EntityQuery<BroadphaseComponent>(true).Count(), Is.EqualTo(2));
 
-        var parent = entManager.SpawnEntity(null, new EntityCoordinates(grid, new Vector2(0.5f, 0.5f)));
+        var parent = entManager.SpawnEntity(null, new EntityCoordinates(grid, new Vector3(0.5f, 0.5f, 0f)));
 
-        var child1 = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector2.Zero));
+        var child1 = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector3.Zero));
         var child1Xform = entManager.GetComponent<TransformComponent>(child1);
 
         // Have a non-collidable child and check it doesn't get added too.
-        var child2 = entManager.SpawnEntity(null, new EntityCoordinates(child1, Vector2.Zero));
+        var child2 = entManager.SpawnEntity(null, new EntityCoordinates(child1, Vector3.Zero));
         var child2Xform = entManager.GetComponent<TransformComponent>(child2);
         var child2Body = entManager.AddComponent<PhysicsComponent>(child2);
         physicsSystem.SetCanCollide(child2, false, body: child2Body);
@@ -246,15 +246,15 @@ internal sealed class Broadphase_Test
         var grid = mapSys.CreateGridEntity(mapId);
         var gridUid = grid.Owner;
         mapSys.SetTile(grid, Vector2i.Zero, new Tile(1));
-        xforms.SetCoordinates(gridUid, new EntityCoordinates(map, new Vector2(10f, 10f)));
-        xforms.SetLocalRotation(gridUid, Angle.FromDegrees(90));
+        xforms.SetCoordinates(gridUid, new EntityCoordinates(map, new Vector3(10f, 10f, 0f)));
+        xforms.SetLocalRotation(gridUid, SpatialMath.FromYaw(Angle.FromDegrees(90)));
 
         var gridBroadphase = entManager.GetComponent<BroadphaseComponent>(gridUid);
         var broadphaseData = new BroadphaseData(gridUid, false, false);
 
-        var parent = entManager.SpawnEntity(null, new EntityCoordinates(gridUid, new Vector2(0.5f, 0.5f)));
-        var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, new Vector2(0.2f, 0f)));
-        var collidableChild = entManager.SpawnEntity(null, new EntityCoordinates(child, new Vector2(0.1f, 0f)));
+        var parent = entManager.SpawnEntity(null, new EntityCoordinates(gridUid, new Vector3(0.5f, 0.5f, 0f)));
+        var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, new Vector3(0.2f, 0f, 0f)));
+        var collidableChild = entManager.SpawnEntity(null, new EntityCoordinates(child, new Vector3(0.1f, 0f, 0f)));
         var parentXform = entManager.GetComponent<TransformComponent>(parent);
         var childXform = entManager.GetComponent<TransformComponent>(child);
         var collidableXform = entManager.GetComponent<TransformComponent>(collidableChild);
@@ -299,13 +299,13 @@ internal sealed class Broadphase_Test
         var childWorld = xforms.GetWorldPosition(child);
         var collidableWorld = xforms.GetWorldPosition(collidableChild);
 
-        var found = lookup.GetEntitiesIntersecting(mapId, Box2.CenteredAround(parentWorld, Vector2.One));
+        var found = lookup.GetEntitiesIntersecting(mapId, Box2.CenteredAround(new Vector2(parentWorld.X, parentWorld.Y), Vector2.One));
         Assert.That(found, Does.Contain(parent));
 
-        found = lookup.GetEntitiesIntersecting(mapId, Box2.CenteredAround(childWorld, Vector2.One));
+        found = lookup.GetEntitiesIntersecting(mapId, Box2.CenteredAround(new Vector2(childWorld.X, childWorld.Y), Vector2.One));
         Assert.That(found, Does.Contain(child));
 
-        found = lookup.GetEntitiesIntersecting(mapId, Box2.CenteredAround(collidableWorld, Vector2.One));
+        found = lookup.GetEntitiesIntersecting(mapId, Box2.CenteredAround(new Vector2(collidableWorld.X, collidableWorld.Y), Vector2.One));
         Assert.That(found, Does.Contain(collidableChild));
     }
 
@@ -337,15 +337,15 @@ internal sealed class Broadphase_Test
         var gridA = gridAComp.Owner;
         var gridB = gridBComp.Owner;
         var gridC = gridCComp.Owner;
-        xforms.SetLocalPosition(gridC, new Vector2(10, 10));
+        xforms.SetLocalPosition(gridC, new Vector3(10, 10, 0f));
         mapSys.SetTile(gridAComp, Vector2i.Zero, new Tile(1));
         mapSys.SetTile(gridBComp, Vector2i.Zero, new Tile(1));
         mapSys.SetTile(gridCComp, Vector2i.Zero, new Tile(1));
 
         // set up test entities
-        var parent = entManager.SpawnEntity(null, new EntityCoordinates(mapA, new Vector2(200,200)));
+        var parent = entManager.SpawnEntity(null, new EntityCoordinates(mapA, new Vector3(200,200, 0f)));
         var parentXform = entManager.GetComponent<TransformComponent>(parent);
-        var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector2.Zero));
+        var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector3.Zero));
         var childXform = entManager.GetComponent<TransformComponent>(child);
         var childBody = entManager.AddComponent<PhysicsComponent>(child);
         var childFixtures = entManager.GetComponent<FixturesComponent>(child);
@@ -381,7 +381,7 @@ internal sealed class Broadphase_Test
         // - grid to map without a map change
 
         // Move to map B (map to map with a map change)
-        xforms.SetCoordinates(parent, new EntityCoordinates(mapB, new Vector2(100, 100)));
+        xforms.SetCoordinates(parent, new EntityCoordinates(mapB, new Vector3(100, 100, 0f)));
         AssertMap(mapB, mapA, new Vector2(100, 100));
 
         // Move to gridA on mapA (map to grid with a map change)
@@ -407,7 +407,7 @@ internal sealed class Broadphase_Test
         AssertGrid(gridB, mapB, mapA, Vector2.Zero);
 
         // move to mapA (grid to map with a map change)
-        xforms.SetCoordinates(parent, new EntityCoordinates(mapA, new Vector2(200, 200)));
+        xforms.SetCoordinates(parent, new EntityCoordinates(mapA, new Vector3(200, 200, 0f)));
         AssertMap(mapA, mapB, new Vector2(200, 200));
 
         // move to gridA on mapA (map to grid without a map change)
@@ -419,7 +419,7 @@ internal sealed class Broadphase_Test
         AssertGrid(gridC, mapA, mapB, new Vector2(10, 10));
 
         // move to gridC on mapA (grid to map without a map change)
-        xforms.SetCoordinates(parent, new EntityCoordinates(mapA, new Vector2(50, 50)));
+        xforms.SetCoordinates(parent, new EntityCoordinates(mapA, new Vector3(50, 50, 0f)));
         AssertMap(mapA, mapB, new Vector2(50, 50));
 
         // Finally, we check if the broadphase updates if the whole grid moves, instead of just the entity
@@ -428,7 +428,7 @@ internal sealed class Broadphase_Test
         AssertGrid(gridC, mapA, mapB, new Vector2(10, 10));
 
         // then move the grid to a new map:
-        xforms.SetCoordinates(gridC, new EntityCoordinates(mapB, new Vector2(200,200)));
+        xforms.SetCoordinates(gridC, new EntityCoordinates(mapB, new Vector3(200,200, 0f)));
         // Asserting child pos NOT gridC pos.
         AssertGrid(gridC, mapB, mapA, new Vector2(10, 10));
     }
@@ -452,11 +452,11 @@ internal sealed class Broadphase_Test
 
         Assert.That(entManager.EntityQuery<BroadphaseComponent>(true).Count(), Is.EqualTo(1));
 
-        var parent = entManager.SpawnEntity(null, new MapCoordinates(Vector2.Zero, mapId));
+        var parent = entManager.SpawnEntity(null, new MapCoordinates(Vector3.Zero, mapId));
         var parentXform = entManager.GetComponent<TransformComponent>(parent);
         entManager.AddComponent<PhysicsComponent>(parent);
 
-        var child1 = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector2.Zero));
+        var child1 = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector3.Zero));
         var child1Xform = entManager.GetComponent<TransformComponent>(child1);
         var child1Body = entManager.AddComponent<PhysicsComponent>(child1);
 
@@ -467,7 +467,7 @@ internal sealed class Broadphase_Test
         Assert.That(child1Body.CanCollide);
 
         // Have a non-collidable child and check it doesn't get added too.
-        var child2 = entManager.SpawnEntity(null, new EntityCoordinates(child1, Vector2.Zero));
+        var child2 = entManager.SpawnEntity(null, new EntityCoordinates(child1, Vector3.Zero));
         var child2Xform = entManager.GetComponent<TransformComponent>(child2);
         var child2Body = entManager.AddComponent<PhysicsComponent>(child2);
         physSystem.SetCanCollide(child2, false, body: child2Body);

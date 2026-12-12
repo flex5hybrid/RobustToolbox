@@ -30,13 +30,12 @@ public abstract partial class SharedLightTreeSystem : ComponentTreeSystem<LightT
         return new Box2(pos - radiusVec, pos + radiusVec);
     }
 
-    protected override Box2 ExtractAabb(in ComponentTreeEntry<SharedPointLightComponent> entry)
+    protected override Box2 ExtractAabb(in ComponentTreeEntry<SharedPointLightComponent> entry, in Matrix3x2 pose, in Matrix3x2 planeToTree)
     {
-        if (entry.Component.TreeUid == null)
-            return default;
-
-        var pos = XformSystem.GetRelativePosition(entry.Transform, entry.Component.TreeUid.Value);
-        return ExtractAabb(in entry, pos, default);
+        var center = Vector2.Transform(entry.Component.Offset, pose);
+        var radius = Math.Min(entry.Component.Radius, _cfg.GetCVar(CVars.MaxLightRadius));
+        var extent = planeToTree.TransformCircleExtents(radius);
+        return new Box2(center - extent, center + extent);
     }
     #endregion
 }

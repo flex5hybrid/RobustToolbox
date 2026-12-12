@@ -1,3 +1,5 @@
+using System.Numerics;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Robust.Shared.Collections;
@@ -38,16 +40,22 @@ public partial interface IEntityManager
     /// </summary>
     EntityUid Spawn(string? protoName, MapCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default!);
 
+    EntityUid Spawn(string? protoName, MapCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null);
+
     /// <summary>
     /// Spawns an entity and then parents it to the entity that the given entity coordinates are relative to.
     /// </summary>
     EntityUid SpawnAttachedTo(string? protoName, EntityCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default);
+
+    EntityUid SpawnAttachedTo(string? protoName, EntityCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null);
 
     /// <summary>
     /// Resolves the given entity coordinates into world coordinates and spawns an entity at that location. The
     /// entity will either be parented to the map or a grid.
     /// </summary>
     EntityUid SpawnAtPosition(string? protoName, EntityCoordinates coordinates, ComponentRegistry? overrides = null);
+
+    EntityUid SpawnAtPosition(string? protoName, EntityCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null);
 
     /// <summary>
     /// Attempt to spawn an entity and insert it into a container. If the insertion fails, the entity gets deleted.

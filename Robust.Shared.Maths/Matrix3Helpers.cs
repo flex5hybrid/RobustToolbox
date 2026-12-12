@@ -7,6 +7,26 @@ namespace Robust.Shared.Maths;
 
 public static class Matrix3Helpers
 {
+    /// <summary>Half extents of the axis-aligned bounds of a transformed circle.</summary>
+    public static Vector2 TransformCircleExtents(this Matrix3x2 transform, float radius)
+        => radius * new Vector2(new Vector2(transform.M11, transform.M21).Length(),
+            new Vector2(transform.M12, transform.M22).Length());
+
+    /// <summary>Transforms a displacement without translation, returning a unit direction and distance.</summary>
+    public static bool TryTransformDisplacement(this Matrix3x2 transform, Vector2 displacement,
+        out Vector2 direction, out float distance)
+    {
+        direction = Vector2.TransformNormal(displacement, transform);
+        distance = direction.Length();
+        if (distance == 0 || !float.IsFinite(distance))
+        {
+            direction = Vector2.Zero;
+            return false;
+        }
+        direction /= distance;
+        return true;
+    }
+
     public static bool EqualsApprox(this Matrix3x2 a, Matrix3x2 b, float tolerance = 1e-6f)
     {
         return

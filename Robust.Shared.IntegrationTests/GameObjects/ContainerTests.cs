@@ -61,7 +61,7 @@ namespace Robust.UnitTesting.Shared.GameObjects
              await server.WaitAssertion(() =>
              {
                  sEntManager.System<SharedMapSystem>().CreateMap(out mapId);
-                 mapPos = new MapCoordinates(new Vector2(0, 0), mapId);
+                 mapPos = new MapCoordinates(new Vector3(0, 0, 0f), mapId);
 
                  entityUid = sEntManager.SpawnEntity(null, mapPos);
                  sMetadataSys.SetEntityName(entityUid, "Container");
@@ -192,7 +192,7 @@ namespace Robust.UnitTesting.Shared.GameObjects
              await server.WaitAssertion(() =>
              {
                  sEntManager.System<SharedMapSystem>().CreateMap(out mapId);
-                 mapPos = new MapCoordinates(new Vector2(0, 0), mapId);
+                 mapPos = new MapCoordinates(new Vector3(0, 0, 0f), mapId);
 
                  sEntityUid = sEntManager.SpawnEntity(null, mapPos);
                  sMetadataSys.SetEntityName(sEntityUid, "Container");
@@ -309,10 +309,10 @@ namespace Robust.UnitTesting.Shared.GameObjects
                 sEntManager.System<SharedMapSystem>().CreateMap(out var mapIdOne);
                 Assert.That(mapSys.IsInitialized(mapIdOne), Is.True);
 
-                var containerEnt = sEntManager.SpawnEntity(null, new MapCoordinates(1, 1, mapIdOne));
+                var containerEnt = sEntManager.SpawnEntity(null, new MapCoordinates(1, 1, 0f, mapIdOne));
                 sMetadataSys.SetEntityName(containerEnt, "ContainerEnt");
 
-                var containeeEnt = sEntManager.SpawnEntity(null, new MapCoordinates(2, 2, mapIdOne));
+                var containeeEnt = sEntManager.SpawnEntity(null, new MapCoordinates(2, 2, 0f, mapIdOne));
                 sMetadataSys.SetEntityName(containeeEnt, "ContaineeEnt");
 
                 var container = sContainerSys.MakeContainer<Container>(containerEnt, "testContainer");

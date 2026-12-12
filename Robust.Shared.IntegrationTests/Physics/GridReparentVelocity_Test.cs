@@ -90,7 +90,7 @@ internal sealed class GridReparentVelocity_Test
     public void TestLinearVelocityOnlyMoveOffGrid()
     {
         // Spawn our test object in the middle of the grid, ensure it has no damping.
-        _objUid = SetupTestObject(new EntityCoordinates(_gridUid, 0.5f, 0.5f));
+        _objUid = SetupTestObject(new EntityCoordinates(_gridUid, 0.5f, 0.5f, 0f));
 
         Assert.Multiple(() =>
         {
@@ -118,7 +118,7 @@ internal sealed class GridReparentVelocity_Test
     public void TestLinearVelocityOnlyMoveOntoGrid()
     {
         // Spawn our test object 1 m off of the middle of the grid in both directions.
-        _objUid = SetupTestObject(new EntityCoordinates(_mapUid, 1.5f, 1.5f));
+        _objUid = SetupTestObject(new EntityCoordinates(_mapUid, 1.5f, 1.5f, 0f));
 
         Assert.Multiple(() =>
         {
@@ -146,7 +146,7 @@ internal sealed class GridReparentVelocity_Test
     public void TestLinearAndAngularVelocityMoveOffGrid()
     {
         // Spawn our test object in the middle of the grid.
-        _objUid = SetupTestObject(new EntityCoordinates(_gridUid, 0.5f, 0.5f));
+        _objUid = SetupTestObject(new EntityCoordinates(_gridUid, 0.5f, 0.5f, 0f));
 
         Assert.Multiple(() =>
         {
@@ -179,7 +179,7 @@ internal sealed class GridReparentVelocity_Test
     public void TestLinearAndAngularVelocityMoveOntoGrid()
     {
         // Spawn our test object 1 m off of the middle of the grid in both directions.
-        _objUid = SetupTestObject(new EntityCoordinates(_mapUid, 1.5f, 1.5f));
+        _objUid = SetupTestObject(new EntityCoordinates(_mapUid, 1.5f, 1.5f, 0f));
 
         Assert.Multiple(() =>
         {

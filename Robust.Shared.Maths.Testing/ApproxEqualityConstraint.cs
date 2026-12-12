@@ -42,6 +42,22 @@ namespace Robust.UnitTesting
                     return new ConstraintResult(this, actual, MathHelper.CloseToPercent(d1, d2));
                 }
 
+                if (Expected is Quaternion q && actual is Quaternion qa)
+                    return new ConstraintResult(this, actual, q.EqualsApprox(qa, (float)(Tolerance ?? 0.000001)));
+
+                if (Expected is Vector3 v && actual is Vector3 va)
+                    return new ConstraintResult(this, actual, v.EqualsApprox(va, (float)(Tolerance ?? 0.00001)));
+
+                if (Expected is Matrix4x4 mat && actual is Matrix4x4 other)
+                {
+                    for (var i = 0; i < 4; i++)
+                    for (var j = 0; j < 4; j++)
+                        if (!(System.MathF.Abs(mat[i, j] - other[i, j]) <= (Tolerance ?? 0.00001)))
+                            return new ConstraintResult(this, actual, false);
+
+                    return new ConstraintResult(this, actual, true);
+                }
+
                 if (Expected is Vector2 exp && actual is Vector2 act)
                 {
                     if (Tolerance != null)

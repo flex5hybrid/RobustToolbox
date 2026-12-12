@@ -247,7 +247,7 @@ internal sealed class GridSplit_Tests
         var splitTile = new Vector2i(1000, 0);
         var removedTile = new Vector2i(1001, 0);
         var retainedTile = new Vector2i(1002, 0);
-        var splitTileWorldPos = oldGridPos + splitTile;
+        var splitTileWorldPos = oldGridPos + new Vector3((Vector2)splitTile, 0f);
 
         mapSystem.SetTile(gridEnt, splitTile, new Tile(1));
         mapSystem.SetTile(gridEnt, removedTile, new Tile(1));
@@ -265,7 +265,7 @@ internal sealed class GridSplit_Tests
         {
             Assert.That(newGridTiles, Has.Length.EqualTo(1));
             Assert.That(newGridTiles[0].GridIndices, Is.EqualTo(Vector2i.Zero));
-            Assert.That(Vector2.Distance(xformSystem.GetWorldPosition(newGridXform), splitTileWorldPos), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(xformSystem.GetWorldPosition(newGridXform), splitTileWorldPos), Is.LessThan(0.001f));
             Assert.That(newGridBody.LocalCenter.Length(), Is.LessThan(2f));
         });
 
@@ -346,9 +346,9 @@ internal sealed class GridSplit_Tests
 
         Assert.That(mapSystem.GetAllGrids(mapId).Count(), Is.EqualTo(1));
 
-        var dummy = entManager.SpawnEntity(null, new EntityCoordinates(gridEnt, new Vector2(3.5f, 0.5f)));
+        var dummy = entManager.SpawnEntity(null, new EntityCoordinates(gridEnt, new Vector3(3.5f, 0.5f, 0f)));
         var dummyXform = entManager.GetComponent<TransformComponent>(dummy);
-        var anchored = entManager.SpawnEntity(null, new EntityCoordinates(gridEnt, new Vector2(3.5f, 0.5f)));
+        var anchored = entManager.SpawnEntity(null, new EntityCoordinates(gridEnt, new Vector3(3.5f, 0.5f, 0f)));
         var anchoredXform = entManager.GetComponent<TransformComponent>(anchored);
 
         transformSystem.AnchorEntity((anchored, anchoredXform), gridEnt);

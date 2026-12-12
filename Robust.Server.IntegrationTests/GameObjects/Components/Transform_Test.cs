@@ -38,7 +38,7 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
         private MapId MapB;
         private Entity<MapGridComponent> GridB;
 
-        private static readonly EntityCoordinates InitialPos = new(EntityUid.FirstUid, new Vector2(0, 0));
+        private static readonly EntityCoordinates InitialPos = new(EntityUid.FirstUid, new Vector3(0, 0, 0f));
 
         [OneTimeSetUp]
         public void Setup()
@@ -82,8 +82,8 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var childTrans = EntityManager.GetComponent<TransformComponent>(child);
 
             // that are not on the same map
-            XformSystem.SetCoordinates(parent, parentTrans, new EntityCoordinates(GridA, new Vector2(5, 5)));
-            XformSystem.SetCoordinates(child, childTrans, new EntityCoordinates(GridB, new Vector2(4, 4)));
+            XformSystem.SetCoordinates(parent, parentTrans, new EntityCoordinates(GridA, new Vector3(5, 5, 0f)));
+            XformSystem.SetCoordinates(child, childTrans, new EntityCoordinates(GridB, new Vector3(4, 4, 0f)));
 
             // if they are parented, the child keeps its world position, but moves to the parents map
             XformSystem.SetParent(child, childTrans, parent, parentXform: parentTrans);
@@ -92,15 +92,15 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             {
                 Assert.That(childTrans.MapID, NUnit.Framework.Is.EqualTo(parentTrans.MapID));
                 Assert.That(childTrans.GridUid, NUnit.Framework.Is.EqualTo(parentTrans.GridUid));
-                Assert.That(childTrans.Coordinates, NUnit.Framework.Is.EqualTo(new EntityCoordinates(parent, new Vector2(-1, -1))));
-                Assert.That(XformSystem.GetWorldPosition(childTrans), NUnit.Framework.Is.EqualTo(new Vector2(4, 4)));
+                Assert.That(childTrans.Coordinates, NUnit.Framework.Is.EqualTo(new EntityCoordinates(parent, new Vector3(-1, -1, 0f))));
+                Assert.That(XformSystem.GetWorldPosition(childTrans), NUnit.Framework.Is.EqualTo(new Vector3(new Vector2(4, 4), 0f)));
             });
 
             // move the parent, and the child should move with it
-            XformSystem.SetLocalPosition(child, new Vector2(6, 6), childTrans);
-            XformSystem.SetWorldPosition(parent, new Vector2(-8, -8));
+            XformSystem.SetLocalPosition(child, new Vector3(6, 6, 0f), childTrans);
+            XformSystem.SetWorldPosition(parent, new Vector3(-8, -8, 0f));
 
-            Assert.That(XformSystem.GetWorldPosition(childTrans), NUnit.Framework.Is.EqualTo(new Vector2(-2, -2)));
+            Assert.That(XformSystem.GetWorldPosition(childTrans), NUnit.Framework.Is.EqualTo(new Vector3(new Vector2(-2, -2), 0f)));
 
             // if we detach parent, the child should be left where it was, still relative to parents grid
             var oldLpos = new Vector2(-2, -2);
@@ -112,7 +112,7 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
 
             Assert.Multiple(() =>
             {
-                Assert.That(childTrans.Coordinates.Position, NUnit.Framework.Is.EqualTo(oldLpos));
+                Assert.That(childTrans.Coordinates.Position, NUnit.Framework.Is.EqualTo(new Vector3(oldLpos, 0f)));
                 Assert.That(XformSystem.GetWorldPosition(childTrans), NUnit.Framework.Is.EqualTo(oldWpos));
             });
         }
@@ -128,8 +128,8 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var child = EntityManager.SpawnEntity(null, InitialPos);
             var parentTrans = EntityManager.GetComponent<TransformComponent>(parent);
             var childTrans = EntityManager.GetComponent<TransformComponent>(child);
-            XformSystem.SetWorldPosition(parent, new Vector2(5, 5));
-            XformSystem.SetWorldPosition(child, new Vector2(6, 6));
+            XformSystem.SetWorldPosition(parent, new Vector3(5, 5, 0f));
+            XformSystem.SetWorldPosition(child, new Vector3(6, 6, 0f));
 
             // Act
             var oldWpos = XformSystem.GetWorldPosition(childTrans);
@@ -153,9 +153,9 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var parentTrans = EntityManager.GetComponent<TransformComponent>(parent);
             var childOneTrans = EntityManager.GetComponent<TransformComponent>(childOne);
             var childTwoTrans = EntityManager.GetComponent<TransformComponent>(childTwo);
-            XformSystem.SetWorldPosition(parent, new Vector2(1, 1));
-            XformSystem.SetWorldPosition(childOne, new Vector2(2, 2));
-            XformSystem.SetWorldPosition(childTwo, new Vector2(3, 3));
+            XformSystem.SetWorldPosition(parent, new Vector3(1, 1, 0f));
+            XformSystem.SetWorldPosition(childOne, new Vector3(2, 2, 0f));
+            XformSystem.SetWorldPosition(childTwo, new Vector3(3, 3, 0f));
 
             // Act
             var oldWpos = XformSystem.GetWorldPosition(childOneTrans);
@@ -185,12 +185,12 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var child = EntityManager.SpawnEntity(null, InitialPos);
             var parentTrans = EntityManager.GetComponent<TransformComponent>(parent);
             var childTrans = EntityManager.GetComponent<TransformComponent>(child);
-            XformSystem.SetWorldPosition(parent, new Vector2(0, 0));
-            XformSystem.SetWorldPosition(child, new Vector2(2, 0));
+            XformSystem.SetWorldPosition(parent, new Vector3(0, 0, 0f));
+            XformSystem.SetWorldPosition(child, new Vector3(2, 0, 0f));
             XformSystem.SetParent(child, childTrans, parent, parentXform: parentTrans);
 
             //Act
-            XformSystem.SetLocalRotationNoLerp(parent, new Angle(MathHelper.Pi / 2), parentTrans);
+            XformSystem.SetLocalRotationNoLerp(parent, SpatialMath.FromYaw(new Angle(MathHelper.Pi / 2)), parentTrans);
 
             //Assert
             var result = XformSystem.GetWorldPosition(childTrans);
@@ -212,12 +212,12 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var child = EntityManager.SpawnEntity(null, InitialPos);
             var parentTrans = EntityManager.GetComponent<TransformComponent>(parent);
             var childTrans = EntityManager.GetComponent<TransformComponent>(child);
-            XformSystem.SetWorldPosition(parent, new Vector2(1, 1));
-            XformSystem.SetWorldPosition(child, new Vector2(2, 1));
+            XformSystem.SetWorldPosition(parent, new Vector3(1, 1, 0f));
+            XformSystem.SetWorldPosition(child, new Vector3(2, 1, 0f));
             XformSystem.SetParent(child, childTrans, parent, parentXform: parentTrans);
 
             //Act
-            XformSystem.SetLocalRotationNoLerp(parent, new Angle(MathHelper.Pi / 2), parentTrans);
+            XformSystem.SetLocalRotationNoLerp(parent, SpatialMath.FromYaw(new Angle(MathHelper.Pi / 2)), parentTrans);
 
             //Assert
             var result = XformSystem.GetWorldPosition(childTrans);
@@ -245,17 +245,17 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var node3Trans = EntityManager.GetComponent<TransformComponent>(node3);
             var node4Trans = EntityManager.GetComponent<TransformComponent>(node4);
 
-            XformSystem.SetWorldPosition(node1, new Vector2(0, 0));
-            XformSystem.SetWorldPosition(node2, new Vector2(1, 1));
-            XformSystem.SetWorldPosition(node3, new Vector2(2, 2));
-            XformSystem.SetWorldPosition(node4, new Vector2(0, 2));
+            XformSystem.SetWorldPosition(node1, new Vector3(0, 0, 0f));
+            XformSystem.SetWorldPosition(node2, new Vector3(1, 1, 0f));
+            XformSystem.SetWorldPosition(node3, new Vector3(2, 2, 0f));
+            XformSystem.SetWorldPosition(node4, new Vector3(0, 2, 0f));
 
             XformSystem.SetParent(node2, node2Trans, node1, parentXform: node1Trans);
             XformSystem.SetParent(node3, node3Trans, node2, parentXform: node2Trans);
             XformSystem.SetParent(node4, node4Trans, node3, parentXform: node3Trans);
 
             //Act
-            XformSystem.SetLocalRotationNoLerp(node1, new Angle(MathHelper.Pi / 2), node1Trans);
+            XformSystem.SetLocalRotationNoLerp(node1, SpatialMath.FromYaw(new Angle(MathHelper.Pi / 2)), node1Trans);
 
             //Assert
             var result = XformSystem.GetWorldPosition(node4Trans);
@@ -282,9 +282,9 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var node2Trans = EntityManager.GetComponent<TransformComponent>(node2);
             var node3Trans = EntityManager.GetComponent<TransformComponent>(node3);
 
-            XformSystem.SetWorldPosition(node1, new Vector2(0, 0));
-            XformSystem.SetWorldPosition(node2, new Vector2(1, 1));
-            XformSystem.SetWorldPosition(node3, new Vector2(2, 2));
+            XformSystem.SetWorldPosition(node1, new Vector3(0, 0, 0f));
+            XformSystem.SetWorldPosition(node2, new Vector3(1, 1, 0f));
+            XformSystem.SetWorldPosition(node3, new Vector3(2, 2, 0f));
 
             XformSystem.SetParent(node1, node1Trans, node2, parentXform: node2Trans);
             XformSystem.SetParent(node2, node2Trans, node3, parentXform: node3Trans);
@@ -295,9 +295,9 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             for (var i = 0; i < 10000; i++)
             {
                 var dx = i % 2 == 0 ? 5 : -5;
-                XformSystem.SetLocalPosition(node1, node1Trans.LocalPosition + new Vector2(dx, dx), node1Trans);
-                XformSystem.SetLocalPosition(node2, node2Trans.LocalPosition + new Vector2(dx, dx), node2Trans);
-                XformSystem.SetLocalPosition(node3, node3Trans.LocalPosition + new Vector2(dx, dx), node3Trans);
+                XformSystem.SetLocalPosition(node1, node1Trans.LocalPosition + new Vector3(dx, dx, 0f), node1Trans);
+                XformSystem.SetLocalPosition(node2, node2Trans.LocalPosition + new Vector3(dx, dx, 0f), node2Trans);
+                XformSystem.SetLocalPosition(node3, node3Trans.LocalPosition + new Vector3(dx, dx, 0f), node3Trans);
             }
 
             var newWpos = XformSystem.GetWorldPosition(node3Trans);
@@ -327,9 +327,9 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var node2Trans = EntityManager.GetComponent<TransformComponent>(node2);
             var node3Trans = EntityManager.GetComponent<TransformComponent>(node3);
 
-            XformSystem.SetWorldPosition(node1, new Vector2(0, 0));
-            XformSystem.SetWorldPosition(node2, new Vector2(1, 1));
-            XformSystem.SetWorldPosition(node3, new Vector2(2, 2));
+            XformSystem.SetWorldPosition(node1, new Vector3(0, 0, 0f));
+            XformSystem.SetWorldPosition(node2, new Vector3(1, 1, 0f));
+            XformSystem.SetWorldPosition(node3, new Vector3(2, 2, 0f));
 
             XformSystem.SetParent(node2, node2Trans, node1, parentXform: node1Trans);
             XformSystem.SetParent(node3, node3Trans, node2, parentXform: node2Trans);
@@ -340,9 +340,9 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var angle180 = new Angle(MathHelper.Pi);
             for (var i = 0; i < 100; i++)
             {
-                XformSystem.SetLocalRotationNoLerp(node1, node1Trans.LocalRotation + angle180, node1Trans);
-                XformSystem.SetLocalRotationNoLerp(node2, node2Trans.LocalRotation + angle180, node2Trans);
-                XformSystem.SetLocalRotationNoLerp(node3, node3Trans.LocalRotation + angle180, node3Trans);
+                XformSystem.SetLocalRotationNoLerp(node1, SpatialMath.Compose(node1Trans.LocalRotation, SpatialMath.FromYaw(angle180)), node1Trans);
+                XformSystem.SetLocalRotationNoLerp(node2, SpatialMath.Compose(node2Trans.LocalRotation, SpatialMath.FromYaw(angle180)), node2Trans);
+                XformSystem.SetLocalRotationNoLerp(node3, SpatialMath.Compose(node3Trans.LocalRotation, SpatialMath.FromYaw(angle180)), node3Trans);
             }
 
             var newWpos = XformSystem.GetWorldPosition(node3Trans);
@@ -365,7 +365,7 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
         public void TreeComposeWorldMatricesTest()
         {
             // Arrange
-            var control = Matrix3x2.Identity;
+            var control = Matrix4x4.Identity;
 
             var node1 = EntityManager.SpawnEntity(null, InitialPos);
             var node2 = EntityManager.SpawnEntity(null, InitialPos);
@@ -377,24 +377,24 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var node3Trans = EntityManager.GetComponent<TransformComponent>(node3);
             var node4Trans = EntityManager.GetComponent<TransformComponent>(node4);
 
-            XformSystem.SetWorldPosition(node1, new Vector2(0, 0));
-            XformSystem.SetWorldPosition(node2, new Vector2(1, 1));
-            XformSystem.SetWorldPosition(node3, new Vector2(2, 2));
-            XformSystem.SetWorldPosition(node4, new Vector2(0, 2));
+            XformSystem.SetWorldPosition(node1, new Vector3(0, 0, 0f));
+            XformSystem.SetWorldPosition(node2, new Vector3(1, 1, 0f));
+            XformSystem.SetWorldPosition(node3, new Vector3(2, 2, 0f));
+            XformSystem.SetWorldPosition(node4, new Vector3(0, 2, 0f));
 
             XformSystem.SetParent(node2, node2Trans, node1, parentXform: node1Trans);
             XformSystem.SetParent(node3, node3Trans, node2, parentXform: node2Trans);
             XformSystem.SetParent(node4, node4Trans, node3, parentXform: node3Trans);
 
             //Act
-            XformSystem.SetLocalRotation(node1, new Angle(MathHelper.Pi / 6.37), node1Trans);
-            XformSystem.SetWorldPosition(node1, new Vector2(1, 1));
+            XformSystem.SetLocalRotation(node1, SpatialMath.FromYaw(new Angle(MathHelper.Pi / 6.37)), node1Trans);
+            XformSystem.SetWorldPosition(node1, new Vector3(1, 1, 0f));
 
             var worldMat = XformSystem.GetWorldMatrix(node4Trans);
             var invWorldMat = XformSystem.GetInvWorldMatrix(node4Trans);
 
-            var leftVerifyMatrix = Matrix3x2.Multiply(worldMat, invWorldMat);
-            var rightVerifyMatrix = Matrix3x2.Multiply(invWorldMat, worldMat);
+            var leftVerifyMatrix = Matrix4x4.Multiply(worldMat, invWorldMat);
+            var rightVerifyMatrix = Matrix4x4.Multiply(invWorldMat, worldMat);
 
             //Assert
 
@@ -426,16 +426,16 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             XformSystem.SetParent(node2, node2Trans, node1, parentXform: node1Trans);
             XformSystem.SetParent(node3, node3Trans, node2, parentXform: node2Trans);
 
-            XformSystem.SetLocalRotationNoLerp(node1, Angle.Zero, node1Trans);
-            XformSystem.SetLocalRotationNoLerp(node2, Angle.FromDegrees(45), node2Trans);
-            XformSystem.SetLocalRotationNoLerp(node3, Angle.FromDegrees(45), node3Trans);
+            XformSystem.SetLocalRotationNoLerp(node1, SpatialMath.FromYaw(Angle.Zero), node1Trans);
+            XformSystem.SetLocalRotationNoLerp(node2, SpatialMath.FromYaw(Angle.FromDegrees(45)), node2Trans);
+            XformSystem.SetLocalRotationNoLerp(node3, SpatialMath.FromYaw(Angle.FromDegrees(45)), node3Trans);
 
             // Act
-            XformSystem.SetLocalRotationNoLerp(node1, Angle.FromDegrees(135), node1Trans);
+            XformSystem.SetLocalRotationNoLerp(node1, SpatialMath.FromYaw(Angle.FromDegrees(135)), node1Trans);
 
             // Assert (135 + 45 + 45 = 225)
             var result = XformSystem.GetWorldRotation(node3Trans);
-            Assert.That(result, new ApproxEqualityConstraint(Angle.FromDegrees(225)));
+            Assert.That(result, new ApproxEqualityConstraint(SpatialMath.FromYaw(Angle.FromDegrees(225))));
         }
 
         [Test]
@@ -444,13 +444,13 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             var entity = EntityManager.SpawnEntity(null, InitialPos);
             var transform = EntityManager.GetComponent<TransformComponent>(entity);
 
-            XformSystem.SetLocalRotation(entity, Angle.FromDegrees(90), transform);
+            XformSystem.SetLocalRotation(entity, SpatialMath.FromYaw(Angle.FromDegrees(90)), transform);
 
-            Assert.That(transform.LocalRotation, NUnit.Framework.Is.EqualTo(Angle.FromDegrees(90)));
+            Assert.That(transform.LocalRotation, new ApproxEqualityConstraint(SpatialMath.FromYaw(Angle.FromDegrees(90))));
 
-            XformSystem.SetWorldRotation(transform, Angle.FromDegrees(810));
+            XformSystem.SetWorldRotation(transform, SpatialMath.FromYaw(Angle.FromDegrees(810)));
 
-            Assert.That(transform.LocalRotation, NUnit.Framework.Is.EqualTo(Angle.FromDegrees(90)));
+            Assert.That(transform.LocalRotation, new ApproxEqualityConstraint(SpatialMath.FromYaw(Angle.FromDegrees(90))));
         }
 
         /// <summary>
@@ -470,11 +470,11 @@ namespace Robust.Server.IntegrationTests.GameObjects.Components
             XformSystem.SetParent(node2, node2Trans, node1, parentXform: node1Trans);
             XformSystem.SetParent(node3, node3Trans, node2, parentXform: node2Trans);
 
-            XformSystem.SetLocalPosition(node3, new Vector2(5, 5), node3Trans);
-            XformSystem.SetLocalPosition(node2, new Vector2(5, 5), node2Trans);
-            XformSystem.SetLocalPosition(node1, new Vector2(5, 5), node1Trans);
+            XformSystem.SetLocalPosition(node3, new Vector3(5, 5, 0f), node3Trans);
+            XformSystem.SetLocalPosition(node2, new Vector3(5, 5, 0f), node2Trans);
+            XformSystem.SetLocalPosition(node1, new Vector3(5, 5, 0f), node1Trans);
 
-            Assert.That(XformSystem.GetWorldPosition(node3Trans), new ApproxEqualityConstraint(new Vector2(15, 15)));
+            Assert.That(XformSystem.GetWorldPosition(node3Trans), new ApproxEqualityConstraint(new Vector3(15, 15, 0f)));
         }
 
         /*

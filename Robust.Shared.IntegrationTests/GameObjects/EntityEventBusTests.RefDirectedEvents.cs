@@ -22,7 +22,7 @@ namespace Robust.UnitTesting.Shared.GameObjects
             var entMan = simulation.Resolve<IEntityManager>();
             var mapSys = entMan.System<SharedMapSystem>();
             mapSys.CreateMap(out var map);
-            var entity = entMan.Spawn(null, new MapCoordinates(0, 0, map));
+            var entity = entMan.Spawn(null, new MapCoordinates(0, 0, 0f, map));
             entMan.AddComponent<DummyComponent>(entity);
 
             // Act.
@@ -88,7 +88,7 @@ namespace Robust.UnitTesting.Shared.GameObjects
             var entMan = simulation.Resolve<IEntityManager>();
             var mapSys = entMan.System<SharedMapSystem>();
             mapSys.CreateMap(out var map);
-            var entity = entMan.Spawn(null, new MapCoordinates(0, 0, map));
+            var entity = entMan.Spawn(null, new MapCoordinates(0, 0, 0f, map));
             entMan.AddComponent<OrderAComponent>(entity);
             entMan.AddComponent<OrderBComponent>(entity);
             entMan.AddComponent<OrderCComponent>(entity);

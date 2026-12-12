@@ -91,7 +91,7 @@ public sealed partial class ChunkEntitySystemTest
             Chunk = Vector2i.Zero,
         };
 
-        Assert.Throws<DebugAssertException>(() => entMan.AddComponent(second, comp));
+        Assert.Throws<InvalidOperationException>(() => entMan.AddComponent(second, comp));
     }
 
     /// <summary>
