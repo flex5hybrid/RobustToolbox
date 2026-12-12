@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../Robust.Shared/Timing/PrecisionSleep.cs" Link="Timing/PrecisionSleep.cs" />
+    <PackageReference Include="TerraFX.Interop.Windows" PrivateAssets="compile" />
+    <ProjectReference Include="../../../Robust.Shared3D/Robust.Shared3D.csproj" />
+  </ItemGroup>
+</Project>

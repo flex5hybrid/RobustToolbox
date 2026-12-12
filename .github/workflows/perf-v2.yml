@@ -1,0 +1,37 @@
+name: Standalone 3D v2
+
+on:
+  pull_request:
+    branches: [master, 'perf/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: dotnet build -c Release Robust.Server3D
+      - run: dotnet build -c Release Robust.Client3D
+      - run: dotnet test -c Release Robust.Shared.Maths3D.Tests
+      - run: dotnet test -c Release Robust.Client3D.Tests
+      - run: dotnet build -c Release Tools/Perf3D/Load3D
+      - run: dotnet build -c Release Tools/Perf3D/Benchmarks
+      - run: python Tools/Perf3D/check_3d.py .
+      - run: python Tools/Perf3D/lab.py S0 perf/ci --warm 1 --seconds 4
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-loopback
+          path: perf/ci
+          if-no-files-found: ignore
+          retention-days: 7

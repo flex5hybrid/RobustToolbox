@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" PrivateAssets="none" />
+    <ProjectReference Include="../../../Robust.Client3D/Robust.Client3D.csproj" />
+    <ProjectReference Include="../../../Robust.Shared3D/Robust.Shared3D.csproj" />
+    <ProjectReference Include="../../../Robust.Shared.Maths/Robust.Shared.Maths.csproj" />
+    <Content Include="../../../Robust.Client3D/Assets/Models/bootstrap-pyramid.gltf" Link="demo.gltf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

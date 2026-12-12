@@ -20,6 +20,7 @@ internal static class Program
     {
         try
         {
+            using var perf = Perf3D.Start("server");
             var port = ReadInteger(args, "--port=", NetworkProtocol3D.DefaultPort);
             var tickLimit = ReadInteger(args, "--ticks=", 0);
             var worldResource = WorldResourceIdentity3D.NormalizeResourcePath(
@@ -118,16 +119,36 @@ internal sealed class AuthoritativeServer3D
             while (!linkedCancellation.IsCancellationRequested &&
                    (tickLimit is null || _world.Tick < tickLimit.Value))
             {
-                DrainCommands();
+                var start = Perf3D.Now;
+                var late = stopwatch.Elapsed - nextTick;
+                var tick = _world.Tick + 1;
+                var count = DrainCommands();
+                var drained = Perf3D.Now;
                 _world.Step();
+                var stepped = Perf3D.Now;
 
                 if (_world.Tick % SnapshotIntervalTicks == 0)
                     await BroadcastSnapshotAsync(linkedCancellation.Token);
 
                 nextTick += TimeSpan.FromSeconds(AuthoritativeWorld3D.FixedDelta);
+                var end = Perf3D.Now;
+                if (Perf3D.Enabled)
+                {
+                    Perf3D.Mark("tick", start, tick, end: end, value: (long)late.TotalMicroseconds);
+                    Perf3D.Mark("drain", start, tick, end: drained, value: count);
+                    Perf3D.Mark("step", drained, tick, end: stepped, value: _clients.Count);
+                    if (tick % SnapshotIntervalTicks == 0)
+                        Perf3D.Mark("broadcast", stepped, tick, end: end);
+                    if (tick % 120 == 0)
+                        Perf3D.Memory(tick, _clients.Count);
+                }
                 var remaining = nextTick - stopwatch.Elapsed;
                 if (remaining > TimeSpan.Zero)
+                {
+                    var sleep = Perf3D.Now;
                     await Task.Delay(remaining, linkedCancellation.Token);
+                    Perf3D.Mark("sleep", sleep, tick, value: (long)remaining.TotalMicroseconds);
+                }
             }
         }
         catch (OperationCanceledException) when (linkedCancellation.IsCancellationRequested)
@@ -175,10 +196,12 @@ internal sealed class AuthoritativeServer3D
         }
     }
 
-    private void DrainCommands()
+    private int DrainCommands()
     {
+        var count = 0;
         while (_commands.TryDequeue(out var command))
         {
+            count++;
             switch (command)
             {
                 case ConnectCommand3D connect:
@@ -195,7 +218,8 @@ internal sealed class AuthoritativeServer3D
                     break;
 
                 case InputCommand3D input:
-                    _world.ApplyInput(input.PlayerId, input.Input);
+                    if (!_world.ApplyInput(input.PlayerId, input.Input))
+                        Perf3D.Mark("rejected", 0, _world.Tick + 1, player: input.PlayerId);
                     break;
 
                 case DisconnectCommand3D disconnect:
@@ -208,6 +232,7 @@ internal sealed class AuthoritativeServer3D
                     break;
             }
         }
+        return count;
     }
 
     private async Task BroadcastSnapshotAsync(CancellationToken cancellationToken)
@@ -215,7 +240,9 @@ internal sealed class AuthoritativeServer3D
         if (_clients.Count == 0)
             return;
 
+        var started = Perf3D.Now;
         var snapshot = _world.CreateSnapshot();
+        Perf3D.Mark("snapshot", started, snapshot.ServerTick, value: snapshot.Players.Length);
         var sends = _clients.Values.Select(client => client.SendAsync(snapshot, cancellationToken));
         await Task.WhenAll(sends);
     }
@@ -284,7 +311,14 @@ internal sealed class ClientConnection3D : IDisposable
         await _writeLock.WaitAsync(cancellationToken);
         try
         {
-            await _writer.WriteLineAsync(NetworkProtocol3D.Serialize(message).AsMemory(), cancellationToken);
+            var encode = Perf3D.Now;
+            var json = NetworkProtocol3D.Serialize(message);
+            var tick = message is SnapshotMessage3D state ? state.ServerTick : 0;
+            Perf3D.Mark("encode", encode, tick, player: PlayerId);
+            var write = Perf3D.Now;
+            await _writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+            if (Perf3D.Enabled)
+                Perf3D.Mark("write_bytes", write, tick, player: PlayerId, value: System.Text.Encoding.UTF8.GetByteCount(json));
         }
         catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException)
         {
