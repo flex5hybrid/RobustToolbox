@@ -4,13 +4,14 @@ using System.IO;
 using System.Numerics;
 using Robust.Client3D.Assets;
 using Robust.Shared3D;
+using Robust.Shared.Maths;
 
 namespace Robust.Client3D.Graphics;
 
 public sealed class WorldSceneRenderer3D : IDisposable
 {
     private readonly Dictionary<string, GpuMesh3D> _meshes = new(StringComparer.OrdinalIgnoreCase);
-    internal readonly record struct DrawItem(Matrix4x4 Model, Vector3 Tint, GpuMesh3D? Mesh);
+    internal readonly record struct DrawItem(Matrix4x4 Model, Vector3 Tint, GpuMesh3D? Mesh, Box3 Bounds);
     private DrawItem[] _items = Array.Empty<DrawItem>();
     internal ReadOnlySpan<DrawItem> Items => _items;
     private bool _disposed;
@@ -44,7 +45,9 @@ public sealed class WorldSceneRenderer3D : IDisposable
             {
                 var obj = definition.Objects[i];
                 var mesh = obj.ModelPath is null ? null : GetMesh(obj.ModelPath);
-                _items[i] = new DrawItem(obj.Transform.Matrix, WorldTint(obj), mesh);
+                var model = obj.Transform.Matrix;
+                var local = mesh?.LocalBounds ?? Box3.CenteredAround(Vector3.Zero, Vector3.One);
+                _items[i] = new DrawItem(model, WorldTint(obj), mesh, local.TransformedBounds(model));
             }
         }
         catch

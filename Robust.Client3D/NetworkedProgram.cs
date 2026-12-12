@@ -403,7 +403,7 @@ internal static class NetworkedProgram
                 GL.UseProgram(program);
                 Perf3D.Mark("camera", cameraStart, latestServerTick, frame+1, value: (long)(cameraDistance*1_000_000));
                 var drawing = Perf3D.Now;
-                DrawWorld(
+                var staticDraws = DrawWorld(
                     worldRenderer,
                     vertexArray,
                     shader,
@@ -441,7 +441,7 @@ internal static class NetworkedProgram
 
                 if (gpuActive)
                     timers!.End();
-                Perf3D.Mark("draw", drawing, latestServerTick, frame+1, value: worldDefinition.Objects.Count + drawnPlayers*2);
+                Perf3D.Mark("draw", drawing, latestServerTick, frame+1, value: staticDraws + drawnPlayers*2);
                 Perf3D.Mark("cpu", cpuStart, latestServerTick, frame+1);
                 if (!string.IsNullOrEmpty(screenshotPath) &&
                     (frameLimit is null ? frame == 0 : frame + 1 >= frameLimit.Value))
@@ -496,15 +496,20 @@ internal static class NetworkedProgram
 
 
 
-    private static unsafe void DrawWorld(
+    private static unsafe int DrawWorld(
         WorldSceneRenderer3D renderer,
         uint cubeVertexArray,
         ShaderLocations3D shader,
         Matrix4x4 view,
         Matrix4x4 projection)
     {
+        var volume = new ClipVolume3D(view * projection);
+        var draws = 0;
         foreach (ref readonly var item in renderer.Items)
         {
+            if (!volume.MayDraw(item.Bounds))
+                continue;
+            draws++;
             var tint = item.Tint;
             var model = item.Model;
             if (item.Mesh is { } mesh)
@@ -534,6 +539,7 @@ internal static class NetworkedProgram
                 view,
                 projection);
         }
+        return draws;
     }
 
     private static unsafe void DrawPlayer(

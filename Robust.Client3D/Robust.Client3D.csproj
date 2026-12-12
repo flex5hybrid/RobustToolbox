@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Robust.Client3D.Tests" />
     <PackageReference Include="OpenToolkit.Graphics" />
     <PackageReference Include="SixLabors.ImageSharp" />
     <PackageReference Include="SpaceWizards.Sdl" />
