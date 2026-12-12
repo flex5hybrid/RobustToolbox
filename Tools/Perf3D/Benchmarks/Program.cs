@@ -6,6 +6,12 @@ using Robust.Client3D.Assets;
 using Robust.Shared.Maths;
 using Robust.Shared3D;
 
+if (args.Length != 0 && args[0] == "--spatial")
+{
+    SpatialProbe.Run(args[1..]);
+    return;
+}
+
 BenchmarkSwitcher.FromAssembly(typeof(Work3D).Assembly).Run(args);
 
 [MemoryDiagnoser]

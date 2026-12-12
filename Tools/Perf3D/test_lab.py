@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from lab import percentiles, summarize
+from phases import shares
 from matrix import cases, comparison, evaluate, valid_transport
 
 
@@ -28,6 +29,21 @@ class Tests(unittest.TestCase):
             result = summarize(out, 0, 1)
             self.assertEqual(result["server_bytes_per_tick"], 50)
             self.assertEqual(result["server_cpu_core_pct"], 50)
+
+    def test_phase_share_excludes_warmup_and_averages_per_tick(self):
+        with TemporaryDirectory() as folder:
+            out = Path(folder)
+            (out/"manifest.json").write_text('{"warm":1, "seconds":2}')
+            (out/"events.csv").write_text(
+                "run_id,process,player_id,tick,frame,phase,start_us,duration_us,bytes,value\n"
+                "x,server,0,1,0,tick,0,100,,0\n"
+                "x,server,0,2,0,tick,1000000,40,,0\n"
+                "x,server,0,3,0,tick,2000000,60,,0\n"
+                "x,server,0,3,0,broadcast,2000001,30,,0\n"
+                "x,server,0,4,0,tick,3000000,50,,0\n")
+            rows = {r[4]: r[5:] for r in shares(out)}
+            self.assertEqual(rows["broadcast"], (1, 30, 15, 30))
+            self.assertEqual(rows["tick"], (2, 100, 50, 100))
 
     def test_bad_heap_estimate_invalidates_window(self):
         with TemporaryDirectory() as folder:
