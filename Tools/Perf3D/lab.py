@@ -17,7 +17,7 @@ import time
 from collections import defaultdict
 
 ROOT = Path(__file__).resolve().parents[2]
-LOAD = Path(__file__).parent / "Load3D/bin/Release/net10.0/Load3D.dll"
+LOAD = Path(os.environ.get("RT3D_LOADER", Path(__file__).parent / "Load3D/bin/Release/net10.0/Load3D.dll"))
 WORLD = "Worlds/bootstrap-world3d.json"
 
 
@@ -86,6 +86,7 @@ def percentiles(values):
 
 
 def summarize(out, warm, duration):
+    meta = json.loads((out/"manifest.json").read_bytes())
     by = defaultdict(list)
     misses = streak = longest = 0
     with (out / "events.csv").open("w", newline="") as events:
@@ -105,7 +106,7 @@ def summarize(out, warm, duration):
                     events.write(line)
                     _, _, player, tick, frame, phase, ts, dt, size, value = line.strip().split(",")
                     if start is None and phase in ("tick", "frame"):
-                        start = float(ts)
+                        start = float(ts) + (meta.get("server_offset", 0)*1e6 if role == "server" else 0)
                     if phase not in ("first_frame","gpu_create","gpu_delete") and start is not None and not warm <= (float(ts)-start)/1e6 < warm+duration:
                         continue
                     dt = float(dt)
@@ -125,7 +126,7 @@ def summarize(out, warm, duration):
     for path in out.glob("peer-*.csv"):
         with path.open() as stream:
             for row in csv.DictReader(stream):
-                if warm <= int(row["time_us"])/1e6 < warm+duration:
+                if warm <= int(row["time_us"])/1e6 - meta.get("peer_offset", 0) < warm+duration:
                     for col in ("interval_us", "ack_us"):
                         if int(row[col]) >= 0:
                             by[col].append(int(row[col]))
@@ -208,10 +209,11 @@ async def run(a):
         jobs.append(p)
         return p,target
     try:
-        extra = 3 if render else 1
+        extra = max(4 if render else 2, 2 + a.players // 16)
         srv,log = await start("server",["dotnet",server,"--port=0","--world="+name,
                                         f"--ticks={round((seconds+extra)*120)}"],True)
         first = await asyncio.wait_for(srv.stdout.readline(),15)
+        listen = time.perf_counter()
         log.write(first)
         match = re.search(rb"listening on 127\.0\.0\.1:(\d+)",first)
         if not match:
@@ -234,6 +236,12 @@ async def run(a):
                 f"--reloads={a.reloads}",*([f"--screenshot={out/'image.bmp'}","--frames=90"] if a.image else [])])
         codes = await asyncio.wait_for(asyncio.gather(*(p.wait() for p in jobs)),seconds+45)
         await drain
+        if (out/"ready.json").exists():
+            ready = json.loads((out/"ready.json").read_bytes())
+            # On Windows and Linux Python and Stopwatch use QPC or CLOCK_MONOTONIC.
+            delta = ready["timestamp"]/ready["frequency"] - listen
+            meta.update(server_offset=delta if 0 <= delta < extra else 0, peer_offset=ready["offset"])
+            save(out/"manifest.json",meta)
         if any(codes):
             raise RuntimeError(f"Processes failed {codes}, see {out}")
     finally:

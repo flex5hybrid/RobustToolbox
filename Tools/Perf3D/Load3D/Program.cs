@@ -60,17 +60,21 @@ try
 {
     for (var i = 0; i < players; i++)
         peers[i] = await Open(i);
+    using var timer = Robust.Shared.Timing.PrecisionSleep.Create();
     var offset = clock.Elapsed.TotalSeconds;
+    File.WriteAllText(Path.Combine(directory, "ready.json"),
+        JsonSerializer.Serialize(new { offset, timestamp = Stopwatch.GetTimestamp(), frequency = Stopwatch.Frequency }));
     var startCpu = proc.TotalProcessorTime;
     long late = 0;
     for (var step = 1; step <= steps; step++)
     {
         var due = offset + (step - 1) / 120d;
-        while (due - clock.Elapsed.TotalSeconds > .001)
-            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, due - clock.Elapsed.TotalSeconds)));
+        var remaining = due - clock.Elapsed.TotalSeconds;
+        if (remaining > 0)
+            timer.Sleep(TimeSpan.FromSeconds(remaining));
         if (clock.Elapsed.TotalSeconds - due > 1d / 120)
             late++;
-        if (step % 7200 == 0 && mode == "churn")
+        if (step > 1 && (step - 1) % 7200 == 0 && mode == "churn")
         {
             await peers[0].Close();
             peers[0] = await Open(0);
