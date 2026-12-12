@@ -238,7 +238,7 @@ namespace Robust.UnitTesting.Client.GameStates
                 {
                     var from = start + (uint) random.Next(320);
                     var to = from + (uint) random.Next(1, 60);
-                    processor.TryAdd(GameStateFactory(from, to));
+                    processor.AddNewState(GameStateFactory(from, to));
                 }
 
                 processor.SkipCoveredStateTicks = false;

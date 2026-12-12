@@ -554,7 +554,7 @@ internal partial class Clyde
         public float Cos { get;  init; }
     }
 
-    private readonly struct SpriteSortItem : IComparable<SpriteSortItem>
+    internal readonly struct SpriteSortItem : IComparable<SpriteSortItem>
     {
         public readonly int Index;
         private readonly int _drawDepth;

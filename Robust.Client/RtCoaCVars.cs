@@ -23,7 +23,7 @@ internal static class RtCoaCVars
 
     /// <summary>Skip already covered ticks when finding the end of applicable state history.</summary>
     public static readonly CVarDef<bool> SkipCoveredStateTicks =
-        CVarDef.Create("rtcoa.skip_covered_state_ticks", false, CVar.CLIENTONLY);
+        CVarDef.Create("rtcoa.skip_covered_state_ticks", true, CVar.CLIENTONLY);
 
     /// <summary>Calculate the single projected sprite bound used for Y sorting.</summary>
     public static readonly CVarDef<bool> ProjectSpriteSortTop =
