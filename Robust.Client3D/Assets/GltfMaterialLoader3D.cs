@@ -13,7 +13,11 @@ public static class GltfMaterialLoader3D
         Func<string, byte[]>? externalResourceResolver = null)
     {
         using var document = JsonDocument.Parse(jsonUtf8.ToArray());
-        var root = document.RootElement;
+        return Load(document.RootElement, externalResourceResolver);
+    }
+
+    internal static MaterialData3D Load(JsonElement root, Func<string, byte[]>? externalResourceResolver)
+    {
 
         if (!root.TryGetProperty("meshes", out var meshes) || meshes.ValueKind != JsonValueKind.Array || meshes.GetArrayLength() == 0)
             return MaterialData3D.Default;

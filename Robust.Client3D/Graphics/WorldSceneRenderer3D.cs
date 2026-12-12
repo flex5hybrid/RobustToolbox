@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
+using System.Text.Json;
 using Robust.Client3D.Assets;
 using Robust.Shared3D;
 using Robust.Shared.Maths;
@@ -137,7 +138,9 @@ public sealed class WorldSceneRenderer3D : IDisposable
     {
         var normalized = WorldResourceIdentity3D.NormalizeResourcePath(resourcePath);
         var fullPath = WorldResourceIdentity3D.ResolveUnderRoot(AppContext.BaseDirectory, normalized);
+        var reading = Perf3D.Now;
         var bytes = File.ReadAllBytes(fullPath);
+        Perf3D.Mark("asset_bytes", reading, value: bytes.Length);
         var extension = Path.GetExtension(fullPath);
 
         byte[] ResolveExternalResource(string uri)
@@ -160,9 +163,11 @@ public sealed class WorldSceneRenderer3D : IDisposable
 
         if (extension.Equals(".gltf", StringComparison.OrdinalIgnoreCase))
         {
+            using var document = JsonDocument.Parse(bytes);
+            var root = document.RootElement;
             return new LoadedMeshAsset3D(
-                GltfStaticMeshLoader3D.Load(bytes, ResolveExternalResource),
-                GltfMaterialLoader3D.Load(bytes, ResolveExternalResource));
+                GltfStaticMeshLoader3D.Load(root, null, ResolveExternalResource),
+                GltfMaterialLoader3D.Load(root, ResolveExternalResource));
         }
 
         if (extension.Equals(".glb", StringComparison.OrdinalIgnoreCase))

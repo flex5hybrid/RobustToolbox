@@ -47,45 +47,53 @@ public sealed class GpuMesh3D : IDisposable
         }
 
         LocalBounds = new Box3(min, max);
-        GL.GenVertexArrays(1, out uint vertexArray);
-        GL.GenBuffers(1, out uint vertexBuffer);
-        GL.GenBuffers(1, out uint indexBuffer);
-        _vertexArray = vertexArray;
-        _vertexBuffer = vertexBuffer;
-        _indexBuffer = indexBuffer;
-
-        GL.BindVertexArray(_vertexArray);
-        GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBuffer);
-        fixed (float* vertexPointer = packedVertices)
+        try
         {
-            GL.BufferData(
-                BufferTarget.ArrayBuffer,
-                packedVertices.Length * sizeof(float),
-                (IntPtr) vertexPointer,
-                BufferUsageHint.StaticDraw);
-        }
+            GL.GenVertexArrays(1, out uint vertexArray);
+            _vertexArray = vertexArray;
+            GL.GenBuffers(1, out uint vertexBuffer);
+            _vertexBuffer = vertexBuffer;
+            GL.GenBuffers(1, out uint indexBuffer);
+            _indexBuffer = indexBuffer;
 
-        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _indexBuffer);
-        fixed (uint* indexPointer = mesh.Indices)
+            GL.BindVertexArray(_vertexArray);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBuffer);
+            fixed (float* vertexPointer = packedVertices)
+            {
+                GL.BufferData(
+                    BufferTarget.ArrayBuffer,
+                    packedVertices.Length * sizeof(float),
+                    (IntPtr) vertexPointer,
+                    BufferUsageHint.StaticDraw);
+            }
+
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, _indexBuffer);
+            fixed (uint* indexPointer = mesh.Indices)
+            {
+                GL.BufferData(
+                    BufferTarget.ElementArrayBuffer,
+                    mesh.Indices.Length * sizeof(uint),
+                    (IntPtr) indexPointer,
+                    BufferUsageHint.StaticDraw);
+            }
+
+            const int stride = FloatsPerVertex * sizeof(float);
+            GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, 0);
+            GL.EnableVertexAttribArray(0);
+            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, stride, 3 * sizeof(float));
+            GL.EnableVertexAttribArray(1);
+            GL.VertexAttribPointer(2, 2, VertexAttribPointerType.Float, false, stride, 6 * sizeof(float));
+            GL.EnableVertexAttribArray(2);
+            GL.BindVertexArray(0);
+
+            if (material.BaseColorTexture is not null)
+                _baseColorTexture = CreateTexture(material.BaseColorTexture);
+        }
+        catch
         {
-            GL.BufferData(
-                BufferTarget.ElementArrayBuffer,
-                mesh.Indices.Length * sizeof(uint),
-                (IntPtr) indexPointer,
-                BufferUsageHint.StaticDraw);
+            ReleaseHandles();
+            throw;
         }
-
-        const int stride = FloatsPerVertex * sizeof(float);
-        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, 0);
-        GL.EnableVertexAttribArray(0);
-        GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, stride, 3 * sizeof(float));
-        GL.EnableVertexAttribArray(1);
-        GL.VertexAttribPointer(2, 2, VertexAttribPointerType.Float, false, stride, 6 * sizeof(float));
-        GL.EnableVertexAttribArray(2);
-        GL.BindVertexArray(0);
-
-        if (material.BaseColorTexture is not null)
-            _baseColorTexture = CreateTexture(material.BaseColorTexture);
 
         IndexCount = mesh.Indices.Length;
         Perf3D.Mark("gpu_create", 0, value: HasBaseColorTexture ? 4 : 3);
@@ -114,51 +122,67 @@ public sealed class GpuMesh3D : IDisposable
         if (_disposed)
             return;
 
-        if (_baseColorTexture != 0)
-            GL.DeleteTexture(_baseColorTexture);
-        GL.DeleteBuffer(_indexBuffer);
-        GL.DeleteBuffer(_vertexBuffer);
-        GL.DeleteVertexArray(_vertexArray);
+        ReleaseHandles();
         Perf3D.Mark("gpu_delete", 0, value: HasBaseColorTexture ? 4 : 3);
         _disposed = true;
+    }
+
+    private void ReleaseHandles()
+    {
+        if (_baseColorTexture != 0)
+            GL.DeleteTexture(_baseColorTexture);
+        if (_indexBuffer != 0)
+            GL.DeleteBuffer(_indexBuffer);
+        if (_vertexBuffer != 0)
+            GL.DeleteBuffer(_vertexBuffer);
+        if (_vertexArray != 0)
+            GL.DeleteVertexArray(_vertexArray);
     }
 
     private static unsafe uint CreateTexture(TextureImageData3D image)
     {
         GL.GenTextures(1, out uint texture);
-        GL.BindTexture(TextureTarget.Texture2D, texture);
-        GL.TexParameter(
-            TextureTarget.Texture2D,
-            TextureParameterName.TextureMinFilter,
-            (int) TextureMinFilter.Nearest);
-        GL.TexParameter(
-            TextureTarget.Texture2D,
-            TextureParameterName.TextureMagFilter,
-            (int) TextureMagFilter.Nearest);
-        GL.TexParameter(
-            TextureTarget.Texture2D,
-            TextureParameterName.TextureWrapS,
-            (int) TextureWrapMode.Repeat);
-        GL.TexParameter(
-            TextureTarget.Texture2D,
-            TextureParameterName.TextureWrapT,
-            (int) TextureWrapMode.Repeat);
-
-        fixed (byte* pixelPointer = image.RgbaPixels)
+        try
         {
-            GL.TexImage2D(
+            GL.BindTexture(TextureTarget.Texture2D, texture);
+            GL.TexParameter(
                 TextureTarget.Texture2D,
-                0,
-                PixelInternalFormat.Rgba,
-                image.Width,
-                image.Height,
-                0,
-                PixelFormat.Rgba,
-                PixelType.UnsignedByte,
-                (IntPtr) pixelPointer);
-        }
+                TextureParameterName.TextureMinFilter,
+                (int) TextureMinFilter.Nearest);
+            GL.TexParameter(
+                TextureTarget.Texture2D,
+                TextureParameterName.TextureMagFilter,
+                (int) TextureMagFilter.Nearest);
+            GL.TexParameter(
+                TextureTarget.Texture2D,
+                TextureParameterName.TextureWrapS,
+                (int) TextureWrapMode.Repeat);
+            GL.TexParameter(
+                TextureTarget.Texture2D,
+                TextureParameterName.TextureWrapT,
+                (int) TextureWrapMode.Repeat);
 
-        GL.BindTexture(TextureTarget.Texture2D, 0);
-        return texture;
+            fixed (byte* pixelPointer = image.RgbaPixels)
+            {
+                GL.TexImage2D(
+                    TextureTarget.Texture2D,
+                    0,
+                    PixelInternalFormat.Rgba,
+                    image.Width,
+                    image.Height,
+                    0,
+                    PixelFormat.Rgba,
+                    PixelType.UnsignedByte,
+                    (IntPtr) pixelPointer);
+            }
+
+            GL.BindTexture(TextureTarget.Texture2D, 0);
+            return texture;
+        }
+        catch
+        {
+            GL.DeleteTexture(texture);
+            throw;
+        }
     }
 }
