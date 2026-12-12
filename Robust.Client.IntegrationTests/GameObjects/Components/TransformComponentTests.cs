@@ -30,6 +30,45 @@ namespace Robust.UnitTesting.Client.GameObjects.Components
             return (sim, gridA, gridB);
         }
 
+        [TestCase("full")]
+        [TestCase("scale")]
+        [TestCase("other-parent")]
+        [TestCase("delta-parent")]
+        [TestCase("absent")]
+        public void PreviewAppliesOnlyPoseFieldsOnTheSameParent(string mode)
+        {
+            var (sim, grid, other) = SimulationFactory();
+            var entities = sim.Resolve<IEntityManager>();
+            entities.System<SharedGridTraversalSystem>().Enabled = false;
+            var uid = entities.SpawnEntity(null, new EntityCoordinates(grid, Vector3.Zero));
+            var transform = entities.GetComponent<TransformComponent>(uid);
+            var position = new Vector3(3, -1, 4);
+            var rotation = Quaternion.CreateFromYawPitchRoll(.23f, -.34f, .9f);
+            var scale = new Vector3(2, 1, .5f);
+            var netParent = entities.GetNetEntity(mode is "other-parent" or "delta-parent" ? other : grid);
+            var next = new TransformComponentState(position, rotation, scale, netParent, false, false);
+            var delta = new TransformComponentDeltaState
+            {
+                ChangedFields = (1UL << TransformStateFields.TransformLocalScaleIndex) |
+                                (mode == "delta-parent" ? 1UL << TransformStateFields.TransformParentIndex : 0),
+                ParentID = netParent,
+                LocalPosition = position,
+                Rotation = rotation,
+                LocalScale = scale
+            };
+            var args = new ComponentHandleState(null, mode switch
+            {
+                "absent" => null,
+                "scale" or "delta-parent" => delta,
+                _ => next,
+            });
+            entities.System<SharedTransformSystem>().OnHandleState(uid, transform, ref args);
+            Assert.That(transform.NextPosition, Is.EqualTo(mode == "full" ? (Vector3?) position : null));
+            Assert.That(transform.NextRotation, Is.EqualTo(mode == "full" ? (Quaternion?) rotation : null));
+            Assert.That(transform.NextScale, Is.EqualTo(mode is "full" or "scale" ? (Vector3?) scale : null));
+            Assert.That(transform.ParentUid, Is.EqualTo(grid));
+        }
+
         /// <summary>
         ///     Make sure that component state locations are RELATIVE.
         /// </summary>
