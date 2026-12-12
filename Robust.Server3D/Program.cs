@@ -86,6 +86,7 @@ internal sealed class AuthoritativeServer3D
 
     private readonly TcpListener _listener;
     private readonly ConcurrentQueue<ServerCommand3D> _commands = new();
+    private readonly List<Task> _retired = new();
     private readonly Dictionary<int, ClientConnection3D> _clients = new();
     private readonly AuthoritativeWorld3D _world;
     private readonly WorldResourceIdentity3D _worldIdentity;
@@ -124,7 +125,7 @@ internal sealed class AuthoritativeServer3D
                 var start = Perf3D.Now;
                 var late = stopwatch.Elapsed - nextTick;
                 var tick = _world.Tick + 1;
-                var count = DrainCommands();
+                var count = DrainCommands(linkedCancellation.Token);
                 var drained = Perf3D.Now;
                 _world.Step();
                 var stepped = Perf3D.Now;
@@ -164,15 +165,26 @@ internal sealed class AuthoritativeServer3D
             linkedCancellation.Cancel();
             _listener.Stop();
 
-            foreach (var client in _clients.Values)
-                client.Dispose();
-
             try
             {
                 await acceptTask;
             }
             catch (OperationCanceledException)
             {
+            }
+
+            finally
+            {
+                // No more accepts. A last queued connection may not have been admitted yet.
+                foreach (var client in _clients.Values)
+                    _retired.Add(client.CloseAsync());
+                while (_commands.TryDequeue(out var pending))
+                {
+                    if (pending is ConnectCommand3D connect)
+                        _retired.Add(connect.Connection.CloseAsync());
+                }
+                await Task.WhenAll(_retired);
+                Perf3D.Mark("sessions_closed", 0, _world.Tick, value: _retired.Count);
             }
 
             Console.WriteLine($"Server3D stopped at tick {_world.Tick}; players={_world.Players.Count}");
@@ -197,12 +209,13 @@ internal sealed class AuthoritativeServer3D
             var playerId = Interlocked.Increment(ref _nextPlayerId);
             var connection = new ClientConnection3D(playerId, socket, _commands);
             _commands.Enqueue(new ConnectCommand3D(connection));
-            _ = connection.ReadLoopAsync(cancellationToken);
         }
     }
 
-    private int DrainCommands()
+    private int DrainCommands(CancellationToken cancellationToken)
     {
+        if (_retired.Count != 0)
+            _retired.RemoveAll(static task => task.IsCompletedSuccessfully);
         var count = 0;
         while (_commands.TryDequeue(out var command))
         {
@@ -212,13 +225,13 @@ internal sealed class AuthoritativeServer3D
                 case ConnectCommand3D connect:
                     _clients.Add(connect.Connection.PlayerId, connect.Connection);
                     _world.AddPlayer(connect.Connection.PlayerId);
-                    _ = connect.Connection.SendAsync(ClientConnection3D.Encode(new HelloMessage3D
+                    connect.Connection.Start(new HelloMessage3D
                     {
                         PlayerId = connect.Connection.PlayerId,
                         FixedDelta = AuthoritativeWorld3D.FixedDelta,
                         WorldResource = _worldIdentity.ResourcePath,
                         WorldSha256 = _worldIdentity.Sha256,
-                    }), 0, CancellationToken.None);
+                    }, cancellationToken);
                     Console.WriteLine($"Player {connect.Connection.PlayerId} connected");
                     break;
 
@@ -230,7 +243,7 @@ internal sealed class AuthoritativeServer3D
                 case DisconnectCommand3D disconnect:
                     if (_clients.Remove(disconnect.PlayerId, out var connection))
                     {
-                        connection.Dispose();
+                        _retired.Add(connection.CloseAsync());
                         _world.RemovePlayer(disconnect.PlayerId);
                         Console.WriteLine($"Player {disconnect.PlayerId} disconnected");
                     }
@@ -261,13 +274,14 @@ internal sealed record ConnectCommand3D(ClientConnection3D Connection) : ServerC
 internal sealed record DisconnectCommand3D(int PlayerId) : ServerCommand3D;
 internal sealed record InputCommand3D(int PlayerId, InputMessage3D Input) : ServerCommand3D;
 
-internal sealed class ClientConnection3D : IDisposable
+internal sealed class ClientConnection3D
 {
     private readonly TcpClient _socket;
     private readonly StreamReader _reader;
     private readonly NetworkStream _writer;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentQueue<ServerCommand3D> _commands;
+    private Task _session = Task.CompletedTask;
     private int _disposed;
 
     public int PlayerId { get; }
@@ -284,10 +298,18 @@ internal sealed class ClientConnection3D : IDisposable
         _writer = socket.GetStream();
     }
 
-    public async Task ReadLoopAsync(CancellationToken cancellationToken)
+    public void Start(HelloMessage3D hello, CancellationToken cancellationToken)
+    {
+        _session = ServeAsync(hello, cancellationToken);
+    }
+
+    private async Task ServeAsync(HelloMessage3D hello, CancellationToken cancellationToken)
     {
         try
         {
+            // Enter the writer before the first broadcast, then read off the simulation thread.
+            await SendAsync(Encode(hello), 0, cancellationToken);
+            await Task.Yield();
             while (!cancellationToken.IsCancellationRequested)
             {
                 var line = await _reader.ReadLineAsync(cancellationToken);
@@ -302,7 +324,8 @@ internal sealed class ClientConnection3D : IDisposable
                     _commands.Enqueue(new InputCommand3D(PlayerId, input));
             }
         }
-        catch (Exception exception) when (exception is IOException or SocketException or OperationCanceledException)
+        catch (Exception exception) when (exception is IOException or SocketException or OperationCanceledException
+                                           or ObjectDisposedException or System.Text.Json.JsonException or InvalidOperationException)
         {
         }
         finally
@@ -345,14 +368,21 @@ internal sealed class ClientConnection3D : IDisposable
         }
     }
 
-    public void Dispose()
+    public async Task CloseAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
         _socket.Dispose();
-        _reader.Dispose();
-        _writer.Dispose();
-        _writeLock.Dispose();
+        try
+        {
+            await _session;
+        }
+        finally
+        {
+            _reader.Dispose();
+            _writer.Dispose();
+            _writeLock.Dispose();
+        }
     }
 }
