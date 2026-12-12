@@ -167,8 +167,9 @@ def summarize(out, warm, duration):
     if "client.gpu_create" in by:
         extra["gpu_balance"] = sum(by["client.gpu_create"]) - sum(by["client.gpu_delete"])
     if by.get("server.tick"):
-        extra.update(deadline_miss_pct=misses*100/len(by["server.tick"]),max_late_run=longest,
-                     wire_bytes_s=sum(by["server.write_bytes"])/duration)
+        extra.update(deadline_miss_pct=misses*100/len(by["server.tick"]),max_late_run=longest)
+        if by.get("server.write_bytes") or meta.get("players") == 0:
+            extra["wire_bytes_s"] = sum(by["server.write_bytes"])/duration
     for role, phase in (("server","tick"), ("client","frame")):
         # Counter samples are periodic. Use only frames/ticks and wall time between
         # the two samples, excluding partial intervals at either end of the run.

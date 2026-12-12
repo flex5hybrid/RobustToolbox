@@ -74,3 +74,7 @@ manifest.json records the machine label, revision, assembly and input hashes. ev
 phases.py sums event durations and divides by total measured tick, frame or startup duration. The phase timestamp determines inclusion at window boundaries. Encode is part of broadcast, draw is part of CPU, and decode is part of load. Never add nested or concurrent times to estimate utilization.
 
 verify.py compares exact binary player states (`<iifffffff?Q`) at every step and outputs the first discrepancy. Pixel verification compares RGB24 bytes and writes changed pixel counts per 80×80 tile. compat.py launches real graphical clients from both builds and compares forwarded snapshot objects on common ticks after repeated disconnects. These are local diagnostics. Do not commit generated outputs, absolute paths, private machine data or raw EventPipe files.
+
+### Required evidence
+
+Both sides of every control and comparison must report the primary metric, tick p99, allocated bytes per tick and traffic. S4 and S5 also require frame p99 because they start the graphical client. Percentiles need positive sample counts. An empty write trace counts as zero traffic only for a zero-player case. A missing loader report when peers are expected fails transport validation. Check the process exit code and pairs.json. A full campaign exits nonzero for incomplete, unstable, failed or manual-review results. Pilot runs are diagnostic only.

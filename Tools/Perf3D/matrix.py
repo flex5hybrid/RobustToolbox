@@ -1,6 +1,7 @@
 """Run one pair per scale, or a full gated AA/AB series. Resume only matching runs."""
 import argparse
 import json
+import math
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -35,12 +36,25 @@ def cases():
     yield "S6-8", "server.heap_bytes:p50", []
 
 
+def guards_for(name):
+    # Only S4/S5 start the graphical client. Never infer applicability from
+    # whatever measurements happened to survive collection.
+    return GUARDS if name.startswith(("S4-", "S5-")) else tuple(g for g in GUARDS if g != "client.frame:p99")
+
+
+def measured(x):
+    return type(x) in (float, int) and math.isfinite(x) and x >= 0
+
+
 def read_metric(obj, key):
     for part in key.split(":"):
-        if part not in obj:
+        if not isinstance(obj, dict) or part not in obj:
             return None
+        if part.startswith("p") and part[1:].isdigit():
+            if type(obj.get("n")) is not int or obj["n"] < 1:
+                return None
         obj = obj[part]
-    return obj
+    return obj if measured(obj) else None
 
 
 def comparison(a, b, key):
@@ -50,41 +64,66 @@ def comparison(a, b, key):
     return dict(a=x, b=y, delta=x-y, pct=100*(x-y)/x if x else None)
 
 
-def valid_transport(data):
-    load = data.get("load", {})
-    sessions = load.get("closed", []) + load.get("sessions", [])
-    return (not data.get("invalid_memory_samples") and not any(k in data for k in ("server.send_failed", "server.overloaded", "client.input_dropped", "client.input_rejected", "client.snapshot_gap"))
-            and not data.get("gpu_balance") and not any(s["Gaps"] for s in sessions)
-            and all(s["LastAck"] == s["Sequence"] for s in load.get("sessions", [])))
+def valid_transport(data, peers=0):
+    if (not data or data.get("invalid_memory_samples") or data.get("gpu_balance")
+            or any(k in data for k in ("server.send_failed", "server.overloaded", "client.input_dropped",
+                                       "client.input_rejected", "client.snapshot_gap"))):
+        return False
+    if not peers and "load" not in data:
+        return True
+    load = data.get("load")
+    if not isinstance(load, dict) or load.get("incomplete") != 0:
+        return False
+    sessions, closed = load.get("sessions"), load.get("closed")
+    if not isinstance(sessions, list) or not isinstance(closed, list) or len(sessions) != peers:
+        return False
+    return (all(s.get("Gaps") == 0 and s.get("Frames", 0) > 0 for s in sessions + closed)
+            and all(s.get("Sequence", 0) > 0 and s.get("LastAck") == s["Sequence"] for s in sessions))
 
 
-def evaluate(rows, key, required, pilot):
-    controls = [r["metrics"][key] for r in rows if r["type"] == "AA"]
-    ab = [r for r in rows if r["type"] == "AB"]
-    changes = [r["metrics"][key]["pct"] for r in ab if r["metrics"][key]["pct"] is not None]
-    noise = max((abs(c["pct"]) for c in controls if c["pct"] is not None), default=None)
-    out = dict(primary=key, noise=noise, controls=len(controls), pairs=len(ab),
-               transport=all(r["transport"] for r in rows), guards={}, status="incomplete")
-    if changes:
-        out.update(median=median(changes), low=min(changes), high=max(changes),
-                   wins=sum(value > 0 for value in changes))
-    for guard in GUARDS:
-        values = [row["metrics"].get(guard) for row in ab]
-        if values and all(values):
-            a = median(x["a"] for x in values)
-            b = median(x["b"] for x in values)
-            out["guards"][guard] = dict(a=a, b=b, ok=b <= a * 1.05)
-    if pilot:
-        out["status"] = "pilot"
-    elif noise is not None and noise > 5:
+def evaluate(rows, key, required, pilot, guards=GUARDS):
+    controls = [r for r in rows if r.get("type") == "AA"]
+    ab = [r for r in rows if r.get("type") == "AB"]
+    out = dict(primary=key, noise=None, controls=len(controls), pairs=len(ab),
+               transport=all(r.get("transport") is True for r in rows), guards={},
+               status="pilot" if pilot else "incomplete")
+    if pilot or required <= 0 or len(rows) != len(controls) + len(ab) or not guards:
+        return out
+    missing = set()
+    for row in rows:
+        for name in (key, *guards):
+            metric = row.get("metrics", {}).get(name)
+            if not isinstance(metric, dict) or not all(measured(metric.get(x)) for x in ("a", "b")):
+                missing.add(name)
+            elif name == key and (not metric["a"] or type(metric.get("pct")) not in (int, float)
+                                  or not math.isfinite(metric["pct"])
+                                  or not math.isclose(metric["pct"], 100*(metric["a"]-metric["b"])/metric["a"],
+                                                      abs_tol=1e-9)):
+                missing.add(name)
+    if missing:
+        out["missing_or_invalid"] = sorted(missing)
+        return out
+
+    noise = max((abs(r["metrics"][key]["pct"]) for r in controls), default=None)
+    out["noise"] = noise
+    if noise is not None and noise > 5:
         out["status"] = "unstable"
-    elif (len(controls) == required and all(c["pct"] is not None for c in controls)
-          and len(changes) == required):
-        ok = (out["transport"] and out["median"] >= 10 and out["median"] > noise
-              and (required != 7 or out["wins"] >= 6)
-              and all(g["ok"] for g in out["guards"].values())
-              and all(r["budget"] for r in ab))
-        out["status"] = "numeric-pass" if ok else "failed"
+        return out
+    if len(controls) != required or len(ab) != required:
+        return out
+
+    changes = [r["metrics"][key]["pct"] for r in ab]
+    out.update(median=median(changes), low=min(changes), high=max(changes),
+               wins=sum(value > 0 for value in changes))
+    for guard in guards:
+        a = median(r["metrics"][guard]["a"] for r in ab)
+        b = median(r["metrics"][guard]["b"] for r in ab)
+        out["guards"][guard] = dict(a=a, b=b, ok=b <= a * 1.05)
+    ok = (out["transport"] and out["median"] >= 10 and out["median"] > noise
+          and (required != 7 or out["wins"] >= 6)
+          and all(g["ok"] for g in out["guards"].values())
+          and all(r.get("budget") is True for r in ab))
+    out["status"] = "numeric-pass" if ok else "failed"
     return out
 
 
@@ -95,6 +134,9 @@ def run_case(args, name, primary, options):
     launch = name.startswith("S5")
     count = 1 if args.pilot else 2 if soak else 10 if launch else 7
     key = args.metric or primary
+    guards = guards_for(name)
+    players = int(options[options.index("--players")+1]) if "--players" in options else 1 if launch else 8
+    peers = players - int(name.startswith(("S4-", "S5-")))
     if name.startswith("S4"):
         options = [*options, "--swap", str(args.swap)]
     timing = (["--warm", "0" if launch or soak else "2", "--seconds", "65" if soak else "4"]
@@ -141,14 +183,18 @@ def run_case(args, name, primary, options):
                     if manifests[0]["asset_sha"].get(asset) != manifests[1]["asset_sha"].get(asset):
                         raise ValueError(f"Asset mismatch {asset}")
             a, b = pair[0], pair[1]
-            metrics = {k: comparison(a, b, k) for k in dict.fromkeys((key, *GUARDS))}
-            if metrics[key] is None:
-                raise ValueError("No samples for "+key)
+            metrics = {k: comparison(a, b, k) for k in dict.fromkeys((key, *guards))}
+            missing = [metric for metric, value in metrics.items() if value is None]
+            if missing:
+                save(folder/"pairs.json", dict(rows=rows, result=dict(
+                    status="incomplete", missing_or_invalid=missing, pair=i+1, kind=kind)))
+                raise ValueError("No valid samples for " + ", ".join(missing))
             rows.append(dict(type=kind, pair=i+1, seed=seed, order=list(order),
                              sha=[manifests[j].get("revision") for j in (0, 1)], metrics=metrics,
-                             transport=all(valid_transport(d) for d in (a,b)),
-                             budget=b["server.tick"]["p99"] <= 1e6/120 and b["deadline_miss_pct"] < 1))
-            status = evaluate(rows, key, count, args.pilot)
+                             transport=all(valid_transport(d, peers) for d in (a,b)),
+                             budget=measured(b.get("deadline_miss_pct")) and b["deadline_miss_pct"] < 1
+                             and read_metric(b, "server.tick:p99") is not None and b["server.tick"]["p99"] <= 1e6/120))
+            status = evaluate(rows, key, count, args.pilot, guards)
             if soak:
                 status["status"] = "manual-memory-review"
             save(folder/"pairs.json", dict(rows=rows, result=status))
@@ -171,5 +217,7 @@ if __name__ == "__main__":
     selected = [c for c in cases() if not args.case or c[0] in args.case or c[0][:2] in args.case]
     if not selected or (args.metric and len(selected) != 1):
         p.error("Select a valid scenario or one exact case for a custom metric")
-    for case in selected:
-        run_case(args, *case)
+    results = [run_case(args, *case) for case in selected]
+    # Pilot is explicitly diagnostic. Manual review is never an automated pass.
+    if not args.pilot and any(r["status"] != "numeric-pass" for r in results):
+        sys.exit(1)
