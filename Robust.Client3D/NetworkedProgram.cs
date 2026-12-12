@@ -70,6 +70,7 @@ internal static class NetworkedProgram
 
         using var perf = Perf3D.Start("client");
         var launch = Perf3D.Now;
+        var connectingBytes = Perf3D.ThreadBytes;
         var cycle = HasArgument(args, "--perf-cycle");
         var seconds = ReadNullableInteger(args, "--perf-seconds=");
         var reloads = ReadInteger(args, "--reloads=", 0);
@@ -84,8 +85,10 @@ internal static class NetworkedProgram
             .GetAwaiter()
             .GetResult();
 
+        Perf3D.Allocation("connect_main_bytes", launch, connectingBytes);
         Perf3D.Mark("connect", launch);
         var reading = Perf3D.Now;
+        var worldBytes = Perf3D.ThreadBytes;
         ClientWorldSession3D worldSession;
         try
         {
@@ -97,8 +100,10 @@ internal static class NetworkedProgram
             return 1;
         }
 
+        Perf3D.Allocation("world_main_bytes", reading, worldBytes);
         Perf3D.Mark("world", reading);
         var setup = Perf3D.Now;
+        var contextBytes = Perf3D.ThreadBytes;
         var worldDefinition = worldSession.Definition;
         Console.WriteLine(
             $"Connected to Server3D at {host}:{port} as player {network.PlayerId}; " +
@@ -150,6 +155,7 @@ internal static class NetworkedProgram
 
             GL.LoadBindings(new SdlBindingsContext());
             SDL.SDL_GL_SetSwapInterval(HasArgument(args, "--swap=0") ? 0 : 1);
+            Perf3D.Allocation("context_main_bytes", setup, contextBytes);
             Perf3D.Mark("context", setup);
             using var timers = Perf3D.Enabled ? new GpuTimers3D() : null;
             if (Perf3D.Enabled)
@@ -198,10 +204,12 @@ internal static class NetworkedProgram
                 Perf3D.Memory(i, 0);
             }
             var loading = Perf3D.Now;
+            var sceneBytes = Perf3D.ThreadBytes;
             worldRenderer = new WorldSceneRenderer3D(worldDefinition);
+            Perf3D.Allocation("scene_main_bytes", loading, sceneBytes);
             Perf3D.Mark("load", loading, value: worldDefinition.Objects.Count);
 
-            var interactive = frameLimit is null && !autoPlay;
+            var interactive = frameLimit is null && !autoPlay && !HasArgument(args, "--perf-hidden");
             if (interactive && !SDL.SDL_SetWindowRelativeMouseMode(window, true))
                 Console.Error.WriteLine($"Relative mouse mode unavailable: {SDL.SDL_GetError()}");
 

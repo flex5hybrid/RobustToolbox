@@ -69,16 +69,41 @@ public sealed class Perf3D : IDisposable
             Interlocked.Increment(ref active._lost);
     }
 
+    // Use this only across synchronous work on a single thread, never across an await.
+    public static long ThreadBytes => Enabled ? GC.GetAllocatedBytesForCurrentThread() : 0;
+
+    public static void Allocation(string phase, long start, long baseline)
+    {
+        if (Enabled)
+            Mark(phase, start, value: ThreadBytes - baseline);
+    }
+
     public static void Memory(long tick, int players)
     {
         if (!Enabled)
             return;
         // Forced collections are diagnostic only. Never use their timings for acceptance.
         if (_active?._diagnosticGc == true && _active._role == "server" && tick % 7200 == 0)
-            Mark("retained_bytes", 0, tick, value: GC.GetTotalMemory(true));
+        {
+            // Read the completed GC snapshot. GetTotalMemory can return a negative
+            // estimate while other threads allocate, even after a forced collection.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var info = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+            Mark("retained_bytes", 0, tick, value: info.HeapSizeBytes - info.FragmentedBytes);
+        }
         Mark("cpu_us", 0, tick, value: (long)Environment.CpuUsage.TotalTime.TotalMicroseconds);
         Mark("allocated_bytes", 0, tick, value: GC.GetTotalAllocatedBytes());
-        Mark("heap_bytes", 0, tick, value: GC.GetTotalMemory(false));
+        // Use the last completed collection for heap samples as well. The same
+        // collection can span several samples. Omit the interval before the first GC.
+        var lastGc = GC.GetGCMemoryInfo();
+        if (lastGc.Index != 0)
+        {
+            Mark("heap_gc_index", 0, tick, value: lastGc.Index);
+            Mark("heap_bytes", 0, tick, value: lastGc.HeapSizeBytes);
+            Mark("heap_fragmented_bytes", 0, tick, value: lastGc.FragmentedBytes);
+        }
         Mark("rss_bytes", 0, tick, value: Environment.WorkingSet);
         Mark("gc0", 0, tick, value: GC.CollectionCount(0));
         Mark("gc1", 0, tick, value: GC.CollectionCount(1));

@@ -100,8 +100,11 @@ try
             inputs.Write(p.Sequence);
         }
     }
-    await Task.Delay(250);
-    Console.WriteLine(JsonSerializer.Serialize(new { steps, players, late, closed,
+    var drain = Stopwatch.StartNew();
+    while (drain.Elapsed < TimeSpan.FromSeconds(3) && peers.Any(p => p.LastAck != p.Sequence))
+        await Task.Delay(20);
+    var incomplete = peers.Count(p => p.LastAck != p.Sequence);
+    Console.WriteLine(JsonSerializer.Serialize(new { steps, players, late, closed, incomplete, drainMs = drain.Elapsed.TotalMilliseconds,
         elapsed = clock.Elapsed.TotalSeconds, cpu = (proc.TotalProcessorTime - startCpu).TotalSeconds,
         sessions = peers.Select(p => new { p.Id, p.Sequence, p.LastAck, p.Frames, p.Gaps }) }));
 }
