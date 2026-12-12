@@ -9,7 +9,7 @@ namespace Robust.Client3D;
 public sealed class PredictedPlayer3D
 {
     private readonly KinematicCharacter3D _character;
-    private readonly List<PendingInput3D> _pendingInputs = new();
+    private readonly Queue<PendingInput3D> _pendingInputs = new();
     private ulong _nextSequence;
 
     public Vector3 Position => _character.Position;
@@ -44,7 +44,7 @@ public sealed class PredictedPlayer3D
 
         _character.Step(new CharacterInput3D(movement, jump), deltaTime);
         FacingYaw = facingYaw;
-        _pendingInputs.Add(new PendingInput3D(input, deltaTime));
+        _pendingInputs.Enqueue(new PendingInput3D(input, deltaTime));
         return input;
     }
 
@@ -56,7 +56,9 @@ public sealed class PredictedPlayer3D
             authoritative.Grounded);
         FacingYaw = authoritative.FacingYaw;
 
-        _pendingInputs.RemoveAll(pending => pending.Input.Sequence <= authoritative.AcknowledgedInput);
+        // Inputs enter in strictly increasing sequence order. A repeated ACK consumes nothing.
+        while (_pendingInputs.TryPeek(out var head) && head.Input.Sequence <= authoritative.AcknowledgedInput)
+            _pendingInputs.Dequeue();
 
         foreach (var pending in _pendingInputs)
         {

@@ -65,6 +65,50 @@ public sealed class NetworkPresentation3DTests
             Is.EqualTo(12f * AuthoritativeWorld3D.FixedDelta * 3f).Within(0.001f));
     }
 
+    [Test]
+    public void RepeatedAndBatchedAcksRetainExactlyThePendingSuffix()
+    {
+        var predictor = new PredictedPlayer3D(DemoWorld3D.SpawnPosition);
+        var world = new AuthoritativeWorld3D();
+        var player = world.AddPlayer(1);
+        for (var batch = 0; batch < 40; batch++)
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                var input = predictor.Step(Vector2.UnitY, i == 7, i * 0.1f, AuthoritativeWorld3D.FixedDelta);
+                Assert.That(world.ApplyInput(1, input), Is.True);
+            }
+
+            var expected = predictor.Position;
+            for (var i = 0; i < 12; i++)
+            {
+                world.Step();
+                if (i != 5 && i != 11)
+                    continue;
+
+                var snapshot = player.CreateSnapshot();
+                predictor.Reconcile(snapshot);
+                predictor.Reconcile(snapshot);
+                Assert.That(predictor.Position, Is.EqualTo(expected));
+                Assert.That(predictor.PendingInputCount, Is.EqualTo(11 - i));
+                Assert.That(predictor.FacingYaw, Is.EqualTo(1.1f));
+            }
+        }
+    }
+
+    [Test]
+    public void RemoteHistoryRejectsRegressionsAndReplacesDuplicates()
+    {
+        var buffer = new RemoteSnapshotBuffer3D();
+        for (var i = 1; i <= 45; i++)
+            buffer.Push(i, Snapshot(3, Vector3.Zero, Vector3.Zero, 0));
+        buffer.Push(45, Snapshot(3, Vector3.UnitZ, Vector3.Zero, 0));
+        buffer.Push(44, Snapshot(3, Vector3.One, Vector3.Zero, 0));
+        Assert.That(buffer.Count, Is.EqualTo(32));
+        Assert.That(buffer.TrySample(45, AuthoritativeWorld3D.FixedDelta, out var value), Is.True);
+        Assert.That(value.Position, Is.EqualTo(Vector3.UnitZ));
+    }
+
     private static PlayerSnapshot3D Snapshot(int id, Vector3 position, Vector3 velocity, float yaw)
     {
         return new PlayerSnapshot3D
