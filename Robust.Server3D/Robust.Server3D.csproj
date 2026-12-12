@@ -3,12 +3,15 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>..\bin\Server3D</OutputPath>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Robust.Shared/Timing/PrecisionSleep.cs" Link="Timing/PrecisionSleep.cs" />
+    <PackageReference Include="TerraFX.Interop.Windows" PrivateAssets="compile" />
     <ProjectReference Include="..\Robust.Shared3D\Robust.Shared3D.csproj" />
   </ItemGroup>
 
