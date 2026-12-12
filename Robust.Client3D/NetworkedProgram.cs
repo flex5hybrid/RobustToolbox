@@ -209,6 +209,7 @@ internal static class NetworkedProgram
                 worldDefinition.GetPlayerSpawnPosition(network.PlayerId),
                 worldDefinition.CollisionBounds);
             var remotePlayers = new Dictionary<int, RemoteSnapshotBuffer3D>();
+            var activeRemotePlayers = new HashSet<int>();
             long latestServerTick = 0;
 
             var yaw = MathF.PI;
@@ -281,7 +282,7 @@ internal static class NetworkedProgram
                 {
                     snapshotCount++;
                     latestServerTick = Math.Max(latestServerTick, snapshot.ServerTick);
-                    var activeRemotePlayers = new HashSet<int>();
+                    activeRemotePlayers.Clear();
 
                     foreach (var player in snapshot.Players)
                     {
@@ -309,8 +310,12 @@ internal static class NetworkedProgram
                         buffer.Push(snapshot.ServerTick, player);
                     }
 
-                    foreach (var staleId in remotePlayers.Keys.Where(id => !activeRemotePlayers.Contains(id)).ToArray())
-                        remotePlayers.Remove(staleId);
+                    // Dictionary.Remove preserves active enumerators on .NET Core 3.0 and newer.
+                    foreach (var id in remotePlayers.Keys)
+                    {
+                        if (!activeRemotePlayers.Contains(id))
+                            remotePlayers.Remove(id);
+                    }
                 }
 
                 Perf3D.Mark("receive", receive, latestServerTick, frame+1, value: snapshotCount);
