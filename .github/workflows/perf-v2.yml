@@ -24,6 +24,7 @@ jobs:
       - run: dotnet build -c Release Robust.Client3D
       - run: dotnet test -c Release Robust.Shared.Maths3D.Tests
       - run: dotnet test -c Release Robust.Client3D.Tests
+      - run: dotnet test -c Release Robust.Server3D.Tests
       - run: dotnet build -c Release Tools/Perf3D/Load3D
       - run: dotnet build -c Release Tools/Perf3D/Benchmarks
       - run: python Tools/Perf3D/check_3d.py .

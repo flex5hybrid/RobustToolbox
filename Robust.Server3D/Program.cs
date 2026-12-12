@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -133,7 +132,7 @@ internal sealed class AuthoritativeServer3D
                 var stepped = Perf3D.Now;
 
                 if (_world.Tick % SnapshotIntervalTicks == 0)
-                    await BroadcastSnapshotAsync(linkedCancellation.Token);
+                    BroadcastSnapshot();
 
                 nextTick += TimeSpan.FromSeconds(AuthoritativeWorld3D.FixedDelta);
                 var end = Perf3D.Now;
@@ -184,7 +183,7 @@ internal sealed class AuthoritativeServer3D
             {
                 // No more accepts. A last queued connection may not have been admitted yet.
                 foreach (var client in _clients.Values)
-                    _retired.Add(client.CloseAsync());
+                    _retired.Add(client.CloseAsync(drain: !cancellationToken.IsCancellationRequested));
                 while (_commands.TryDequeue(out var pending))
                 {
                     if (pending is ConnectCommand3D connect)
@@ -260,7 +259,7 @@ internal sealed class AuthoritativeServer3D
         return count;
     }
 
-    private async Task BroadcastSnapshotAsync(CancellationToken cancellationToken)
+    private void BroadcastSnapshot()
     {
         if (_clients.Count == 0)
             return;
@@ -271,8 +270,8 @@ internal sealed class AuthoritativeServer3D
         var encode = Perf3D.Now;
         var line = ClientConnection3D.Encode(snapshot);
         Perf3D.Mark("encode", encode, snapshot.ServerTick);
-        var sends = _clients.Values.Select(client => client.SendAsync(line, snapshot.ServerTick, cancellationToken));
-        await Task.WhenAll(sends);
+        foreach (var client in _clients.Values)
+            client.Publish(line, snapshot.ServerTick);
     }
 }
 
@@ -289,7 +288,9 @@ internal sealed class ClientConnection3D
     private readonly TcpClient _socket;
     private readonly StreamReader _reader;
     private readonly NetworkStream _writer;
-    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly OutboundQueue3D _outbound = new();
+    private Task _sending = Task.CompletedTask;
+    private int _disconnected;
     private readonly ConcurrentQueue<ServerCommand3D> _commands;
     private Task _session = Task.CompletedTask;
     private int _disposed;
@@ -310,15 +311,15 @@ internal sealed class ClientConnection3D
 
     public void Start(HelloMessage3D hello, CancellationToken cancellationToken)
     {
-        _session = ServeAsync(hello, cancellationToken);
+        _sending = WriteLoopAsync();
+        Publish(Encode(hello), 0);
+        _session = ReadLoopAsync(cancellationToken);
     }
 
-    private async Task ServeAsync(HelloMessage3D hello, CancellationToken cancellationToken)
+    private async Task ReadLoopAsync(CancellationToken cancellationToken)
     {
         try
         {
-            // Enter the writer before the first broadcast, then read off the simulation thread.
-            await SendAsync(Encode(hello), 0, cancellationToken);
             await Task.Yield();
             while (!cancellationToken.IsCancellationRequested)
             {
@@ -345,7 +346,7 @@ internal sealed class ClientConnection3D
         }
         finally
         {
-            _commands.Enqueue(new DisconnectCommand3D(PlayerId));
+            Disconnect();
         }
     }
 
@@ -360,44 +361,53 @@ internal sealed class ClientConnection3D
         return data;
     }
 
-    public async Task SendAsync(ReadOnlyMemory<byte> line, long tick, CancellationToken cancellationToken)
+    public void Publish(ReadOnlyMemory<byte> line, long tick)
     {
-        if (Volatile.Read(ref _disposed) != 0)
-            return;
-
-        await _writeLock.WaitAsync(cancellationToken);
-        try
+        if (!_outbound.TryPublish(line, tick))
         {
-            var write = Perf3D.Now;
-            await _writer.WriteAsync(line, cancellationToken);
-            if (Perf3D.Enabled)
-                Perf3D.Mark("write_bytes", write, tick, player: PlayerId, value: line.Length - Environment.NewLine.Length);
-        }
-        catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException)
-        {
-            _commands.Enqueue(new DisconnectCommand3D(PlayerId));
-        }
-        finally
-        {
-            _writeLock.Release();
+            Perf3D.Mark("overloaded", 0, tick, player: PlayerId, value: _outbound.PendingBytes);
+            Disconnect();
         }
     }
 
-    public async Task CloseAsync()
+    private void Disconnect()
+    {
+        if (Interlocked.Exchange(ref _disconnected, 1) == 0)
+            _commands.Enqueue(new DisconnectCommand3D(PlayerId));
+    }
+
+    private async Task WriteLoopAsync()
+    {
+        try
+        {
+            await _outbound.PumpAsync(_writer, PlayerId, CancellationToken.None);
+        }
+        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException
+                                       or TimeoutException or OperationCanceledException)
+        {
+            Perf3D.Mark("send_failed", 0, player: PlayerId, value: _outbound.PendingBytes);
+            Disconnect();
+        }
+    }
+
+    public async Task CloseAsync(bool drain = false)
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
-        _socket.Dispose();
+        _outbound.Complete();
+        if (!drain)
+            _socket.Dispose();
         try
         {
-            await _session;
+            await _sending;
         }
         finally
         {
+            _socket.Dispose();
+            await _session;
             _reader.Dispose();
             _writer.Dispose();
-            _writeLock.Dispose();
         }
     }
 }
