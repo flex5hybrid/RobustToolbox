@@ -1,4 +1,4 @@
-﻿#if DEBUG
+#if DEBUG
 using BenchmarkDotNet.Configs;
 #endif
 using System;
@@ -16,6 +16,12 @@ namespace Robust.Benchmarks
             if (args.Length > 0 && args[0] == "--rt-coa")
             {
                 Environment.ExitCode = ClientCache.ClientCacheBench.Run(args);
+                return;
+            }
+
+            if (args.Length > 0 && args[0] == "simbench")
+            {
+                Environment.Exit(SimBench.SimBenchHarness.Run(args[1..]));
                 return;
             }
 
