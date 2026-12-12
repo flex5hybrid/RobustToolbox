@@ -12,9 +12,7 @@ import platform
 import random
 import re
 import shutil
-import statistics
 import subprocess
-import sys
 import time
 from collections import defaultdict
 
@@ -108,11 +106,11 @@ def summarize(out, warm, duration):
                     _, _, player, tick, frame, phase, ts, dt, size, value = line.strip().split(",")
                     if start is None and phase in ("tick", "frame"):
                         start = float(ts)
-                    if start is not None and not warm <= (float(ts)-start)/1e6 < warm+duration:
+                    if phase not in ("first_frame","gpu_create","gpu_delete") and start is not None and not warm <= (float(ts)-start)/1e6 < warm+duration:
                         continue
                     dt = float(dt)
                     key = role + "." + phase
-                    by[key].append(float(value) if size or dt == 0 else dt)
+                    by[key].append(float(value) if size or phase in ("players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
                     if phase == "tick":
                         by["lateness_us"].append(float(value))
                         by["send_tick_us" if int(tick)%6==0 else "ordinary_tick_us"].append(dt)
@@ -134,6 +132,8 @@ def summarize(out, warm, duration):
                             if path.name != "peer-1.csv":
                                 by["others_" + col].append(int(row[col]))
     extra = {}
+    if "client.gpu_create" in by:
+        extra["gpu_balance"] = sum(by["client.gpu_create"]) - sum(by["client.gpu_delete"])
     if by.get("server.tick"):
         extra.update(deadline_miss_pct=misses*100/len(by["server.tick"]),max_late_run=longest,
                      wire_bytes_s=sum(by["server.write_bytes"])/duration)
@@ -173,6 +173,7 @@ async def run(a):
     seconds = a.warm+a.seconds
     loader = LOAD.resolve()
     env = os.environ.copy()
+    env.pop("RT3D_TRACE", None)
     if not a.no_trace:
         env["RT3D_TRACE"] = str(out)
     server = root / "bin/Server3D/Robust.Server3D.dll"
@@ -186,6 +187,9 @@ async def run(a):
                     (client.parent / "Assets").rglob("*") if p.is_file()},
                 started=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
                 config="Release",cache="unverified",run_environment=a.machine)
+    meta["script_input"] = "120Hz/1200/37/+Y,+X,-Y,-X,rest/jump=60,660"
+    meta["process_settings"] = {k:v for k,v in os.environ.items() if k in
+        ("DOTNET_TieredCompilation","DOTNET_TieredPGO","DOTNET_gcServer","DOTNET_GCHeapCount")}
     if (root/".git").exists():
         for key, cmd in (("revision",["rev-parse","HEAD"]),("dirty",["status","--short"]),
                          ("submodules",["submodule","status"])):

@@ -22,9 +22,13 @@ public sealed class WorldSceneRenderer3D : IDisposable
                 if (worldObject.ModelPath is null || _meshes.ContainsKey(worldObject.ModelPath))
                     continue;
 
+                var decoding = Perf3D.Now;
                 var asset = LoadMesh(worldObject.ModelPath);
+                Perf3D.Mark("decode", decoding);
+                var upload = Perf3D.Now;
                 var gpuMesh = new GpuMesh3D(asset.Mesh, asset.Material);
                 _meshes.Add(worldObject.ModelPath, gpuMesh);
+                Perf3D.Mark("upload", upload, value: gpuMesh.IndexCount);
                 Console.WriteLine(
                     $"Loaded world mesh {worldObject.ModelPath}: vertices={asset.Mesh.Vertices.Length}; " +
                     $"triangles={asset.Mesh.Indices.Length / 3}; texture={(gpuMesh.HasBaseColorTexture ? "yes" : "no")}");

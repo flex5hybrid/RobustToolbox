@@ -68,6 +68,11 @@ internal static class NetworkedProgram
         if (HasArgument(args, "--offline"))
             return Program.Main(args);
 
+        using var perf = Perf3D.Start("client");
+        var launch = Perf3D.Now;
+        var cycle = HasArgument(args, "--perf-cycle");
+        var seconds = ReadNullableInteger(args, "--perf-seconds=");
+        var reloads = ReadInteger(args, "--reloads=", 0);
         var host = ReadString(args, "--host=", "127.0.0.1");
         var port = ReadInteger(args, "--port=", NetworkProtocol3D.DefaultPort);
         var frameLimit = ReadNullableInteger(args, "--frames=");
@@ -79,6 +84,8 @@ internal static class NetworkedProgram
             .GetAwaiter()
             .GetResult();
 
+        Perf3D.Mark("connect", launch);
+        var reading = Perf3D.Now;
         ClientWorldSession3D worldSession;
         try
         {
@@ -90,6 +97,8 @@ internal static class NetworkedProgram
             return 1;
         }
 
+        Perf3D.Mark("world", reading);
+        var setup = Perf3D.Now;
         var worldDefinition = worldSession.Definition;
         Console.WriteLine(
             $"Connected to Server3D at {host}:{port} as player {network.PlayerId}; " +
@@ -128,7 +137,8 @@ internal static class NetworkedProgram
                 $"RussianCM 3D - {worldDefinition.Name} - player {network.PlayerId}",
                 1280,
                 720,
-                SDL.SDL_WindowFlags.SDL_WINDOW_OPENGL | SDL.SDL_WindowFlags.SDL_WINDOW_RESIZABLE);
+                SDL.SDL_WindowFlags.SDL_WINDOW_OPENGL | SDL.SDL_WindowFlags.SDL_WINDOW_RESIZABLE |
+                (HasArgument(args, "--perf-hidden") ? SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN : 0));
             if (window == IntPtr.Zero)
                 throw new InvalidOperationException($"Window creation failed: {SDL.SDL_GetError()}");
 
@@ -139,7 +149,14 @@ internal static class NetworkedProgram
                 throw new InvalidOperationException($"OpenGL context activation failed: {SDL.SDL_GetError()}");
 
             GL.LoadBindings(new SdlBindingsContext());
-            SDL.SDL_GL_SetSwapInterval(1);
+            SDL.SDL_GL_SetSwapInterval(HasArgument(args, "--swap=0") ? 0 : 1);
+            Perf3D.Mark("context", setup);
+            using var timers = Perf3D.Enabled ? new GpuTimers3D() : null;
+            if (Perf3D.Enabled)
+            {
+                SDL.SDL_GL_GetSwapInterval(out var swap);
+                Console.WriteLine($"Renderer={GL.GetString(StringName.Renderer)}, GL={GL.GetString(StringName.Version)}, swap={swap}");
+            }
 
             program = CreateProgram(VertexShaderSource, FragmentShaderSource);
             var shader = new ShaderLocations3D(
@@ -175,7 +192,14 @@ internal static class NetworkedProgram
 
             GL.UseProgram(program);
             GL.Uniform1(shader.BaseColorTexture, 0);
+            for (var i = 0; i < reloads; i++)
+            {
+                using (var probe = new WorldSceneRenderer3D(worldDefinition)) { }
+                Perf3D.Memory(i, 0);
+            }
+            var loading = Perf3D.Now;
             worldRenderer = new WorldSceneRenderer3D(worldDefinition);
+            Perf3D.Mark("load", loading, value: worldDefinition.Objects.Count);
 
             var interactive = frameLimit is null && !autoPlay;
             if (interactive && !SDL.SDL_SetWindowRelativeMouseMode(window, true))
@@ -200,11 +224,15 @@ internal static class NetworkedProgram
             var simulationAccumulator = 0f;
             var frame = 0;
             var running = true;
+            var elapsed = Stopwatch.StartNew();
+            var lastSwap = Perf3D.Now;
+            var inputTick = 0;
 
             Console.WriteLine("Controls: WASD move, mouse look, Space jump, Escape quit");
 
             while (running && network.Connected)
             {
+                var cpuStart = Perf3D.Now;
                 while (SDL.SDL_PollEvent(out var ev))
                 {
                     var type = (SDL.SDL_EventType) ev.type;
@@ -247,8 +275,11 @@ internal static class NetworkedProgram
                     }
                 }
 
+                var receive = Perf3D.Now;
+                var snapshotCount = 0;
                 while (network.TryReadSnapshot(out var snapshot))
                 {
+                    snapshotCount++;
                     latestServerTick = Math.Max(latestServerTick, snapshot.ServerTick);
                     var activeRemotePlayers = new HashSet<int>();
 
@@ -256,7 +287,15 @@ internal static class NetworkedProgram
                     {
                         if (player.PlayerId == network.PlayerId)
                         {
+                            var reconcile = Perf3D.Now;
+                            var old = predictor.Position;
                             predictor.Reconcile(player);
+                            if (Perf3D.Enabled)
+                            {
+                                Perf3D.Mark("reconcile", reconcile, snapshot.ServerTick, frame+1, player.PlayerId, predictor.PendingInputCount);
+                                Perf3D.Mark("correction_um", 0, snapshot.ServerTick, frame+1, player.PlayerId,
+                                    (long)(Vector3.Distance(old, predictor.Position) * 1_000_000));
+                            }
                             continue;
                         }
 
@@ -274,6 +313,8 @@ internal static class NetworkedProgram
                         remotePlayers.Remove(staleId);
                 }
 
+                Perf3D.Mark("receive", receive, latestServerTick, frame+1, value: snapshotCount);
+                var predict = Perf3D.Now;
                 var currentTimestamp = Stopwatch.GetTimestamp();
                 var frameTime = Math.Min(
                     (currentTimestamp - previousTimestamp) / (float) Stopwatch.Frequency,
@@ -290,7 +331,20 @@ internal static class NetworkedProgram
                 {
                     var stepMovement = movement;
                     var stepJump = jumpRequested;
-                    if (autoPlay)
+                    if (cycle)
+                    {
+                        var phase = inputTick++ % 1200;
+                        stepMovement = (phase / 240) switch
+                        {
+                            0 => Vector2.UnitY,
+                            1 => Vector2.UnitX,
+                            2 => -Vector2.UnitY,
+                            3 => -Vector2.UnitX,
+                            _ => Vector2.Zero,
+                        };
+                        stepJump = phase is 60 or 660;
+                    }
+                    else if (autoPlay)
                     {
                         autoPlayTime += network.FixedDelta;
                         stepMovement = autoPlayTime switch
@@ -309,10 +363,15 @@ internal static class NetworkedProgram
                     simulationAccumulator -= network.FixedDelta;
                 }
 
+                Perf3D.Mark("prediction", predict, latestServerTick, frame+1, value: predictor.PendingInputCount);
                 SDL.SDL_GetWindowSizeInPixels(window, out var width, out var height);
+                if (frame == 0 && Perf3D.Enabled)
+                    Console.WriteLine($"Framebuffer={width}x{height}");
                 if (width <= 0 || height <= 0)
                     continue;
 
+                var gpuActive = timers?.Begin(frame+1) == true;
+                var cameraStart = Perf3D.Now;
                 GL.Viewport(0, 0, width, height);
                 GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
@@ -337,6 +396,8 @@ internal static class NetworkedProgram
                     100f);
 
                 GL.UseProgram(program);
+                Perf3D.Mark("camera", cameraStart, latestServerTick, frame+1, value: (long)(cameraDistance*1_000_000));
+                var drawing = Perf3D.Now;
                 DrawWorld(
                     worldDefinition,
                     worldRenderer,
@@ -354,12 +415,16 @@ internal static class NetworkedProgram
                     view,
                     projection);
 
+                var drawnPlayers = 1;
                 var renderTick = Math.Max(0d, latestServerTick - InterpolationDelayTicks);
                 foreach (var buffer in remotePlayers.Values)
                 {
                     if (!buffer.TrySample(renderTick, network.FixedDelta, out var remote))
                         continue;
 
+                    drawnPlayers++;
+                    if (Perf3D.Enabled)
+                        Perf3D.Mark("remote_x_um", 0, latestServerTick, frame+1, remote.PlayerId, (long)(remote.Position.X*1_000_000));
                     DrawPlayer(
                         remote.Position,
                         remote.FacingYaw,
@@ -370,6 +435,10 @@ internal static class NetworkedProgram
                         projection);
                 }
 
+                if (gpuActive)
+                    timers!.End();
+                Perf3D.Mark("draw", drawing, latestServerTick, frame+1, value: worldDefinition.Objects.Count + drawnPlayers*2);
+                Perf3D.Mark("cpu", cpuStart, latestServerTick, frame+1);
                 if (!string.IsNullOrEmpty(screenshotPath) &&
                     (frameLimit is null ? frame == 0 : frame + 1 >= frameLimit.Value))
                 {
@@ -377,8 +446,19 @@ internal static class NetworkedProgram
                     screenshotPath = string.Empty;
                 }
 
+                var swapStart = Perf3D.Now;
                 SDL.SDL_GL_SwapWindow(window);
+                var presented = Perf3D.Now;
                 frame++;
+                Perf3D.Mark("swap", swapStart, latestServerTick, frame, end: presented);
+                Perf3D.Mark("frame", lastSwap, latestServerTick, frame, end: presented);
+                if (frame == 1)
+                    Perf3D.Mark("first_frame", launch, latestServerTick, frame, end: presented);
+                if (Perf3D.Enabled && frame % 60 == 1)
+                    Perf3D.Memory(latestServerTick, remotePlayers.Count + 1);
+                lastSwap = presented;
+                if (seconds.HasValue && elapsed.Elapsed.TotalSeconds >= seconds.Value)
+                    running = false;
                 if (frameLimit is not null && frame >= frameLimit.Value)
                     running = false;
             }

@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using OpenToolkit.Graphics.OpenGL4;
 using Robust.Client3D.Assets;
+using Robust.Shared3D;
 
 namespace Robust.Client3D.Graphics;
 
@@ -80,6 +81,7 @@ public sealed class GpuMesh3D : IDisposable
             _baseColorTexture = CreateTexture(material.BaseColorTexture);
 
         IndexCount = mesh.Indices.Length;
+        Perf3D.Mark("gpu_create", 0, value: HasBaseColorTexture ? 4 : 3);
     }
 
     public void BindBaseColorTexture()
@@ -110,6 +112,7 @@ public sealed class GpuMesh3D : IDisposable
         GL.DeleteBuffer(_indexBuffer);
         GL.DeleteBuffer(_vertexBuffer);
         GL.DeleteVertexArray(_vertexArray);
+        Perf3D.Mark("gpu_delete", 0, value: HasBaseColorTexture ? 4 : 3);
         _disposed = true;
     }
 
