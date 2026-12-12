@@ -404,7 +404,6 @@ internal static class NetworkedProgram
                 Perf3D.Mark("camera", cameraStart, latestServerTick, frame+1, value: (long)(cameraDistance*1_000_000));
                 var drawing = Perf3D.Now;
                 DrawWorld(
-                    worldDefinition,
                     worldRenderer,
                     vertexArray,
                     shader,
@@ -498,21 +497,19 @@ internal static class NetworkedProgram
 
 
     private static unsafe void DrawWorld(
-        WorldDefinition3D world,
         WorldSceneRenderer3D renderer,
         uint cubeVertexArray,
         ShaderLocations3D shader,
         Matrix4x4 view,
         Matrix4x4 projection)
     {
-        foreach (var worldObject in world.Objects)
+        foreach (ref readonly var item in renderer.Items)
         {
-            var tint = WorldTint(worldObject);
-            if (worldObject.ModelPath is not null)
+            var tint = item.Tint;
+            var model = item.Model;
+            if (item.Mesh is { } mesh)
             {
-                var model = worldObject.Transform.Matrix;
                 var mvp = model * view * projection;
-                var mesh = renderer.GetMesh(worldObject.ModelPath);
                 GL.UniformMatrix4(shader.Model, 1, false, (float*) &model);
                 GL.UniformMatrix4(shader.Mvp, 1, false, (float*) &mvp);
                 GL.Uniform3(shader.Tint, tint.X, tint.Y, tint.Z);
@@ -531,23 +528,12 @@ internal static class NetworkedProgram
 
             GL.BindVertexArray(cubeVertexArray);
             DrawCube(
-                worldObject.Transform,
+                model,
                 tint,
                 shader,
                 view,
                 projection);
         }
-    }
-
-    private static Vector3 WorldTint(WorldObjectDefinition3D worldObject)
-    {
-        if (worldObject.ModelPath is not null)
-            return Vector3.One;
-        if (worldObject.Id.Equals("floor", StringComparison.OrdinalIgnoreCase))
-            return new Vector3(0.18f, 0.24f, 0.3f);
-        if (worldObject.Id.StartsWith("wall-", StringComparison.OrdinalIgnoreCase))
-            return new Vector3(0.2f, 0.42f, 0.58f);
-        return new Vector3(0.25f, 0.55f, 0.75f);
     }
 
     private static unsafe void DrawPlayer(
@@ -561,13 +547,13 @@ internal static class NetworkedProgram
     {
         var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -yaw);
         DrawCube(
-            new SpatialTransform(position - Vector3.UnitZ * 0.2f, rotation, new Vector3(0.62f, 0.42f, 1.2f)),
+            new SpatialTransform(position - Vector3.UnitZ * 0.2f, rotation, new Vector3(0.62f, 0.42f, 1.2f)).Matrix,
             bodyTint,
             shader,
             view,
             projection);
         DrawCube(
-            new SpatialTransform(position + Vector3.UnitZ * 0.56f, rotation, new Vector3(0.55f)),
+            new SpatialTransform(position + Vector3.UnitZ * 0.56f, rotation, new Vector3(0.55f)).Matrix,
             headTint,
             shader,
             view,
@@ -575,13 +561,12 @@ internal static class NetworkedProgram
     }
 
     private static unsafe void DrawCube(
-        SpatialTransform transform,
+        Matrix4x4 model,
         Vector3 tint,
         ShaderLocations3D shader,
         Matrix4x4 view,
         Matrix4x4 projection)
     {
-        var model = transform.Matrix;
         var mvp = model * view * projection;
         GL.UniformMatrix4(shader.Model, 1, false, (float*) &model);
         GL.UniformMatrix4(shader.Mvp, 1, false, (float*) &mvp);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using Robust.Client3D.Assets;
 using Robust.Shared3D;
 
@@ -9,6 +10,9 @@ namespace Robust.Client3D.Graphics;
 public sealed class WorldSceneRenderer3D : IDisposable
 {
     private readonly Dictionary<string, GpuMesh3D> _meshes = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly record struct DrawItem(Matrix4x4 Model, Vector3 Tint, GpuMesh3D? Mesh);
+    private DrawItem[] _items = Array.Empty<DrawItem>();
+    internal ReadOnlySpan<DrawItem> Items => _items;
     private bool _disposed;
 
     public WorldSceneRenderer3D(WorldDefinition3D definition)
@@ -33,12 +37,32 @@ public sealed class WorldSceneRenderer3D : IDisposable
                     $"Loaded world mesh {worldObject.ModelPath}: vertices={asset.Mesh.Vertices.Length}; " +
                     $"triangles={asset.Mesh.Indices.Length / 3}; texture={(gpuMesh.HasBaseColorTexture ? "yes" : "no")}");
             }
+
+            // The world definition is static for the lifetime of this renderer.
+            _items = new DrawItem[definition.Objects.Count];
+            for (var i = 0; i < _items.Length; i++)
+            {
+                var obj = definition.Objects[i];
+                var mesh = obj.ModelPath is null ? null : GetMesh(obj.ModelPath);
+                _items[i] = new DrawItem(obj.Transform.Matrix, WorldTint(obj), mesh);
+            }
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    private static Vector3 WorldTint(WorldObjectDefinition3D worldObject)
+    {
+        if (worldObject.ModelPath is not null)
+            return Vector3.One;
+        if (worldObject.Id.Equals("floor", StringComparison.OrdinalIgnoreCase))
+            return new Vector3(0.18f, 0.24f, 0.3f);
+        if (worldObject.Id.StartsWith("wall-", StringComparison.OrdinalIgnoreCase))
+            return new Vector3(0.2f, 0.42f, 0.58f);
+        return new Vector3(0.25f, 0.55f, 0.75f);
     }
 
     public GpuMesh3D GetMesh(string modelPath)
@@ -60,6 +84,7 @@ public sealed class WorldSceneRenderer3D : IDisposable
         foreach (var mesh in _meshes.Values)
             mesh.Dispose();
         _meshes.Clear();
+        _items = Array.Empty<DrawItem>();
         _disposed = true;
     }
 
