@@ -503,13 +503,11 @@ internal static class NetworkedProgram
         Matrix4x4 view,
         Matrix4x4 projection)
     {
-        var volume = new ClipVolume3D(view * projection);
-        var draws = 0;
-        foreach (ref readonly var item in renderer.Items)
+        var indices = renderer.VisibleIndices(view * projection);
+        var items = renderer.Items;
+        foreach (var index in indices)
         {
-            if (!volume.MayDraw(item.Bounds))
-                continue;
-            draws++;
+            ref readonly var item = ref items[index];
             var tint = item.Tint;
             var model = item.Model;
             if (item.Mesh is { } mesh)
@@ -539,7 +537,7 @@ internal static class NetworkedProgram
                 view,
                 projection);
         }
-        return draws;
+        return indices.Length;
     }
 
     private static unsafe void DrawPlayer(
