@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Robust.Shared3D;
@@ -207,13 +208,13 @@ internal sealed class AuthoritativeServer3D
                 case ConnectCommand3D connect:
                     _clients.Add(connect.Connection.PlayerId, connect.Connection);
                     _world.AddPlayer(connect.Connection.PlayerId);
-                    _ = connect.Connection.SendAsync(new HelloMessage3D
+                    _ = connect.Connection.SendAsync(ClientConnection3D.Encode(new HelloMessage3D
                     {
                         PlayerId = connect.Connection.PlayerId,
                         FixedDelta = AuthoritativeWorld3D.FixedDelta,
                         WorldResource = _worldIdentity.ResourcePath,
                         WorldSha256 = _worldIdentity.Sha256,
-                    }, CancellationToken.None);
+                    }), 0, CancellationToken.None);
                     Console.WriteLine($"Player {connect.Connection.PlayerId} connected");
                     break;
 
@@ -243,7 +244,10 @@ internal sealed class AuthoritativeServer3D
         var started = Perf3D.Now;
         var snapshot = _world.CreateSnapshot();
         Perf3D.Mark("snapshot", started, snapshot.ServerTick, value: snapshot.Players.Length);
-        var sends = _clients.Values.Select(client => client.SendAsync(snapshot, cancellationToken));
+        var encode = Perf3D.Now;
+        var line = ClientConnection3D.Encode(snapshot);
+        Perf3D.Mark("encode", encode, snapshot.ServerTick);
+        var sends = _clients.Values.Select(client => client.SendAsync(line, snapshot.ServerTick, cancellationToken));
         await Task.WhenAll(sends);
     }
 }
@@ -257,7 +261,7 @@ internal sealed class ClientConnection3D : IDisposable
 {
     private readonly TcpClient _socket;
     private readonly StreamReader _reader;
-    private readonly StreamWriter _writer;
+    private readonly NetworkStream _writer;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentQueue<ServerCommand3D> _commands;
     private int _disposed;
@@ -273,7 +277,7 @@ internal sealed class ClientConnection3D : IDisposable
         _socket = socket;
         _commands = commands;
         _reader = new StreamReader(socket.GetStream());
-        _writer = new StreamWriter(socket.GetStream()) { AutoFlush = true };
+        _writer = socket.GetStream();
     }
 
     public async Task ReadLoopAsync(CancellationToken cancellationToken)
@@ -303,7 +307,18 @@ internal sealed class ClientConnection3D : IDisposable
         }
     }
 
-    public async Task SendAsync<T>(T message, CancellationToken cancellationToken)
+    // A frame owns its bytes until all outstanding writes complete. Never pool this array.
+    public static ReadOnlyMemory<byte> Encode<T>(T message)
+    {
+        var json = NetworkProtocol3D.Serialize(message);
+        var newline = Environment.NewLine;
+        var data = new byte[Encoding.UTF8.GetByteCount(json) + newline.Length];
+        var length = Encoding.UTF8.GetBytes(json, data);
+        Encoding.UTF8.GetBytes(newline, data.AsSpan(length));
+        return data;
+    }
+
+    public async Task SendAsync(ReadOnlyMemory<byte> line, long tick, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _disposed) != 0)
             return;
@@ -311,14 +326,10 @@ internal sealed class ClientConnection3D : IDisposable
         await _writeLock.WaitAsync(cancellationToken);
         try
         {
-            var encode = Perf3D.Now;
-            var json = NetworkProtocol3D.Serialize(message);
-            var tick = message is SnapshotMessage3D state ? state.ServerTick : 0;
-            Perf3D.Mark("encode", encode, tick, player: PlayerId);
             var write = Perf3D.Now;
-            await _writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+            await _writer.WriteAsync(line, cancellationToken);
             if (Perf3D.Enabled)
-                Perf3D.Mark("write_bytes", write, tick, player: PlayerId, value: System.Text.Encoding.UTF8.GetByteCount(json));
+                Perf3D.Mark("write_bytes", write, tick, player: PlayerId, value: line.Length - Environment.NewLine.Length);
         }
         catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException)
         {
