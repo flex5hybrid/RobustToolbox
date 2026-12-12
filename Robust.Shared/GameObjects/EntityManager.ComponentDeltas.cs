@@ -64,7 +64,27 @@ public abstract partial class EntityManager
         DirtyInternal(uid, comp, metadata, false);
     }
 
+    /// <remarks>
+    /// The content-facing API; forwards to the engine-internal span overload. Engine call sites with inline field names
+    /// bind to the <see cref="ReadOnlySpan{T}"/> overload, which does not allocate the params array.
+    /// </remarks>
     public virtual void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params string[] fields)
+        where T : IComponentDelta
+    {
+        DirtyFields(uid, comp, meta, (ReadOnlySpan<string>) fields);
+    }
+
+    /// <summary>
+    /// Marks several delta fields of a component as modified this tick.
+    /// </summary>
+    /// <remarks>
+    /// RuCM Simulation Enhanced: <c>params ReadOnlySpan</c> avoids a heap-allocated string[] per call. Transform and
+    /// physics call this for every moved entity, including on the client where the call is a no-op outside of
+    /// prediction. Deliberately <c>internal</c>: a <c>params ReadOnlySpan</c> call compiled in a content assembly emits
+    /// <c>InlineArray</c> helpers that the client sandbox type checker (ILVerify) rejects, so content must keep binding
+    /// to the <c>string[]</c> overload.
+    /// </remarks>
+    internal virtual void DirtyFields<T>(EntityUid uid, T comp, MetaDataComponent? meta, params ReadOnlySpan<string> fields)
         where T : IComponentDelta
     {
         var compReg = ComponentFactory.GetRegistration(CompIdx.Index<T>());

@@ -92,6 +92,16 @@ internal sealed class NetComponentDeltaStateSerializer : IDynamicTypeSerializer
 
         var changedFields = il.DeclareLocal(typeof(ulong));
 
+        if (typeof(SimulationEnhanced.IPooledDeltaState).IsAssignableFrom(type))
+        {
+            // RuCM Simulation Enhanced (B3): pooled instance, all-zero like GetUninitializedObject. Same wire format.
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Call, typeof(SimulationEnhanced.DeltaStatePool<>).MakeGenericType(type)
+                .GetMethod("Rent", BindingFlags.Public | BindingFlags.Static)!);
+            il.Emit(OpCodes.Stind_Ref);
+        }
+        else
+        {
         il.Emit(OpCodes.Ldarg_2);
         il.Emit(OpCodes.Ldtoken, type);
         il.Emit(OpCodes.Call, typeof(Type).GetMethod(nameof(Type.GetTypeFromHandle), BindingFlags.Public | BindingFlags.Static)!);
@@ -104,6 +114,7 @@ internal sealed class NetComponentDeltaStateSerializer : IDynamicTypeSerializer
 #pragma warning restore SYSLIB0050
         il.Emit(OpCodes.Castclass, type);
         il.Emit(OpCodes.Stind_Ref);
+        }
 
         il.Emit(OpCodes.Ldarg_1);
         il.Emit(OpCodes.Ldloca_S, changedFields);

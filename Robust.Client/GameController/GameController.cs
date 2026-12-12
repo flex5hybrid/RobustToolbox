@@ -101,6 +101,7 @@ namespace Robust.Client
         [Dependency] private ILocalizationManager _loc = default!;
         [Dependency] private ISystemFontManagerInternal _systemFontManager = default!;
         [Dependency] private LoadingScreenManager _loadscr = default!;
+        [Dependency] private PerfLab.ClientPerfLab _perfLab = default!;
         [Dependency] private ITransferManager _transfer = default!;
         [Dependency] private ClientTransferTestManager _transferTest = default!;
 
@@ -286,6 +287,9 @@ namespace Robust.Client
                 };
             }
 
+            // RuCM PerfLab: phase-start handlers must run before the engine handlers below. No-op unless perf.enabled.
+            _perfLab.AttachBefore(_mainLoop);
+
             _mainLoop.Tick += (sender, args) =>
             {
                 if (_mainLoop.Running)
@@ -299,6 +303,7 @@ namespace Robust.Client
                 if (_mainLoop.Running)
                 {
                     _gameTiming.CurFrame++;
+                    _perfLab.BeforeRender();
                     _clyde.Render();
                 }
             };
@@ -317,6 +322,9 @@ namespace Robust.Client
                     Update(args);
                 }
             };
+
+            // RuCM PerfLab: phase-end handlers run after the engine handlers above. No-op unless perf.enabled.
+            _perfLab.AttachAfter(_mainLoop);
 
             _configurationManager.OnValueChanged(CVars.DisplayMaxFPS, _ => UpdateVsyncConfig());
             _configurationManager.OnValueChanged(CVars.DisplayVSync, _ => UpdateVsyncConfig(), invokeImmediately: true);
@@ -432,6 +440,7 @@ namespace Robust.Client
             ProfileOptSetup.Setup(_configurationManager);
 
             _prof.Initialize();
+            SimulationEnhanced.SimulationEnhancedSetup.Apply(_configurationManager, _prof);
 
             _resManager.Initialize(Options.LoadConfigAndUserData ? userDataDir : null, hideUserDataDir: true);
 

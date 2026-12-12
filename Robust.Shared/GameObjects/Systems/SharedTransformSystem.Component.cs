@@ -1170,7 +1170,7 @@ public abstract partial class SharedTransformSystem
 
     internal void OnHandleState(EntityUid uid, TransformComponent xform, ref ComponentHandleState args)
     {
-        if (GetTransformState(xform, args.Current) is { } newState)
+        if (TryGetTransformState(xform, args.Current, out var newState))
         {
             var parent = EnsureEntity<TransformComponent>(newState.ParentID, uid);
             var oldAnchored = xform.Anchored;
@@ -1231,26 +1231,53 @@ public abstract partial class SharedTransformSystem
         HandleNextTransformState(uid, xform, args.Next);
     }
 
-    private TransformComponentState? GetTransformState(TransformComponent xform, IComponentState? state)
+    /// <summary>
+    /// RuCM Simulation Enhanced (B4): the transform values a handled state sets. A delta used to be expanded into a new
+    /// <see cref="TransformComponentState"/> per entity and tick that never left <see cref="OnHandleState"/>.
+    /// </summary>
+    private readonly record struct TransformStateValues(
+        Vector2 LocalPosition,
+        Angle Rotation,
+        NetEntity ParentID,
+        bool NoLocalRotation,
+        bool Anchored)
+    {
+        public TransformStateValues(TransformComponentState state)
+            : this(state.LocalPosition, state.Rotation, state.ParentID, state.NoLocalRotation, state.Anchored)
+        {
+        }
+    }
+
+    /// <summary>
+    /// RuCM Simulation Enhanced (B4): scratch full state a delta is applied to. Filled, expanded and copied out
+    /// within <see cref="TryGetTransformState"/>, so nested state handling cannot observe it.
+    /// </summary>
+    private readonly TransformComponentState _deltaScratch = new(default, default, default, false, false);
+
+    private bool TryGetTransformState(TransformComponent xform, IComponentState? state, out TransformStateValues values)
     {
         switch (state)
         {
             case TransformComponentState transform:
-                return transform;
+                values = new TransformStateValues(transform);
+                return true;
             case TransformComponentDeltaState delta:
             {
-                var parent = GetNetEntity(xform.ParentUid);
-                var fullState = new TransformComponentState(
-                    xform.LocalPosition,
-                    xform.LocalRotation,
-                    parent,
-                    xform.NoLocalRotation,
-                    xform.Anchored);
+                var scratch = _deltaScratch;
+                scratch.LocalPosition = xform.LocalPosition;
+                scratch.Rotation = xform.LocalRotation;
+                scratch.ParentID = GetNetEntity(xform.ParentUid);
+                scratch.NoLocalRotation = xform.NoLocalRotation;
+                scratch.Anchored = xform.Anchored;
 
-                return delta.CreateNewFullState(fullState);
+                // Same expansion as CreateNewFullState (copy current values, apply the changed fields).
+                delta.ApplyToFullState(scratch);
+                values = new TransformStateValues(scratch);
+                return true;
             }
             default:
-                return null;
+                values = default;
+                return false;
         }
     }
 

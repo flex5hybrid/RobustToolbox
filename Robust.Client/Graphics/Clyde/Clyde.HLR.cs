@@ -64,6 +64,9 @@ namespace Robust.Client.Graphics.Clyde
             ClearRenderState();
 
             _debugStats.Reset();
+            PerfStats.Reset();
+            var perfRenderT0 = PerfT0();
+            PerfGpuBeginFrame(_gameTiming.CurFrame);
 
             // Basic pre-render busywork.
 
@@ -80,7 +83,9 @@ namespace Robust.Client.Graphics.Clyde
             {
                 DrawLoadingScreen(_renderHandle);
                 FlushRenderQueue();
+                PerfGpuEndFrame();
                 SwapAllBuffers();
+                PerfAcc(ref PerfStats.RenderTicks, perfRenderT0);
                 return;
             }
 
@@ -100,13 +105,20 @@ namespace Robust.Client.Graphics.Clyde
                 FlushRenderQueue();
             }
 
+            PerfGpuMarkNow(PerfGpuMark.UiEnd);
+
             TakeScreenshot(ScreenshotType.Final);
 
+            PerfGpuEndFrame();
             using (_prof.Group("Swap buffers"))
             {
+                var perfSwapT0 = PerfT0();
                 // And finally, swap those buffers!
                 SwapAllBuffers();
+                PerfAcc(ref PerfStats.PresentTicks, perfSwapT0);
             }
+
+            PerfAcc(ref PerfStats.RenderTicks, perfRenderT0);
 
             using (_prof.Group("Stats"))
             {
@@ -297,6 +309,10 @@ namespace Robust.Client.Graphics.Clyde
             if (ScreenBufferTexture == null)
                 return null;
 
+            var perfCopyT0 = PerfT0();
+            PerfStats.ScreenCopies += 1;
+            PerfStats.ScreenCopyPixels += (long) texture.Size.X * texture.Size.Y;
+
             if (lastFrameSize != texture.Size)
             {
                 GL.BindTexture(TextureTarget.Texture2D, screenBufferHandle.Handle);
@@ -309,6 +325,7 @@ namespace Robust.Client.Graphics.Clyde
 
             lastFrameSize = texture.Size;
             CopyRenderTextureToTexture(texture, ScreenBufferTexture);
+            PerfAcc(ref PerfStats.ScreenCopyTicks, perfCopyT0);
             return ScreenBufferTexture;
         }
 
@@ -410,6 +427,31 @@ namespace Robust.Client.Graphics.Clyde
         {
             if (_currentViewport is not { } viewport)
                 throw new InvalidOperationException("Post-shader sprites must be rendered through their active viewport.");
+
+            PerfStats.PostShaderSprites += 1;
+            var perfPostT0 = PerfT0();
+            try
+            {
+                RenderSpritePostShadersCore(sprite, postShaders, eyeRotation, worldRotation, worldPosition,
+                    overrideDirection, spriteScreenBounds, spriteSystem, viewport);
+            }
+            finally
+            {
+                PerfAcc(ref PerfStats.PostShaderTicks, perfPostT0);
+            }
+        }
+
+        private void RenderSpritePostShadersCore(
+            Entity<SpriteComponent> sprite,
+            IReadOnlyList<SpriteComponent.PostShaderEntry> postShaders,
+            Angle eyeRotation,
+            Angle worldRotation,
+            Vector2 worldPosition,
+            Direction? overrideDirection,
+            Box2 spriteScreenBounds,
+            SpriteSystem spriteSystem,
+            Viewport viewport)
+        {
 
             RenderTexture? entityPostRenderTarget = null;
             RenderTexture? entityPostRenderTarget2 = null;
@@ -730,6 +772,8 @@ namespace Robust.Client.Graphics.Clyde
                 CalcWorldMatrices(viewport.RenderTarget.Size, viewport.RenderScale, eye, out var proj, out var view);
                 inputProjection = ViewportInputProjection.FromView(eye.Position.MapId, viewport.Size, view);
                 SetProjViewFull(proj, view);
+                PerfStats.Viewports += 1;
+                PerfGpuMarkNow(PerfGpuMark.ViewportBegin);
 
                 // Calculate world-space AABB for camera, to cull off-screen things.
                 var worldBounds = CalcWorldBounds(viewport);
@@ -742,6 +786,8 @@ namespace Robust.Client.Graphics.Clyde
                     {
                         DrawLightsAndFov(viewport, worldBounds, worldAABB, eye);
                     }
+
+                    PerfGpuMarkNow(PerfGpuMark.LightsEnd);
 
                     using (_prof.Group("Overlays WSBW"))
                     {
@@ -760,6 +806,8 @@ namespace Robust.Client.Graphics.Clyde
                     {
                         DrawEntities(viewport, worldBounds, worldAABB, eye);
                     }
+
+                    PerfGpuMarkNow(PerfGpuMark.EntitiesEnd);
 
                     using (_prof.Group("Overlays WSBFOV"))
                     {
@@ -806,6 +854,9 @@ namespace Robust.Client.Graphics.Clyde
                         RenderOverlays(viewport, OverlaySpace.WorldSpace, worldAABB, worldBounds);
                     }
                 }
+
+                PerfGpuMarkNow(PerfGpuMark.ViewportEnd);
+                PerfCaptureViewportTargets(viewport);
 
                 _currentViewport = oldVp;
             }, viewport.ClearColor);

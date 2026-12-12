@@ -1,4 +1,5 @@
 using System;
+using Robust.Shared.SimulationEnhanced;
 using Arch.LowLevel.Jagged;
 using System.Collections.Frozen;
 using System.Collections.Generic;
@@ -395,7 +396,7 @@ namespace Robust.Shared.GameObjects
         internal void LockSubscriptions()
         {
             _subscriptionLock = true;
-            _eventData = _eventDataUnfrozen.ToFrozenDictionary();
+            _eventData = _eventDataUnfrozen.ToFrozenDictionary(TypeHandleComparer.ForEventTables);
 
             var byId = Array.Empty<EventData?>();
             foreach (var (type, data) in _eventData)
@@ -411,11 +412,11 @@ namespace Robust.Shared.GameObjects
             _eventDataById = byId;
 
             _eventSubs = TrimNull(_eventSubsUnfrozen)
-                .Select(dict => dict?.ToFrozenDictionary()!)
+                .Select(dict => dict?.ToFrozenDictionary(TypeHandleComparer.ForEventTables)!)
                 .ToArray();
 
             _compEventSubs = TrimNull(_compEventSubsUnfrozen)
-                .Select(dict => dict?.ToFrozenDictionary()!)
+                .Select(dict => dict?.ToFrozenDictionary(TypeHandleComparer.ForEventTables)!)
                 .ToArray();
             _compEventHandlersById = [];
 
@@ -572,7 +573,7 @@ namespace Robust.Shared.GameObjects
             foreach (var entry in entries)
             {
                 if (_entMan.TryGetComponentForEvent(euid, entry.Component, entry.DenseIndex, out var comp))
-                    entry.Registration.Handler(euid, comp, ref args);
+                    (SimOptions.EventCachedHandlers ? entry.Registration : _eventSubs[entry.Component.Value][data.Type]).Handler(euid, comp, ref args);
             }
         }
 
@@ -595,7 +596,7 @@ namespace Robust.Shared.GameObjects
                 {
                     var entry = directed[i++];
                     if (_entMan.TryGetComponentForEvent(euid, entry.Component, entry.DenseIndex, out var comp))
-                        entry.Registration.Handler(euid, comp, ref args);
+                        (SimOptions.EventCachedHandlers ? entry.Registration : _eventSubs[entry.Component.Value][data.Type]).Handler(euid, comp, ref args);
                     continue;
                 }
 

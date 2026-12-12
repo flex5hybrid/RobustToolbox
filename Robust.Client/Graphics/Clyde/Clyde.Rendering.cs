@@ -304,6 +304,11 @@ namespace Robust.Client.Graphics.Clyde
         private void DrawCommandBatch(ref RenderCommandDrawBatch command)
         {
             var loadedTexture = _loadedTextures[command.TextureId];
+            if (command.TextureId != _perfLastBatchTexture)
+            {
+                PerfStats.TextureSwitches += 1;
+                _perfLastBatchTexture = command.TextureId;
+            }
 
             BindVertexArray(BatchVAO.Handle);
             CheckGlError();
@@ -411,8 +416,13 @@ namespace Robust.Client.Graphics.Clyde
 
         private void FlushBatchQueue()
         {
+            var perfFlushT0 = PerfT0();
+            PerfStats.Flushes += 1;
+
             // Finish any batches that may have been WiP.
             BreakBatch();
+            PerfStats.VboBytes += (long) BatchVertexIndex * System.Runtime.CompilerServices.Unsafe.SizeOf<Vertex2D>();
+            PerfStats.EboBytes += (long) BatchIndexIndex * sizeof(ushort);
 
             BindVertexArray(BatchVAO.Handle);
             CheckGlError();
@@ -435,6 +445,7 @@ namespace Robust.Client.Graphics.Clyde
 
             ProcessRenderCommands();
             _queuedRenderCommands.Clear();
+            PerfAcc(ref PerfStats.FlushTicks, perfFlushT0);
         }
 
         private void SetScissorFull(UIBox2i? state)
@@ -945,6 +956,8 @@ namespace Robust.Client.Graphics.Clyde
         private void DrawPrimitives(DrawPrimitiveTopology primitiveTopology, ClydeHandle textureId,
             ReadOnlySpan<ushort> indices, ReadOnlySpan<Vertex2D> vertices)
         {
+            if (_batchMetaData.HasValue)
+                PerfBreak(PerfBatchBreak.Immediate);
             FinishBatch();
             _batchMetaData = null;
 
@@ -987,6 +1000,8 @@ namespace Robust.Client.Graphics.Clyde
         private void DrawPrimitives(DrawPrimitiveTopology primitiveTopology, ClydeHandle textureId,
             in ReadOnlySpan<Vertex2D> vertices)
         {
+            if (_batchMetaData.HasValue)
+                PerfBreak(PerfBatchBreak.Immediate);
             FinishBatch();
             _batchMetaData = null;
 
@@ -1054,6 +1069,7 @@ namespace Robust.Client.Graphics.Clyde
         {
             if (BatchVertexIndex + vtx >= BatchVertexData.Length || BatchIndexIndex + idx > BatchIndexData.Length)
             {
+                PerfBreak(PerfBatchBreak.BufferFull);
                 FlushBatchQueue();
             }
         }
@@ -1138,6 +1154,16 @@ namespace Robust.Client.Graphics.Clyde
                     return;
                 }
 
+                // RuCM PerfLab: record the first mismatching property as the break reason.
+                if (metaData.TextureId != textureId)
+                    PerfBreak(PerfBatchBreak.Texture);
+                else if (metaData.ShaderInstance != shaderInstance)
+                    PerfBreak(PerfBatchBreak.Shader);
+                else if (metaData.PrimitiveType != primitiveType || metaData.Indexed != indexed)
+                    PerfBreak(PerfBatchBreak.Primitive);
+                else
+                    PerfBreak(PerfBatchBreak.ScreenUv);
+
                 // Data does not match. Finish batch...
                 FinishBatch();
             }
@@ -1183,6 +1209,8 @@ namespace Robust.Client.Graphics.Clyde
             command.DrawBatch.ModelMatrix = Matrix3x2.Identity;
 
             _debugStats.LastBatches += 1;
+            PerfStats.BatchedBatches += 1;
+            PerfStats.BatchedVertices += command.DrawBatch.Count;
         }
 
         private static TKStencilOp ToGLStencilOp(StencilOp op)
@@ -1238,6 +1266,8 @@ namespace Robust.Client.Graphics.Clyde
         /// </summary>
         private void BreakBatch()
         {
+            if (_batchMetaData.HasValue)
+                PerfBreak(PerfBatchBreak.StateChange);
             FinishBatch();
 
             _batchMetaData = null;

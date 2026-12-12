@@ -255,12 +255,14 @@ namespace Robust.Client.Graphics.Clyde
                 GL.CullFace(CullFaceMode.Back);
                 CheckGlError();
 
+                var perfFovT0 = PerfT0();
                 DrawOcclusionDepth(eye.Position.Position, _fovRenderTarget.Size.X, maxDist, 0);
 
                 GL.CullFace(CullFaceMode.Front);
                 CheckGlError();
 
                 DrawOcclusionDepth(eye.Position.Position, _fovRenderTarget.Size.X, maxDist, 1);
+                PerfAcc(ref PerfStats.FovDepthTicks, perfFovT0);
             }
 
             FinalizeDepthDraw();
@@ -394,6 +396,7 @@ namespace Robust.Client.Graphics.Clyde
 
                 if (_lightManager.DrawShadows)
                 {
+                    var perfShadowT0 = PerfT0();
                     for (var i = 0; i < count; i++)
                     {
                         ref var lightData = ref _lightsToRenderList[i];
@@ -406,7 +409,10 @@ namespace Robust.Client.Graphics.Clyde
                             ShadowMapSize,
                             light.Radius,
                             lightData.ShadowMapIndex);
+                        PerfStats.ShadowDepthDraws += 1;
                     }
+
+                    PerfAcc(ref PerfStats.ShadowDepthTicks, perfShadowT0);
                 }
 
                 FinalizeDepthDraw();
@@ -1566,6 +1572,8 @@ namespace Robust.Client.Graphics.Clyde
         {
             using var _ = _prof.Group("UpdateOcclusionGeometry");
             using var _p = DebugGroup(nameof(UpdateOcclusionGeometry));
+            var perfOccT0 = PerfT0();
+            var perfUploadBefore = PerfStats.OccluderUploadTicks;
 
             var xforms = _entityManager.GetEntityQuery<TransformComponent>();
             var sharedBoundaryEdges = _occluderSharedBoundaryEdges;
@@ -1600,6 +1608,13 @@ namespace Robust.Client.Graphics.Clyde
                 convexBoundaryVertices);
 
             UploadSourceOcclusionDepthGeometry(eyePosition);
+
+            // Build time = total minus the buffer uploads measured inside.
+            if (PerfStagesEnabled)
+            {
+                var total = System.Diagnostics.Stopwatch.GetTimestamp() - perfOccT0;
+                PerfStats.OccluderBuildTicks += total - (PerfStats.OccluderUploadTicks - perfUploadBefore);
+            }
         }
 
         private void BuildFrameOccluderGeometry(
@@ -1747,8 +1762,11 @@ namespace Robust.Client.Graphics.Clyde
                 BindVertexArray(_occlusionMaskVao.Handle);
                 CheckGlError();
 
+                var perfUpT0 = PerfT0();
                 _occlusionMaskVbo.Reallocate(arrayMaskBuffer.AsSpan(0, ami));
                 _occlusionMaskEbo.Reallocate(indexMaskBuffer.AsSpan(0, imi));
+                PerfAcc(ref PerfStats.OccluderUploadTicks, perfUpT0);
+                PerfStats.OccluderUploadBytes += ami * 8L + imi * 2L;
             }
             finally
             {
@@ -1860,9 +1878,12 @@ namespace Robust.Client.Graphics.Clyde
                 BindVertexArray(_occlusionVao.Handle);
                 CheckGlError();
 
+                var perfUpT0 = PerfT0();
                 _occlusionVbo.Reallocate(arrayBuffer.AsSpan(0, ai));
                 _occlusionVIVbo.Reallocate(arrayVIBuffer.AsSpan(0, avi));
                 _occlusionEbo.Reallocate(indexBuffer.AsSpan(0, ii));
+                PerfAcc(ref PerfStats.OccluderUploadTicks, perfUpT0);
+                PerfStats.OccluderUploadBytes += ai * 16L + avi + ii * 2L;
             }
             finally
             {
