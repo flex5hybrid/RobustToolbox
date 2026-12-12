@@ -488,6 +488,10 @@ Had full state: {LastFullState != null}"
         /// </summary>
         private readonly List<GameState> _retired = new();
 
+        // A live toggle invalidates the old ownership window, even if re-enabled
+        // before the next tick. Let GC collect the old objects in this rare case.
+        internal void InvalidateRetired() => _retired.Clear();
+
         /// <summary>
         /// RuCM Simulation Enhanced (B3): a state leaving the buffer here has been applied (or was superseded). Nothing
         /// keeps it past the next tick: game state handlers copy delta values, the full-state representation applies
@@ -537,6 +541,8 @@ Had full state: {LastFullState != null}"
         public void Reset()
         {
             _stateBuffer.Clear();
+            _lastStateFullRep.Clear();
+            _pvsDetachMessages.Clear();
             // Reconnect or full state request: retired states are dropped, not pooled (nothing is returned twice).
             _retired.Clear();
             LastFullState = null;
@@ -546,6 +552,7 @@ Had full state: {LastFullState != null}"
         public void OnFullStateRequested(GameTick tick)
         {
             _stateBuffer.Clear();
+            _retired.Clear();
             LastFullState = null;
             LastFullStateRequested = (tick, DateTime.UtcNow);
         }

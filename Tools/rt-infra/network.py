@@ -17,7 +17,7 @@ LOOPBACK = "127.0.0.1"
 DIRECTIONS = ("tx", "rx")
 STAGES = {
     "client": ("process_packets", "gamestate_deserialize", "gamestate_decompress",
-               "gamestate_apply", "gamestate_reconcile_and_tick", "prediction"),
+               "gamestate_apply", "gamestate_reconcile_and_tick", "prediction", "rollback"),
     "server": ("process_packets", "gamestate_generate", "gamestate_serialize",
                "gamestate_send", "gamestate_compress"),
 }

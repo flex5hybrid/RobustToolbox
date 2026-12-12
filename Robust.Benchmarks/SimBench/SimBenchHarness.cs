@@ -47,7 +47,14 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         var harness = new SimBenchHarness();
         try
         {
-            harness.Execute(opts).GetAwaiter().GetResult();
+            try
+            {
+                harness.Execute(opts).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                harness.OneTimeTearDown().GetAwaiter().GetResult();
+            }
             return 0;
         }
         catch (Exception e)
@@ -352,6 +359,8 @@ public sealed class SimBenchHarness : RobustIntegrationTest
         var gc0 = new int[3];
         var gc1 = new int[3];
         var sw = new Stopwatch();
+        using var process = Process.GetCurrentProcess();
+        double? serverCpu = null, clientCpu = null;
         var cpuStart = TimeSpan.Zero;
 
         // Warmup + measurement in lockstep. In catch-up mode the server occasionally runs several ticks while the
@@ -369,9 +378,11 @@ public sealed class SimBenchHarness : RobustIntegrationTest
                 GC.WaitForPendingFinalizers();
                 for (var g = 0; g < 3; g++)
                     gc0[g] = GC.CollectionCount(g);
+                await server.WaitPost(() => serverCpu = ThreadCpuMs());
+                await client.WaitPost(() => clientCpu = ThreadCpuMs());
                 probe.Recording = true;
                 sw.Start();
-                cpuStart = Process.GetCurrentProcess().TotalProcessorTime;
+                cpuStart = process.TotalProcessorTime;
             }
 
             var serverTicks = catchupEvery > 0 && i % catchupEvery == 0 ? 1 + catchupTicks : 1;
@@ -388,6 +399,11 @@ public sealed class SimBenchHarness : RobustIntegrationTest
 
         probe.Recording = false;
         sw.Stop();
+        var cpuElapsed = process.TotalProcessorTime - cpuStart;
+        await client.WaitPost(() => clientCpu = ThreadCpuMs() - clientCpu);
+        await server.WaitPost(() => serverCpu = ThreadCpuMs() - serverCpu);
+        process.Refresh();
+        var workingSet = process.WorkingSet64;
         for (var g = 0; g < 3; g++)
             gc1[g] = GC.CollectionCount(g);
 
@@ -449,7 +465,10 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             ["applied_mean"] = probe.Applied.Average(),
             ["predicted_ticks_mean"] = probe.Predicted.Average(),
             ["wall_s"] = sw.Elapsed.TotalSeconds,
-            ["process_cpu_s"] = (Process.GetCurrentProcess().TotalProcessorTime - cpuStart).TotalSeconds,
+            ["process_cpu_s"] = cpuElapsed.TotalSeconds,
+            ["client_thread_cpu_ms"] = clientCpu,
+            ["server_thread_cpu_ms"] = serverCpu,
+            ["process_rss_bytes"] = workingSet,
         };
 
         var json = JsonSerializer.Serialize(result);
@@ -469,8 +488,19 @@ public sealed class SimBenchHarness : RobustIntegrationTest
             await File.WriteAllTextAsync(Path.Combine(rawDir, $"{scenario}_{variant}_{rep}.csv"), sb.ToString());
         }
 
-        // Tear down quickly; we don't care about orderly shutdown.
-        Environment.Exit(0);
+    }
+
+    // Main loop thread CPU only. Workers and GC are included in process_cpu_s.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GetThreadTimes(IntPtr handle, out long creation, out long exit,
+        out long kernel, out long user);
+
+    private static double? ThreadCpuMs()
+    {
+        if (OperatingSystem.IsWindows() &&
+            GetThreadTimes(new IntPtr(-2), out _, out _, out var kernel, out var user))
+            return (kernel + user) / 10000d;
+        return null;
     }
 
     private static ulong Mix(ulong h, ulong v)

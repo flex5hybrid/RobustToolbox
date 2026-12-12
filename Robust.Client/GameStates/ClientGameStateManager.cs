@@ -176,6 +176,8 @@ namespace Robust.Client.GameStates
             _network.RegisterNetMessage<MsgStateRequestFull>();
             _client.RunLevelChanged += RunLevelChanged;
 
+            _config.OnValueChanged(Robust.Shared.SimulationEnhanced.SimCVars.StateDeltaPooling, _ => _processor.InvalidateRetired());
+            _config.OnValueChanged(Robust.Shared.SimulationEnhanced.SimCVars.EntityStatePooling, _ => _processor.InvalidateRetired());
             _config.OnValueChanged(CVars.NetInterp, b => _processor.Interpolation = b, true);
             _config.OnValueChanged(CVars.NetPromptInput, value => _promptInput = value, true);
             _config.OnValueChanged(RtCoaCVars.SkipCoveredStateTicks, enabled => _processor.SkipCoveredStateTicks = enabled, true);
@@ -260,6 +262,8 @@ namespace Robust.Client.GameStates
             _perfPreviousTarget = default;
             _perfPreviousPosition = null;
             _processor.Reset();
+            if (_entitySystemManager.TryGetEntitySystem(out ClientDirtySystem? dirty))
+                dirty.ResetSession();
             _detachedDirtyComponents.Clear();
             _timing.CurTick = GameTick.Zero;
             _timing.LastRealTick = GameTick.Zero;

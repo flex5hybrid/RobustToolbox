@@ -7,21 +7,20 @@ namespace Robust.Shared.SimulationEnhanced;
 public static class SimOptions
 {
     /// <see cref="SimCVars.LookupInPlaceRefit"/>
-    public static bool LookupInPlaceRefit;
+    public static volatile bool LookupInPlaceRefit;
 
     /// <see cref="SimCVars.EventTypeHandleKeys"/>
-    public static bool EventTypeHandleKeys;
+    public static volatile bool EventTypeHandleKeys;
 
     /// <see cref="SimCVars.EventCachedHandlers"/>
-    public static bool EventCachedHandlers;
+    public static volatile bool EventCachedHandlers;
 
     /// <see cref="SimCVars.StateDeltaPooling"/>
-    public static bool StateDeltaPooling;
-
-
+    public static volatile bool StateDeltaPooling;
 
     /// <see cref="SimCVars.EntityStatePooling"/>
-    public static bool EntityStatePooling;
+    public static volatile bool EntityStatePooling;
+
     /// <see cref="SimCVars.DenseCoreComponentIndex"/>
-    public static bool DenseCoreComponentIndex;
+    public static volatile bool DenseCoreComponentIndex;
 }

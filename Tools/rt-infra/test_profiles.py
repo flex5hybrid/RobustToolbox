@@ -16,7 +16,7 @@ class ProfileTests(unittest.TestCase):
         manifest = read_json(Path(__file__).with_name("profiles.windows.json"))
         profiles = expand_profiles(manifest["profiles"])
         self.assertEqual(profiles["A"], DEFAULTS)
-        self.assertEqual(len(DEFAULTS), 15)
+        self.assertEqual(len(DEFAULTS), 20)
         self.assertEqual(sum(bool(value) for value in profiles["B"].values()), 3)
         self.assertEqual(sum(bool(value) for value in profiles["C"].values()), 6)
         self.assertFalse(profiles["C"]["rtinfra.compact_state_history"])

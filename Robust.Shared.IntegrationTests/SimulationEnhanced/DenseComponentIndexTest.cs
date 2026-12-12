@@ -164,6 +164,8 @@ internal sealed partial class DenseComponentIndexTest
             var uid = new EntityUid(id);
             var stockFound = ents.TryGetComponent(uid, typeof(T), out var stock);
 
+            Assert.That(ents.TryGetComponent(uid, CompIdx.Index<T>(), out var dynamicComponent), Is.EqualTo(stockFound));
+            Assert.That(dynamicComponent, Is.SameAs(stock));
             Assert.That(ents.TryGetComponent<T>(uid, out var generic), Is.EqualTo(stockFound), $"{step}: TryGetComponent {uid}");
             Assert.That(ents.HasComponent<T>(uid), Is.EqualTo(stockFound), $"{step}: HasComponent {uid}");
             Assert.That(query.TryGetComponent(uid, out var queried), Is.EqualTo(stockFound), $"{step}: query {uid}");

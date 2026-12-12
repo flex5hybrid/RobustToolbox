@@ -96,7 +96,7 @@ internal static class EntityStatePool
     /// </summary>
     public static bool Return(EntityState state)
     {
-        if (state.Pooled)
+        if (state.Pooled || StateCount >= MaxPooledStates)
             return false;
 
         if (state.ComponentChanges.Value is ComponentChange[] { Length: > 0 and <= MaxPooledLength } array)
@@ -117,9 +117,6 @@ internal static class EntityStatePool
         state.NetComponents = null;
 
         var states = _states ??= new Stack<EntityState>();
-        if (states.Count >= MaxPooledStates)
-            return false;
-
         state.Pooled = true;
         states.Push(state);
         return true;

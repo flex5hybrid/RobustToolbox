@@ -85,7 +85,16 @@ internal sealed class RollbackDirtyComponentsTest : RobustIntegrationTest
         });
     }
 
-    private async Task<Trace> Run(bool r2, bool n2 = false)
+    [Test]
+    public async Task SwitchTrackingWhilePredictionIsOutstanding()
+    {
+        var stock = await Run(false);
+        var toggled = await Run(false, toggle: true);
+        Assert.That(toggled.RecordedEntities, Is.GreaterThan(0));
+        Assert.That(toggled.States, Is.EqualTo(stock.States));
+    }
+
+    private async Task<Trace> Run(bool r2, bool n2 = false, bool toggle = false)
     {
         var trace = new Trace();
 
@@ -135,6 +144,8 @@ internal sealed class RollbackDirtyComponentsTest : RobustIntegrationTest
         for (var tick = 0; tick < Ticks; tick++)
         {
             var t = tick;
+            if (toggle && t is 3 or 13 or 18)
+                await client.WaitPost(() => client.CfgMan.SetCVar(SimCVars.RollbackDirtyComponents, t != 13));
             await server.WaitPost(() =>
             {
                 var xformSys = server.System<SharedTransformSystem>();

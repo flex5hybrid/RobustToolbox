@@ -84,8 +84,15 @@ public sealed partial class ClientDirtySystem : EntitySystem
             _clientEntMan.DirtyTracker = null;
         }
 
-        Reset();
+        ResetSession();
+    }
+
+    internal void ResetSession()
+    {
         ClearModifiedComponents();
+        DirtyEntities.Clear();
+        RemovedComponents.Clear();
+        _trackedSince = GameTick.Zero;
     }
 
     private void OnTerminate(ref EntityTerminatingEvent ev)
@@ -197,7 +204,7 @@ public sealed partial class ClientDirtySystem : EntitySystem
     private void ReturnModified(List<IComponent> list)
     {
         list.Clear();
-        if (_modifiedPool.Count < 1024)
+        if (list.Capacity <= 128 && _modifiedPool.Count < 1024)
             _modifiedPool.Push(list);
     }
 

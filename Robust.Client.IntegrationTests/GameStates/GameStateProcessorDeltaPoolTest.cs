@@ -66,6 +66,24 @@ internal sealed class GameStateProcessorDeltaPoolTest
         Assert.That(DeltaStatePool<TransformComponentDeltaState>.Count, Is.EqualTo(1));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void FullRequestOrToggleDropsPendingReturns(bool resync)
+    {
+        SimOptions.StateDeltaPooling = true;
+        var (timing, processor) = Setup();
+        ApplyFullAndDeltas(timing, processor);
+        DeltaStatePools.Clear();
+        if (resync)
+            processor.OnFullStateRequested(new GameTick(4));
+        else
+            processor.InvalidateRetired();
+        timing.LastProcessedTick = timing.LastRealTick = new GameTick(4);
+        processor.TryGetServerState(out _, out _);
+        Assert.That(DeltaStatePool<TransformComponentDeltaState>.Count, Is.Zero);
+        Assert.That(DeltaStatePool<PhysicsComponentDeltaState>.Count, Is.Zero);
+    }
+
     private static void ApplyFullAndDeltas(IClientGameTiming timing, GameStateProcessor processor)
     {
         var full = State(0, 1, out _);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Reflection;
@@ -49,7 +50,7 @@ namespace Robust.Server.GameObjects
         private Histogram? _tickUpdateHistogram;
         private Histogram.Child? _entityNetHistogram;
         private delegate object SessionMessageFactory(EntitySessionEventArgs args, EntityEventArgs message);
-        private readonly Dictionary<Type, SessionMessageFactory> _sessionMessageFactories = new();
+        private readonly ConcurrentDictionary<Type, SessionMessageFactory> _sessionMessageFactories = new();
         private static readonly MethodInfo SessionMessageFactoryMethod = typeof(ServerEntityManager)
             .GetMethod(nameof(CreateSessionMessage), BindingFlags.Static | BindingFlags.NonPublic)!;
 
@@ -62,6 +63,12 @@ namespace Robust.Server.GameObjects
             ReceivedSystemMessage += (_, systemMsg) => EventBus.RaiseEvent(EventSource.Network, systemMsg);
 
             base.Initialize();
+        }
+
+        public override void Shutdown()
+        {
+            base.Shutdown();
+            _sessionMessageFactories.Clear();
         }
 
         public override void Startup()
@@ -305,11 +312,8 @@ namespace Robust.Server.GameObjects
                     case EntityMessageType.SystemMessage:
                         var msg = message.SystemMessage;
                         var type = msg.GetType();
-                        if (!_sessionMessageFactories.TryGetValue(type, out var factory))
-                        {
-                            factory = SessionMessageFactoryMethod.MakeGenericMethod(type).CreateDelegate<SessionMessageFactory>();
-                            _sessionMessageFactories.Add(type, factory);
-                        }
+                        var factory = _sessionMessageFactories.GetOrAdd(type, static messageType =>
+                            SessionMessageFactoryMethod.MakeGenericMethod(messageType).CreateDelegate<SessionMessageFactory>());
 
                         var sessionMsg = factory(new EntitySessionEventArgs(player), msg);
                         ReceivedSystemMessage?.Invoke(this, msg);

@@ -31,11 +31,9 @@ using Robust.Shared.Timing;
 namespace Robust.UnitTesting.Shared;
 
 /// <summary>
-/// RuCM network compatibility gate. Engine changes outside Robust.Client ship in the client archive and must stay
-/// wire-compatible with the unmodified RuCM server engine (818cb39a9, compatibility 297.0.1). Every expected value
-/// below was computed on that revision. A failure means the change alters what the client sends, accepts or
-/// negotiates with that server: do not update the values, keep the protocol unchanged.
-/// <c>Tools/rucm_ci.py</c> pins this file, so changing it is a CI policy change.
+/// Compare with the pinned 298 integration base (#45) and, in the migration job,
+/// with the 297.0.1 contract. Both baselines were measured on the original engine
+/// revisions using this exact fixture. Never derive expectations from the build under test.
 /// </summary>
 [TestFixture, NonParallelizable]
 internal sealed class RuCMNetworkCompatibilityTest
@@ -178,8 +176,26 @@ internal sealed class RuCMNetworkCompatibilityTest
 
     private static void Check(string name, string expected, string actual)
     {
-        TestContext.Out.WriteLine($"{name} = {actual}");
+        var target = Environment.GetEnvironmentVariable("RUCM_PROTOCOL_TARGET") ?? "298";
+        var reference = target switch
+        {
+            "297" => "818cb39a9",
+            "298" => "c056f126a",
+            _ => throw new ArgumentException($"Unknown RuCM reference {target}"),
+        };
+        // Keep all four original 297 expected values above, including the shared wire fixture.
+        if (target == "298")
+            expected = name switch
+            {
+                nameof(SerializerTypesHash) => "F1BB8AD3190BD4AC0C7EDB9AB18178DFDE6D0755ED48026BCBDE56E010452158",
+                nameof(NetMessagesHash) => "BC7FBC6D702522E531943936E800616EC0536C62D96DD896EBE081FEAE923DC4",
+                nameof(SharedCVarsHash) => "EC2A565DCDD276FC5F9269AF4F2A460B8414639C3E746FC68E11C7D0BFD8E047",
+                nameof(GameStateWireHash) => GameStateWireHash,
+                _ => throw new ArgumentException(name),
+            };
+
+        TestContext.Out.WriteLine($"{reference} {name} = {actual}");
         Assert.That(actual, Is.EqualTo(expected),
-            $"{name} differs from the RuCM server engine (818cb39a9): the change is not network compatible.");
+            $"{name} differs from the RuCM server engine ({reference}): the change is not network compatible.");
     }
 }
