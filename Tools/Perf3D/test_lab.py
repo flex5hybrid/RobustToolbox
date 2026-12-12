@@ -1,6 +1,8 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from lab import percentiles
+from lab import percentiles, summarize
 from matrix import cases, comparison, evaluate, valid_transport
 
 
@@ -8,6 +10,24 @@ class Tests(unittest.TestCase):
     def test_nearest_rank(self):
         self.assertEqual(percentiles(list(range(101, 0, -1)))["p99"], 100)
         self.assertEqual(percentiles([17])["p99"], 17)
+
+    def test_counters_use_only_bracketed_work(self):
+        with TemporaryDirectory() as folder:
+            out = Path(folder)
+            (out/"manifest.json").write_text("{}")
+            (out/"server.csv").write_text(
+                "run_id,process,player_id,tick,frame,phase,start_us,duration_us,bytes,value\n"
+                "x,server,0,1,0,tick,0,10,,0\n"
+                "x,server,0,1,0,allocated_bytes,1,0,100,100\n"
+                "x,server,0,1,0,cpu_us,2,0,,50\n"
+                "x,server,0,2,0,tick,100,10,,0\n"
+                "x,server,0,3,0,tick,200,10,,0\n"
+                "x,server,0,3,0,allocated_bytes,201,0,200,200\n"
+                "x,server,0,3,0,cpu_us,202,0,,150\n"
+                "x,server,0,4,0,tick,300,10,,0\n")
+            result = summarize(out, 0, 1)
+            self.assertEqual(result["server_bytes_per_tick"], 50)
+            self.assertEqual(result["server_cpu_core_pct"], 50)
 
     def test_zero_uses_absolute_change(self):
         self.assertEqual(comparison({"x": 0}, {"x": 3}, "x"), dict(a=0, b=3, delta=-3, pct=None))

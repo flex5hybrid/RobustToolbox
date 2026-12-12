@@ -47,6 +47,7 @@ Both roots must contain bin/Server3D and bin/Client3D built with equivalent inst
 python Tools/Perf3D/matrix.py ../A ../B runs/pilot --machine host-A --pilot
 python Tools/Perf3D/matrix.py ../A ../B runs/broadcast --machine host-A --case S1-32 --metric send_tick_us:p50
 python Tools/Perf3D/matrix.py ../A ../B runs/full --machine host-A
+python Tools/Perf3D/table.py runs/pilot.csv runs/pilot
 python Tools/Perf3D/latency.py runs/pilot/S2-delay/AB-1-0 runs/pilot/S2-delay/AB-1-1 runs/delay.svg
 python Tools/Perf3D/compat.py ../original ../B runs/mixed
 python Tools/Perf3D/verify.py pixels ../A ../B runs/pixels

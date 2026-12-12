@@ -92,6 +92,7 @@ def summarize(out, warm, duration):
     by = defaultdict(list)
     windows = defaultdict(lambda: [[], []])
     retained = []
+    counter_points = defaultdict(list)
     first = ("first_frame","gpu_create","gpu_delete","peak_rss_bytes","connect","context","world",
              "load","decode","upload","asset_bytes","sessions_closed","input_dropped","snapshot_gap",
              "input_rejected","retained_bytes")
@@ -126,6 +127,9 @@ def summarize(out, warm, duration):
                         retained.append([int(tick),int(value)])
                     dt = float(dt)
                     key = role + "." + phase
+                    if phase in ("allocated_bytes", "cpu_us"):
+                        activity = "server.tick" if role == "server" else "client.frame"
+                        counter_points[key].append((float(ts), len(by[activity]), int(value)))
                     by[key].append(float(value) if size or phase in ("send_failed", "overloaded", "remaining_commands", "pending_max", "frame_steps", "cpu_us", "sequence", "sessions_closed", "players", "gc0", "gc1", "gc2", "gpu_us", "gc_pause_us", "gpu_create", "gpu_delete", "remote_x_um", "correction_um") else dt)
                     if phase == "tick":
                         by["lateness_us"].append(float(value))
@@ -160,12 +164,14 @@ def summarize(out, warm, duration):
         extra.update(deadline_miss_pct=misses*100/len(by["server.tick"]),max_late_run=longest,
                      wire_bytes_s=sum(by["server.write_bytes"])/duration)
     for role, phase in (("server","tick"), ("client","frame")):
-        cpu = by.get(role+".cpu_us", [])
-        if len(cpu) > 1:
-            extra[role+"_cpu_core_pct"] = (cpu[-1]-cpu[0])/duration/10000
-        alloc = by.get(role + ".allocated_bytes", [])
-        if len(alloc) > 1 and by.get(role+"."+phase):
-            extra[role+"_bytes_per_"+phase] = (alloc[-1]-alloc[0])/len(by[role+"."+phase])
+        # Counter samples are periodic. Use only frames/ticks and wall time between
+        # the two samples, excluding partial intervals at either end of the run.
+        cpu = counter_points[role+".cpu_us"]
+        if len(cpu) > 1 and cpu[-1][0] > cpu[0][0]:
+            extra[role+"_cpu_core_pct"] = 100*(cpu[-1][2]-cpu[0][2])/(cpu[-1][0]-cpu[0][0])
+        alloc = counter_points[role+".allocated_bytes"]
+        if len(alloc) > 1 and alloc[-1][1] > alloc[0][1]:
+            extra[role+"_bytes_per_"+phase] = (alloc[-1][2]-alloc[0][2])/(alloc[-1][1]-alloc[0][1])
     if by.get("server.tick"):
         ticks = by["server.tick"]
         extra["work_over_budget_pct"] = sum(x > 1e6/120 for x in ticks)*100/len(ticks)
