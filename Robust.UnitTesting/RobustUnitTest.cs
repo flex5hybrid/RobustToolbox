@@ -47,6 +47,7 @@ namespace Robust.UnitTesting
                 typeof(EyeComponent),
                 typeof(MapComponent),
                 typeof(MapGridComponent),
+                typeof(PhysicsPlaneComponent),
                 typeof(ContainerManagerComponent),
                 typeof(MetaDataComponent),
                 typeof(TransformComponent),

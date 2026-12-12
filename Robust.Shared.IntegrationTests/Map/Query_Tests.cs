@@ -68,7 +68,7 @@ internal sealed class Query_Tests
             mapSystem.SetTile(grid, new Vector2i(0, i), new Tile(1));
         }
 
-        xformSystem.SetWorldRotation(grid.Owner, radians);
+        xformSystem.SetWorldRotation(grid.Owner, SpatialMath.FromYaw(radians));
 
         var grids = new List<Entity<MapGridComponent>>();
         mapSystem.FindGridsIntersecting(map, worldAABB, ref grids);

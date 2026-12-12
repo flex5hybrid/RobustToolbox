@@ -163,7 +163,7 @@ namespace Robust.Client.Graphics.Clyde
                 Eye.GetViewMatrixInv(out var viewMatrixInv, RenderScale);
                 newPoint = Vector2.Transform(newPoint, viewMatrixInv);
 
-                return new MapCoordinates(newPoint, Eye.Position.MapId);
+                return new MapCoordinates(Eye.PlaneFrame.LiftPoint(newPoint), Eye.Position.MapId);
             }
 
             public Vector2 WorldToLocal(Vector2 point)

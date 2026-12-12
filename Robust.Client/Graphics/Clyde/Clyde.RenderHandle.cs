@@ -259,7 +259,7 @@ namespace Robust.Client.Graphics.Clyde
                     xformSystem ??= _entities.System<SharedTransformSystem>();
                     var query = _entities.GetEntityQuery<TransformComponent>();
                     xform ??= query.GetComponent(entity);
-                    worldRot = xformSystem.GetWorldRotation(xform, query);
+                    worldRot = xformSystem.GetPhysicsPlanePose(entity).Rotation;
                 }
 
                 if (postShaders is { Count: > 0 })

@@ -80,8 +80,13 @@ public sealed partial class EntityLookupSystem
         HashSet<EntityUid> intersecting,
         T shape,
         Transform shapeTransform,
-        LookupFlags flags) where T : IPhysShape
+        LookupFlags flags,
+        EntityUid? physicsPlane = null) where T : IPhysShape
     {
+        var plane = physicsPlane ?? _map.GetMapOrInvalid(mapId);
+        if (!plane.IsValid())
+            return;
+
         var worldAABB = shape.ComputeAABB(shapeTransform, 0);
         var state = new EntityQueryState<T>(intersecting,
             shape,
@@ -94,16 +99,16 @@ public sealed partial class EntityLookupSystem
             flags);
 
         // Need to include maps
-        _map.FindGridsIntersecting(mapId, worldAABB, ref state,
+        _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref state,
             static (EntityUid uid, MapGridComponent _, ref EntityQueryState<T> state) =>
             {
                 var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, uid);
                 var localAabb = state.Shape.ComputeAABB(localTransform, 0);
                 state.Lookup.AddEntitiesIntersecting(uid, state.Intersecting, state.Shape, localAabb, localTransform, state.Flags);
                 return true;
-            }, approx: true, includeMap: false);
+            }, includeMap: false);
 
-        var mapUid = _map.GetMapOrInvalid(mapId);
+        var mapUid = plane;
         var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, mapUid);
         var localAabb = state.Shape.ComputeAABB(localTransform, 0);
 
@@ -230,8 +235,13 @@ public sealed partial class EntityLookupSystem
         T shape,
         Transform shapeTransform,
         LookupFlags flags,
-        EntityUid? ignored = null) where T : IPhysShape
+        EntityUid? ignored = null,
+        EntityUid? physicsPlane = null) where T : IPhysShape
     {
+        var plane = physicsPlane ?? _map.GetMapOrInvalid(mapId);
+        if (!plane.IsValid())
+            return false;
+
         var worldAABB = shape.ComputeAABB(shapeTransform, 0);
         var state = new AnyEntityQueryState<T>(false,
             ignored,
@@ -245,7 +255,7 @@ public sealed partial class EntityLookupSystem
             flags);
 
         // Need to include maps
-        _map.FindGridsIntersecting(mapId, worldAABB, ref state,
+        _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref state,
             static (EntityUid uid, MapGridComponent _, ref AnyEntityQueryState<T> state) =>
             {
                 var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, uid);
@@ -258,11 +268,11 @@ public sealed partial class EntityLookupSystem
                 }
 
                 return true;
-            }, approx: true, includeMap: false);
+            }, includeMap: false);
 
         if (!state.Found)
         {
-            var mapUid = _map.GetMapOrInvalid(mapId);
+            var mapUid = plane;
             var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, mapUid);
             var localAabb = state.Shape.ComputeAABB(localTransform, 0);
             state.Found = AnyEntitiesIntersecting(mapUid, shape, localAabb, localTransform, flags, ignored);
@@ -405,7 +415,7 @@ public sealed partial class EntityLookupSystem
         LookupFlags flags,
         EntityUid? ignored = null)
     {
-        var broadphaseInv = _transform.GetInvWorldMatrix(lookupUid);
+        var broadphaseInv = _transform.GetInvPhysicsPlaneMatrix(lookupUid);
         var polygon = new SlimPolygon(worldBounds, broadphaseInv, out var localAABB);
 
         var result = AnyEntitiesIntersecting(lookupUid,
@@ -429,9 +439,8 @@ public sealed partial class EntityLookupSystem
         float arcWidth,
         LookupFlags flags = DefaultFlags)
     {
-        var position = _transform.ToMapCoordinates(coordinates);
-
-        return GetEntitiesInArc(position, range, direction, arcWidth, flags);
+        var mapPos = _transform.ToMapCoordinates(coordinates);
+        return GetEntitiesInArc(mapPos, _transform.GetPhysicsPlane(coordinates.EntityId), range, direction, arcWidth, flags);
     }
 
     public IEnumerable<EntityUid> GetEntitiesInArc(
@@ -440,10 +449,22 @@ public sealed partial class EntityLookupSystem
         Angle direction,
         float arcWidth,
         LookupFlags flags = DefaultFlags)
+        => GetEntitiesInArc(coordinates, _map.GetMapOrInvalid(coordinates.MapId), range, direction, arcWidth, flags);
+
+    private IEnumerable<EntityUid> GetEntitiesInArc(MapCoordinates coordinates, EntityUid plane,
+        float range, Angle direction, float arcWidth, LookupFlags flags)
     {
-        foreach (var entity in GetEntitiesInRange(coordinates, range * 2, flags))
+        if (!TryGetPlanePoint(plane, coordinates, out var origin))
+            yield break;
+
+        var entities = new HashSet<EntityUid>();
+        GetEntitiesInRange(coordinates.MapId, plane, origin, range * 2, entities, flags);
+        var frame = _transform.GetPhysicsPlaneFrame(plane);
+        foreach (var entity in entities)
         {
-            var angle = new Angle(_transform.GetWorldPosition(entity) - coordinates.Position);
+            if (!frame.TryProjectPoint(_transform.GetWorldPosition(entity), out var point))
+                continue;
+            var angle = new Angle(point - origin);
             if (angle.Degrees < direction.Degrees + arcWidth / 2 &&
                 angle.Degrees > direction.Degrees - arcWidth / 2)
                 yield return entity;
@@ -514,30 +535,24 @@ public sealed partial class EntityLookupSystem
         if (mapPos.MapId == MapId.Nullspace)
             return false;
 
-        var shape = new PhysShapeCircle(range, mapPos.Position);
-        return AnyEntitiesIntersecting(mapPos.MapId, shape, Physics.Transform.Empty, flags, uid);
+        var plane = _transform.GetPhysicsPlane(uid);
+        return TryGetPlanePoint(plane, mapPos, out var point)
+            && AnyEntitiesIntersecting(mapPos.MapId, new PhysShapeCircle(range, point), Physics.Transform.Empty, flags, uid, plane);
     }
 
     public HashSet<EntityUid> GetEntitiesInRange(EntityUid uid, float range, LookupFlags flags = DefaultFlags)
     {
-        var mapPos = _transform.GetMapCoordinates(uid);
-
-        if (mapPos.MapId == MapId.Nullspace)
-            return [];
-
-        var intersecting = GetEntitiesInRange(mapPos, range, flags);
-        intersecting.Remove(uid);
-        return intersecting;
+        var entities = new HashSet<EntityUid>();
+        GetEntitiesInRange(uid, range, entities, flags);
+        return entities;
     }
 
     public void GetEntitiesInRange(EntityUid uid, float range, HashSet<EntityUid> entities, LookupFlags flags = DefaultFlags)
     {
         var mapPos = _transform.GetMapCoordinates(uid);
-
-        if (mapPos.MapId == MapId.Nullspace)
-            return;
-
-        GetEntitiesInRange(mapPos.MapId, mapPos.Position, range, entities, flags);
+        var plane = _transform.GetPhysicsPlane(uid);
+        if (TryGetPlanePoint(plane, mapPos, out var point))
+            GetEntitiesInRange(mapPos.MapId, plane, point, range, entities, flags);
         entities.Remove(uid);
     }
 
@@ -549,15 +564,19 @@ public sealed partial class EntityLookupSystem
         if (mapId == MapId.Nullspace)
             return;
 
-        var (worldPos, worldRot) = _transform.GetWorldPositionRotation(xform);
-        var worldAABB = GetAABBNoContainer(uid, worldPos, worldRot);
+        var plane = _transform.GetPhysicsPlane(uid);
+        var relative = _transform.GetWorldMatrix(xform) * _transform.GetPhysicsPlaneFrame(plane).PlaneFromWorld;
+        if (!SpatialMath.TryGetMapPlane(relative, out var matrix))
+            return;
+
+        var transform = GetRigidTransform(matrix);
+        var worldAABB = GetAABBNoContainer(uid, matrix.Translation, PhysicsPlaneFrame.GetRigidAngle(matrix));
         var existing = intersecting.Contains(uid);
-        var transform = new Transform(worldPos, worldRot);
 
         var state = (uid, transform, intersecting, _fixturesQuery, this, _physics, flags);
 
-        // Unfortuantely I can't think of a way to de-dupe this with the other ones as it's slightly different.
-        _map.FindGridsIntersecting(mapId, worldAABB, ref state,
+        // Unfortunately I can't think of a way to de-dupe this with the other ones as it's slightly different.
+        _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref state,
             static (EntityUid gridUid, MapGridComponent grid,
                 ref (EntityUid entity, Transform transform, HashSet<EntityUid> intersecting,
                     EntityQuery<FixturesComponent> fixturesQuery, EntityLookupSystem lookup, SharedPhysicsSystem physics, LookupFlags flags) state) =>
@@ -565,9 +584,9 @@ public sealed partial class EntityLookupSystem
                 EntityIntersectingQuery(gridUid, state);
 
                 return true;
-            }, approx: true, includeMap: false);
+            }, includeMap: false);
 
-        var mapUid = _map.GetMapOrInvalid(mapId);
+        var mapUid = plane;
         EntityIntersectingQuery(mapUid, state);
 
         // Remove the entity itself (unless it was passed in).
@@ -628,8 +647,7 @@ public sealed partial class EntityLookupSystem
         if (!coordinates.IsValid(EntityManager))
             return false;
 
-        var mapPos = _transform.ToMapCoordinates(coordinates);
-        return AnyEntitiesIntersecting(mapPos, flags);
+        return AnyEntitiesInRange(coordinates, LookupEpsilon, flags);
     }
 
     public bool AnyEntitiesInRange(EntityCoordinates coordinates, float range, LookupFlags flags = DefaultFlags)
@@ -638,13 +656,14 @@ public sealed partial class EntityLookupSystem
             return false;
 
         var mapPos = _transform.ToMapCoordinates(coordinates);
-        return AnyEntitiesInRange(mapPos, range, flags);
+        var plane = _transform.GetPhysicsPlane(coordinates.EntityId);
+        return TryGetPlanePoint(plane, mapPos, out var point)
+            && AnyEntitiesIntersecting(mapPos.MapId, new PhysShapeCircle(range, point), Physics.Transform.Empty, flags, physicsPlane: plane);
     }
 
     public HashSet<EntityUid> GetEntitiesIntersecting(EntityCoordinates coordinates, LookupFlags flags = DefaultFlags)
     {
-        var mapPos = _transform.ToMapCoordinates(coordinates);
-        return GetEntitiesIntersecting(mapPos, flags);
+        return GetEntitiesInRange(coordinates, LookupEpsilon, flags);
     }
 
     public HashSet<EntityUid> GetEntitiesInRange(EntityCoordinates coordinates, float range, LookupFlags flags = DefaultFlags)
@@ -661,7 +680,9 @@ public sealed partial class EntityLookupSystem
         if (mapPos.MapId == MapId.Nullspace)
             return;
 
-        GetEntitiesInRange(mapPos.MapId, mapPos.Position, range, entities, flags);
+        var plane = _transform.GetPhysicsPlane(coordinates.EntityId);
+        if (TryGetPlanePoint(plane, mapPos, out var point))
+            GetEntitiesInRange(mapPos.MapId, plane, point, range, entities, flags);
     }
 
     #endregion
@@ -680,9 +701,9 @@ public sealed partial class EntityLookupSystem
     {
         if (coordinates.MapId == MapId.Nullspace) return false;
 
-        var shape = new PhysShapeCircle(range, coordinates.Position);
-
-        return AnyEntitiesIntersecting(coordinates.MapId, shape, Physics.Transform.Empty, flags);
+        var plane = _map.GetMapOrInvalid(coordinates.MapId);
+        return TryGetPlanePoint(plane, coordinates, out var point)
+            && AnyEntitiesIntersecting(coordinates.MapId, new PhysShapeCircle(range, point), Physics.Transform.Empty, flags);
     }
 
     public HashSet<EntityUid> GetEntitiesIntersecting(MapCoordinates coordinates, LookupFlags flags = DefaultFlags)
@@ -694,12 +715,19 @@ public sealed partial class EntityLookupSystem
 
     public HashSet<EntityUid> GetEntitiesInRange(MapCoordinates coordinates, float range, LookupFlags flags = DefaultFlags)
     {
-        return GetEntitiesInRange(coordinates.MapId, coordinates.Position, range, flags);
+        var plane = _map.GetMapOrInvalid(coordinates.MapId);
+        return TryGetPlanePoint(plane, coordinates, out var point)
+            ? GetEntitiesInRange(coordinates.MapId, point, range, flags)
+            : [];
     }
 
     #endregion
 
     #region MapId
+
+    public HashSet<EntityUid> GetEntitiesInRange(MapId mapId, Vector3 worldPos, float range,
+        LookupFlags flags = DefaultFlags)
+        => GetEntitiesInRange(new MapCoordinates(worldPos, mapId), range, flags);
 
     public HashSet<EntityUid> GetEntitiesInRange(MapId mapId, Vector2 worldPos, float range,
         LookupFlags flags = DefaultFlags)
@@ -724,13 +752,25 @@ public sealed partial class EntityLookupSystem
 
     public void GetEntitiesInRange(MapId mapId, Vector2 worldPos, float range, HashSet<EntityUid> entities, LookupFlags flags = DefaultFlags)
     {
-        DebugTools.Assert(range > 0, "Range must be a positive float");
+        GetEntitiesInRange(mapId, _map.GetMapOrInvalid(mapId), worldPos, range, entities, flags);
+    }
 
-        if (mapId == MapId.Nullspace)
+    private void GetEntitiesInRange(MapId mapId, EntityUid plane, Vector2 position, float range,
+        HashSet<EntityUid> entities, LookupFlags flags)
+    {
+        DebugTools.Assert(range > 0, "Range must be a positive float");
+        if (!plane.IsValid())
             return;
 
-        var shape = new PhysShapeCircle(range, worldPos);
-        AddEntitiesIntersecting(mapId, entities, shape, Physics.Transform.Empty, flags);
+        var shape = new PhysShapeCircle(range, position);
+        AddEntitiesIntersecting(mapId, entities, shape, Physics.Transform.Empty, flags, plane);
+    }
+
+    private bool TryGetPlanePoint(EntityUid plane, MapCoordinates coordinates, out Vector2 point)
+    {
+        point = default;
+        return plane.IsValid() && coordinates.MapId != MapId.Nullspace
+            && _transform.GetPhysicsPlaneFrame(plane).TryProjectPoint(coordinates.Position, out point);
     }
 
     #endregion
@@ -756,7 +796,7 @@ public sealed partial class EntityLookupSystem
         if (!_broadQuery.TryGetComponent(gridId, out var lookup))
             return;
 
-        var localAABB = _transform.GetInvWorldMatrix(gridId).TransformBox(worldAABB);
+        var localAABB = _transform.GetInvPhysicsPlaneMatrix(gridId).TransformBox(worldAABB);
         var polygon = new SlimPolygon(localAABB);
 
         AddEntitiesIntersecting(gridId, intersecting, polygon, localAABB, Physics.Transform.Empty, flags, lookup);
@@ -768,7 +808,7 @@ public sealed partial class EntityLookupSystem
         if (!_broadQuery.TryGetComponent(gridId, out var lookup))
             return;
 
-        var polygon = new SlimPolygon(worldBounds, _transform.GetInvWorldMatrix(gridId), out var localAABB);
+        var polygon = new SlimPolygon(worldBounds, _transform.GetInvPhysicsPlaneMatrix(gridId), out var localAABB);
         AddEntitiesIntersecting(gridId, intersecting, polygon, localAABB, Physics.Transform.Empty, flags, lookup);
         AddContained(intersecting, flags);
     }
@@ -785,18 +825,19 @@ public sealed partial class EntityLookupSystem
         if (mapId == MapId.Nullspace)
             return;
 
+        var plane = _map.GetMapOrInvalid(mapId);
         var state = (callback, _broadQuery);
 
-        _map.FindGridsIntersecting(mapId, worldBounds, ref state,
+        _map.FindGridsOnPhysicsPlane(plane, worldBounds.CalcBoundingBox(), ref state,
             static (EntityUid uid, MapGridComponent grid,
                 ref (ComponentQueryCallback<BroadphaseComponent> callback, EntityQuery<BroadphaseComponent> _broadQuery)
                     tuple) =>
             {
                 tuple.callback(uid, tuple._broadQuery.GetComponent(uid));
                 return true;
-            }, approx: true, includeMap: false);
+            }, includeMap: false);
 
-        var mapUid = _map.GetMapOrInvalid(mapId);
+        var mapUid = plane;
         callback(mapUid, _broadQuery.GetComponent(mapUid));
     }
 
@@ -825,13 +866,12 @@ public sealed partial class EntityLookupSystem
 
         if (worldMatrix == null || angle == null)
         {
-            var (_, wAng, wMat) = _transform.GetWorldPositionRotationMatrix(tileRef.GridUid);
-            worldMatrix = wMat;
-            angle = wAng;
+            worldMatrix = _transform.GetPhysicsPlaneMatrix(tileRef.GridUid);
+            angle = PhysicsPlaneFrame.GetRigidAngle(worldMatrix.Value);
         }
 
         var expand = new Vector2(0.5f, 0.5f);
-        var center = Vector2.Transform(tileRef.GridIndices + expand, worldMatrix.Value) * grid.TileSize;
+        var center = Vector2.Transform((tileRef.GridIndices + expand) * grid.TileSize, worldMatrix.Value);
         var translatedBox = Box2.CenteredAround(center, new Vector2(grid.TileSize, grid.TileSize));
 
         return new Box2Rotated(translatedBox, -angle.Value, center);

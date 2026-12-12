@@ -15,9 +15,10 @@ public sealed partial class SpawnCommand : LocalizedCommands
 
     public override void Execute(IConsoleShell shell, string argStr, string[] args)
     {
-        if (args.Length is < 1 or > 3)
+        if (args.Length is < 1 or > 4)
         {
             shell.WriteError("Incorrect number of arguments. " + Help);
+            return;
         }
 
         var pAE = shell.Player?.AttachedEntity ?? EntityUid.Invalid;
@@ -39,10 +40,17 @@ public sealed partial class SpawnCommand : LocalizedCommands
         }
         else if (pAE != EntityUid.Invalid)
         {
-            var coords = new MapCoordinates(
-                float.Parse(args[1], CultureInfo.InvariantCulture),
-                float.Parse(args[2], CultureInfo.InvariantCulture),
-                _entityManager.GetComponent<TransformComponent>(pAE).MapID);
+            var transform = _entityManager.GetComponent<TransformComponent>(pAE);
+            var z = _entityManager.System<SharedTransformSystem>().GetWorldPosition(transform).Z;
+            if (!float.TryParse(args[1], CultureInfo.InvariantCulture, out var x) ||
+                !float.TryParse(args[2], CultureInfo.InvariantCulture, out var y) ||
+                args.Length == 4 && !float.TryParse(args[3], CultureInfo.InvariantCulture, out z) ||
+                !float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+            {
+                shell.WriteError(Help);
+                return;
+            }
+            var coords = new MapCoordinates(x, y, z, transform.MapID);
 
             var createdEntity = _entityManager.SpawnEntity(args[0], coords);
             placementEv = new PlacementEntityEvent(createdEntity, _entityManager.GetComponent<TransformComponent>(createdEntity).Coordinates, PlacementEventAction.Create, shell.Player?.UserId);

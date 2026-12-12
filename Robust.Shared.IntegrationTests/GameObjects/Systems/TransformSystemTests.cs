@@ -30,10 +30,10 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var sim = SimulationFactory();
             var entMan = sim.Resolve<IEntityManager>();
             var map = sim.CreateMap().MapId;
-            var ent1 = entMan.SpawnEntity(null, new MapCoordinates(Vector2.Zero, map));
+            var ent1 = entMan.SpawnEntity(null, new MapCoordinates(Vector3.Zero, map));
 
             entMan.System<AnchoredSystemTests.MoveEventTestSystem>().ResetCounters();
-            entMan.System<TransformSystem>().SetLocalPosition(ent1, Vector2.One);
+            entMan.System<TransformSystem>().SetLocalPosition(ent1, new Vector3(Vector2.One, 0f));
             entMan.System<AnchoredSystemTests.MoveEventTestSystem>().AssertMoved(false);
         }
 
@@ -48,12 +48,12 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var xformSystem = sim.Resolve<IEntitySystemManager>().GetEntitySystem<SharedTransformSystem>();
             var mapId = sim.CreateMap().MapId;
 
-            var parent = entManager.SpawnEntity(null, new MapCoordinates(Vector2.One, mapId));
+            var parent = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(Vector2.One, 0f), mapId));
             var parentXform = entManager.GetComponent<TransformComponent>(parent);
-            Assert.That(parentXform.LocalPosition, Is.EqualTo(Vector2.One));
+            Assert.That(parentXform.LocalPosition, Is.EqualTo(new Vector3(Vector2.One, 0f)));
 
-            var child1 = entManager.SpawnEntity(null, new MapCoordinates(Vector2.One, mapId));
-            var child2 = entManager.SpawnEntity(null, new MapCoordinates(new Vector2(10f, 10f), mapId));
+            var child1 = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(Vector2.One, 0f), mapId));
+            var child2 = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(10f, 10f, 0f), mapId));
 
             var child1Xform = entManager.GetComponent<TransformComponent>(child1);
             var child2Xform = entManager.GetComponent<TransformComponent>(child2);
@@ -63,14 +63,14 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var mover1 = xformSystem.GetMoverCoordinates(child1, child1Xform);
             var mover2 = xformSystem.GetMoverCoordinates(child2, child2Xform);
 
-            Assert.That(mover1.Position, Is.EqualTo(Vector2.One));
-            Assert.That(mover2.Position, Is.EqualTo(new Vector2(10f, 10f)));
+            Assert.That(mover1.Position, Is.EqualTo(new Vector3(Vector2.One, 0f)));
+            Assert.That(mover2.Position, Is.EqualTo(new Vector3(new Vector2(10f, 10f), 0f)));
 
-            var child3 = entManager.SpawnEntity(null, new MapCoordinates(Vector2.One, mapId));
+            var child3 = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(Vector2.One, 0f), mapId));
             var child3Xform = entManager.GetComponent<TransformComponent>(child3);
             xformSystem.SetParent(child3, child3Xform, child2, parentXform: child2Xform);
 
-            Assert.That(xformSystem.GetMoverCoordinates(child3, child3Xform).Position, Is.EqualTo(Vector2.One));
+            Assert.That(xformSystem.GetMoverCoordinates(child3, child3Xform).Position, Is.EqualTo(new Vector3(Vector2.One, 0f)));
         }
 
         /// <summary>
@@ -84,10 +84,10 @@ namespace Robust.UnitTesting.Shared.GameObjects.Systems
             var xformSystem = sim.Resolve<IEntitySystemManager>().GetEntitySystem<SharedTransformSystem>();
             var mapId = sim.CreateMap().MapId;
 
-            var parent = entManager.SpawnEntity(null, new MapCoordinates(Vector2.One, mapId));
+            var parent = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(Vector2.One, 0f), mapId));
             var parentXform = entManager.GetComponent<TransformComponent>(parent);
 
-            var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector2.Zero));
+            var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector3.Zero));
             var childXform = entManager.GetComponent<TransformComponent>(child);
 
             Assert.That(parentXform.MapID, Is.EqualTo(mapId));

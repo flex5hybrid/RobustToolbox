@@ -59,7 +59,12 @@ namespace Robust.Client.Graphics.Clyde
             }
 
             _grids.Clear();
-            _mapSystem.FindGridsIntersecting(mapId, worldBounds, ref _grids);
+            var plane = eye.PhysicsPlane ?? _mapSystem.GetMapOrInvalid(mapId);
+            _mapSystem.FindGridsOnPhysicsPlane(plane, worldAABB, ref _grids, static (EntityUid uid, MapGridComponent grid, ref List<Entity<MapGridComponent>> grids) =>
+            {
+                grids.Add((uid, grid));
+                return true;
+            }, includeMap: true);
 
             var requiresFlush = true;
             GLShaderProgram gridProgram = default!;
@@ -84,16 +89,18 @@ namespace Robust.Client.Graphics.Clyde
                     gridProgram.SetUniform(UniIModUV, new Vector4(0, 0, 1, 1));
                 }
 
-                var matrix = _transformSystem.GetWorldMatrix(mapGrid);
+                if (!_transformSystem.TryGetPhysicsPlaneMatrix(mapGrid, out var matrix) || !Matrix3x2.Invert(matrix, out var inverse))
+                    continue;
+                var localBounds = inverse.TransformBox(worldBounds);
                 matrix.Translation += GetPixelSnapOffset(
                     matrix.Translation,
-                    eye.Position.Position + eye.Offset,
+                    eye.PlanePosition + eye.Offset,
                     eye.Rotation,
                     eye.Scale * viewport.RenderScale *
                         new Vector2(EyeManager.PixelsPerMeter, -EyeManager.PixelsPerMeter),
                     viewport.Size);
                 gridProgram.SetUniform(UniIModelMatrix, matrix);
-                var enumerator = _mapSystem.GetMapChunks(mapGrid.Owner, mapGrid.Comp, worldBounds);
+                var enumerator = _mapSystem.GetLocalMapChunks(mapGrid.Owner, mapGrid.Comp, localBounds);
 
                 // Handle base texture updates.
                 while (enumerator.MoveNext(out var chunk))
@@ -130,7 +137,7 @@ namespace Robust.Client.Graphics.Clyde
                 // Handle edge sprites.
                 if (_drawTileEdges)
                 {
-                    enumerator = _mapSystem.GetMapChunks(mapGrid.Owner, mapGrid.Comp, worldBounds);
+                    enumerator = _mapSystem.GetLocalMapChunks(mapGrid.Owner, mapGrid.Comp, localBounds);
                     while (enumerator.MoveNext(out var chunk))
                     {
                         var datum = data[chunk.Indices];
@@ -139,7 +146,7 @@ namespace Robust.Client.Graphics.Clyde
                     }
                 }
 
-                enumerator = _mapSystem.GetMapChunks(mapGrid.Owner, mapGrid.Comp, worldBounds);
+                enumerator = _mapSystem.GetLocalMapChunks(mapGrid.Owner, mapGrid.Comp, localBounds);
 
                 // Draw chunks
                 while (enumerator.MoveNext(out var chunk))

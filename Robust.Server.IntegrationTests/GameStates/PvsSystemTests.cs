@@ -50,8 +50,8 @@ public sealed class PvsSystemTests : RobustIntegrationTest
         EntityUid player = default;
         EntityUid other = default;
         TransformComponent otherXform = default!;
-        var gridCoords = new EntityCoordinates(grid, new Vector2(0.5f, 0.5f));
-        var mapCoords = new EntityCoordinates(map, new Vector2(2, 2));
+        var gridCoords = new EntityCoordinates(grid, new Vector3(0.5f, 0.5f, 0f));
+        var mapCoords = new EntityCoordinates(map, new Vector3(2, 2, 0f));
         await server.WaitPost(() =>
         {
             player = sEntMan.SpawnEntity(null, gridCoords);

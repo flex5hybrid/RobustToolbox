@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Robust.Shared.Maths;
 using Robust.Shared.Map;
 
 namespace Robust.Client.Placement.Modes
@@ -35,11 +36,11 @@ namespace Robust.Client.Placement.Modes
             }
 
             var closestNode = (from Vector2 node in nodes
-                                   orderby (node - MouseCoords.Position).LengthSquared() ascending
+                                   orderby (node - MouseCoords.Position.XY()).LengthSquared() ascending
                                    select node).First();
 
             MouseCoords = new EntityCoordinates(MouseCoords.EntityId,
-                closestNode + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y));
+                (closestNode + new Vector2(pManager.PlacementOffset.X, pManager.PlacementOffset.Y)).WithZ(MouseCoords.Z));
         }
 
         public override bool IsValidPosition(EntityCoordinates position)

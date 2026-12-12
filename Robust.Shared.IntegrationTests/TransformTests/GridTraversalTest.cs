@@ -24,14 +24,14 @@ internal sealed class GridTraversalTest : RobustIntegrationTest
         MapId mapId = default!;
         EntityUid map = default;
         EntityUid grid = default;
-        Vector2 gridMapPos = default;
+        Vector3 gridMapPos = default;
         await server.WaitPost(() =>
         {
             map = sEntMan.System<SharedMapSystem>().CreateMap(out mapId);
             var gridComp = mapSys.CreateGridEntity(mapId);
             grid = gridComp.Owner;
             mapSys.SetTile(grid, gridComp, Vector2i.Zero, new Tile(1));
-            var gridCentre = new EntityCoordinates(grid, .5f, .5f);
+            var gridCentre = new EntityCoordinates(grid, .5f, .5f, 0f);
              gridMapPos = xforms.ToMapCoordinates(gridCentre).Position;
         });
 
@@ -57,26 +57,26 @@ internal sealed class GridTraversalTest : RobustIntegrationTest
             sEntMan.Deleted(entity);
 
             // and using local grid coords also works.
-            entity = sEntMan.SpawnEntity(null, new EntityCoordinates(grid, 0.5f, 0.5f));
+            entity = sEntMan.SpawnEntity(null, new EntityCoordinates(grid, 0.5f, 0.5f, 0f));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).MapUid, Is.EqualTo(map));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).GridUid, Is.EqualTo(grid));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).ParentUid, Is.EqualTo(grid));
             sEntMan.Deleted(entity);
 
             // Spawning an entity far away from the grid will leave it parented to the map.
-            entity = sEntMan.SpawnEntity(null, new MapCoordinates(new Vector2(100f, 100f), mapId));
+            entity = sEntMan.SpawnEntity(null, new MapCoordinates(new Vector3(100f, 100f, 0f), mapId));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).MapUid, Is.EqualTo(map));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).GridUid, Is.Null);
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).ParentUid, Is.EqualTo(map));
             sEntMan.Deleted(entity);
 
-            entity = sEntMan.SpawnEntity(null, new EntityCoordinates(map, new Vector2(100f, 100f)));
+            entity = sEntMan.SpawnEntity(null, new EntityCoordinates(map, new Vector3(100f, 100f, 0f)));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).MapUid, Is.EqualTo(map));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).GridUid, Is.Null);
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).ParentUid, Is.EqualTo(map));
             sEntMan.Deleted(entity);
 
-            entity = sEntMan.SpawnEntity(null, new EntityCoordinates(grid, 100f, 100f));
+            entity = sEntMan.SpawnEntity(null, new EntityCoordinates(grid, 100f, 100f, 0f));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).MapUid, Is.EqualTo(map));
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).GridUid, Is.Null);
             Assert.That(sEntMan.GetComponent<TransformComponent>(entity).ParentUid, Is.EqualTo(map));

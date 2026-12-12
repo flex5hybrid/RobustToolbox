@@ -1,3 +1,4 @@
+using Robust.Shared.Maths;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -154,7 +155,7 @@ public abstract partial class SharedAudioSystem : EntitySystem
 
         if (TryComp(gridUid, out PhysicsComponent? gridPhysics))
         {
-            XformSystem.SetLocalPosition(entity.Value.Owner, gridPhysics.LocalCenter);
+            XformSystem.SetLocalPosition(entity.Value.Owner, gridPhysics.LocalCenter.WithZ());
         }
 
         if (TryComp(gridUid, out MapGridComponent? mapGrid))

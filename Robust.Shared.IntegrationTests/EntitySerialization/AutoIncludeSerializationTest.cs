@@ -57,8 +57,8 @@ internal sealed partial class AutoIncludeSerializationTest : RobustIntegrationTe
             var gridUid = mapSys.CreateGridEntity(mapId);
             mapSys.SetTile(gridUid, Vector2i.Zero, new Tile(tDef.TileId));
 
-            var onGridUid = entMan.SpawnEntity(null, new EntityCoordinates(gridUid, 0.5f, 0.5f));
-            var offGridUid = entMan.SpawnEntity(null, new MapCoordinates(10f, 10f, mapId));
+            var onGridUid = entMan.SpawnEntity(null, new EntityCoordinates(gridUid, 0.5f, 0.5f, 0f));
+            var offGridUid = entMan.SpawnEntity(null, new MapCoordinates(10f, 10f, 0f, mapId));
             var nullSpaceUid = entMan.SpawnEntity(null, MapCoordinates.Nullspace);
 
             map = Get(mapUid, entMan);
@@ -232,7 +232,7 @@ internal sealed partial class AutoIncludeSerializationTest : RobustIntegrationTe
             otherMap = Get(otherMapUid, entMan);
             otherMap.Comp2.Id = nameof(otherMap);
 
-            var otherEntUid = entMan.SpawnEntity(null, new MapCoordinates(0, 0, otherMapId));
+            var otherEntUid = entMan.SpawnEntity(null, new MapCoordinates(0, 0, 0f, otherMapId));
             otherEnt = Get(otherEntUid, entMan);
             otherEnt.Comp2.Id = nameof(otherEnt);
 

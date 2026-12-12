@@ -28,7 +28,7 @@ namespace Robust.UnitTesting.Shared.GameObjects
             var entMan = sim.Resolve<IEntityManager>();
             entMan.System<SharedMapSystem>().CreateMap(out var map);
 
-            var newEnt = entMan.Spawn(null, new MapCoordinates(0, 0, map));
+            var newEnt = entMan.Spawn(null, new MapCoordinates(0, 0, 0f, map));
             Assert.That(newEnt, Is.Not.EqualTo(EntityUid.Invalid));
         }
 

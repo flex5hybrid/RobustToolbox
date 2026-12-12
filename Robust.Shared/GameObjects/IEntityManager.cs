@@ -1,3 +1,4 @@
+using System.Numerics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -98,6 +99,8 @@ namespace Robust.Shared.GameObjects
         /// <returns><inheritdoc cref="CreateEntityUninitialized(string?, MapCoordinates , ComponentRegistry?, Angle)"/></returns>
         EntityUid CreateEntityUninitialized(string? prototypeName, EntityCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default);
 
+        EntityUid CreateEntityUninitialized(string? prototypeName, EntityCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null);
+
         /// <summary>
         /// Creates an uninitialized entity and puts it on the grid or map at the MapCoordinates provided.
         /// </summary>
@@ -109,6 +112,8 @@ namespace Robust.Shared.GameObjects
         /// <remarks>If there is a grid at the <paramref name="coordinates"/>, the entity will be parented to the grid.
         /// Otherwise, it will be parented to the map.</remarks>
         EntityUid CreateEntityUninitialized(string? prototypeName, MapCoordinates coordinates, ComponentRegistry? overrides = null, Angle rotation = default!);
+
+        EntityUid CreateEntityUninitialized(string? prototypeName, MapCoordinates coordinates, Quaternion orientation, ComponentRegistry? overrides = null);
 
         void InitializeAndStartEntity(EntityUid entity, MapId? mapId = null);
 

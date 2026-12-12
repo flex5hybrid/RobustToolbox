@@ -25,9 +25,9 @@ internal sealed class TransformIntegration_Test
         var xformSystem = entManager.System<SharedTransformSystem>();
         var map1 = sim.CreateMap().Uid;
 
-        var ent1 = entManager.SpawnEntity(null, new EntityCoordinates(map1, Vector2.Zero));
-        var ent2 = entManager.SpawnEntity(null, new EntityCoordinates(map1, Vector2.Zero));
-        var ent3 = entManager.SpawnEntity(null, new EntityCoordinates(map1, Vector2.Zero));
+        var ent1 = entManager.SpawnEntity(null, new EntityCoordinates(map1, Vector3.Zero));
+        var ent2 = entManager.SpawnEntity(null, new EntityCoordinates(map1, Vector3.Zero));
+        var ent3 = entManager.SpawnEntity(null, new EntityCoordinates(map1, Vector3.Zero));
 
         var container = containerSystem.EnsureContainer<ContainerSlot>(ent1, "a");
 
@@ -36,10 +36,10 @@ internal sealed class TransformIntegration_Test
 
         Assert.That(containerSystem.IsEntityInContainer(ent2));
 
-        xformSystem.SetWorldPosition(ent2, Vector2.One);
+        xformSystem.SetWorldPosition(ent2, new Vector3(Vector2.One, 0f));
 
         Assert.That(!containerSystem.IsEntityInContainer(ent2));
-        Assert.That(xformSystem.GetWorldPosition(ent2), Is.EqualTo(Vector2.One));
+        Assert.That(xformSystem.GetWorldPosition(ent2), Is.EqualTo(new Vector3(Vector2.One, 0f)));
 
         // Assert that you can set recursively contained (but not directly contained) entities correctly.
         containerSystem.Insert(ent2, container);
@@ -47,10 +47,10 @@ internal sealed class TransformIntegration_Test
 
         Assert.That(xformSystem.GetParentUid(ent3), Is.EqualTo(ent2));
 
-        xformSystem.SetWorldPosition(ent3, Vector2.One);
+        xformSystem.SetWorldPosition(ent3, new Vector3(Vector2.One, 0f));
 
         Assert.That(xformSystem.GetParentUid(ent3), Is.EqualTo(map1));
-        Assert.That(xformSystem.GetWorldPosition(ent3).Equals(Vector2.One));
+        Assert.That(xformSystem.GetWorldPosition(ent3).Equals(new Vector3(1f, 1f, 0f)));
 
         // Cleanup
         entManager.DeleteEntity(map1);

@@ -42,7 +42,7 @@ internal sealed class TpCommand : ToolshedCommand
     public EntityUid TpInto([PipedArgument] EntityUid teleporter, EntityUid target)
     {
         _xform ??= GetSys<SharedTransformSystem>();
-        _xform.SetCoordinates(teleporter, new EntityCoordinates(target, Vector2.Zero));
+        _xform.SetCoordinates(teleporter, new EntityCoordinates(target, Vector3.Zero));
         return teleporter;
     }
 

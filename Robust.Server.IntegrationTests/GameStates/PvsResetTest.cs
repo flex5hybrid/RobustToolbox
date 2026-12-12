@@ -50,7 +50,7 @@ public sealed class PvsResetTest : RobustIntegrationTest
         });
 
         await RunTicksSync(server, client, 10);
-        var farAway = new EntityCoordinates(sMap, new Vector2(100, 100));
+        var farAway = new EntityCoordinates(sMap, new Vector3(100, 100, 0f));
         var netEnt = sEntMan.GetNetEntity(sEnt);
         var player = sEntMan.GetNetEntity(playerUid);
         Assert.That(player, Is.Not.EqualTo(NetEntity.Invalid));

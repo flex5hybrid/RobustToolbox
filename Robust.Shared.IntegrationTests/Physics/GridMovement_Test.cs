@@ -40,7 +40,7 @@ internal sealed class GridMovement_Test : RobustIntegrationTest
             var fixtures = entManager.GetComponent<FixturesComponent>(grid);
             Assert.That(fixtures.FixtureCount, Is.EqualTo(1));
 
-            var onGrid = entManager.SpawnEntity(null, new EntityCoordinates(grid, 0.5f, 0.5f ));
+            var onGrid = entManager.SpawnEntity(null, new EntityCoordinates(grid, 0.5f, 0.5f , 0f));
             var onGridBody = entManager.AddComponent<PhysicsComponent>(onGrid);
             physSystem.SetBodyType(onGrid, BodyType.Dynamic, body: onGridBody);
             var shapeA = new PolygonShape();
@@ -51,7 +51,7 @@ internal sealed class GridMovement_Test : RobustIntegrationTest
             physSystem.WakeBody(onGrid, body: onGridBody);
             Assert.That(onGridBody.Awake);
 
-            var offGrid = entManager.SpawnEntity(null, new MapCoordinates(new Vector2(10f, 10f), mapId));
+            var offGrid = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(10f, 10f, 0f), mapId));
             var offGridBody = entManager.AddComponent<PhysicsComponent>(offGrid);
             physSystem.SetBodyType(offGrid, BodyType.Dynamic, body: offGridBody);
             var shapeB = new PolygonShape();
@@ -68,7 +68,7 @@ internal sealed class GridMovement_Test : RobustIntegrationTest
             Assert.That(onGridBody.ContactCount, Is.EqualTo(0));
 
             // Alright now move the grid on top of the off grid body, run physics for a frame and see if they contact
-            transformSystem.SetLocalPosition(grid.Owner, new Vector2(10f, 10f));
+            transformSystem.SetLocalPosition(grid.Owner, new Vector3(10f, 10f, 0f));
             physSystem.Update(0.001f);
 
             Assert.That(onGridBody.ContactCount, Is.EqualTo(1));
@@ -96,7 +96,7 @@ internal sealed class GridMovement_Test : RobustIntegrationTest
             var grid = mapSystem.CreateGridEntity(mapId);
             mapSystem.SetTile(grid, Vector2i.Zero, new Tile(1));
 
-            var entity = entManager.SpawnEntity(null, new MapCoordinates(new Vector2(10.5f, 10.5f), mapId));
+            var entity = entManager.SpawnEntity(null, new MapCoordinates(new Vector3(10.5f, 10.5f, 0f), mapId));
             var body = entManager.AddComponent<PhysicsComponent>(entity);
             physSystem.SetBodyType(entity, BodyType.Dynamic, body: body);
 
@@ -109,7 +109,7 @@ internal sealed class GridMovement_Test : RobustIntegrationTest
             Assert.That(xform.ParentUid, Is.Not.EqualTo(grid.Owner));
 
             physSystem.Update(0.001f);
-            transformSystem.SetLocalPosition(grid.Owner, new Vector2(10f, 10f));
+            transformSystem.SetLocalPosition(grid.Owner, new Vector3(10f, 10f, 0f));
             physSystem.Update(0.001f);
 
             Assert.That(xform.ParentUid, Is.EqualTo(grid.Owner));

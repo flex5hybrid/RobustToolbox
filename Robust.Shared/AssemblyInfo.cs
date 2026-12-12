@@ -15,6 +15,7 @@
 [assembly: InternalsVisibleTo("Robust.Shared.Tests")]
 [assembly: InternalsVisibleTo("Robust.Server.IntegrationTests")]
 [assembly: InternalsVisibleTo("Robust.Server.Testing")]
+[assembly: InternalsVisibleTo("Robust.Server.Spatial.Tests")]
 [assembly: InternalsVisibleTo("Robust.Shared.Testing")]
 [assembly: InternalsVisibleTo("Robust.Client.IntegrationTests")]
 [assembly: InternalsVisibleTo("Robust.Shared.IntegrationTests")]

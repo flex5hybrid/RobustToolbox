@@ -169,7 +169,8 @@ public sealed partial class EntityLookupSystem
             this,
             _physics);
 
-        _map.FindGridsIntersecting(mapId, worldAABB, ref queryState,
+        var plane = _map.GetMapOrInvalid(mapId);
+        _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref queryState,
             static (EntityUid uid, MapGridComponent grid, ref GridFixtureQueryState<TState, TShape, TCallback> state) =>
             {
                 var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, uid);
@@ -186,14 +187,14 @@ public sealed partial class EntityLookupSystem
                     state.Continue = false;
 
                 return result;
-            }, approx: true, includeMap: false);
+            }, includeMap: false);
 
         state = queryState.State;
 
         if (!queryState.Continue)
             return false;
 
-        var mapUid = _map.GetMapOrInvalid(mapId);
+        var mapUid = plane;
         var mapTransform = _physics.GetRelativePhysicsTransform(shapeTransform, mapUid);
         return ForEachLocalFixtureIntersecting(
             mapUid,

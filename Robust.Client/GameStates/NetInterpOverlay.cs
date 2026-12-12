@@ -66,11 +66,14 @@ namespace Robust.Client.GameStates
                 if (!aabb.Intersects(viewport) || aabb.IsEmpty())
                     continue;
 
-                var (pos, rot) = _xform.GetWorldPositionRotation(transform, _entityManager.GetEntityQuery<TransformComponent>());
+                if (!_xform.TryGetPhysicsPlaneMatrix(uid, out var pose))
+                    continue;
+                var pos = pose.Translation;
+                var rot = pose.Rotation();
                 var boxOffset = transform.NextPosition != null
                     ? transform.NextPosition.Value - transform.LocalPosition
                     : default;
-                var worldOffset = (rot - transform.LocalRotation).RotateVec(boxOffset);
+                var worldOffset = (rot - transform.LocalRotation.Yaw()).RotateVec(boxOffset.XY());
 
                 var nextPos = pos + worldOffset;
                 worldHandle.DrawLine(pos, nextPos, Color.Yellow);
@@ -79,7 +82,7 @@ namespace Robust.Client.GameStates
 
                 Angle nextRot = rot;
                 if (transform.NextRotation.HasValue)
-                    nextRot += transform.NextRotation.Value - transform.LocalRotation;
+                    nextRot += transform.NextRotation.Value.Yaw() - transform.LocalRotation.Yaw();
                 var nextBox = new Box2Rotated(nextAabb, nextRot, nextAabb.Center);
                 worldHandle.DrawRect(nextBox, Color.Green.WithAlpha(0.1f), true);
                 worldHandle.DrawRect(nextBox, Color.Green, false);

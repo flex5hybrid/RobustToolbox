@@ -33,7 +33,7 @@ internal sealed partial class EntityEventBusTests
         var map = simulation.CreateMap().MapId;
         var entMan = simulation.Resolve<IEntityManager>();
 
-        var entity = entMan.Spawn(null, new MapCoordinates(0, 0, map));
+        var entity = entMan.Spawn(null, new MapCoordinates(0, 0, 0f, map));
         entMan.AddComponent<FooComponent>(entity);
 
         var foo = new FooEvent();

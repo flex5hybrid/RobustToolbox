@@ -57,12 +57,12 @@ namespace Robust.UnitTesting.Shared.Map
             var gridOptions = new GridCreateOptions();
             gridOptions.ChunkSize = 8;
             var grid = mapSystem.CreateGridEntity(mapId, gridOptions);
-            transformSystem.SetWorldPosition(grid, new Vector2(3, 5));
+            transformSystem.SetWorldPosition(grid, new Vector3(3, 5, 0f));
 
             mapSystem.SetTile(grid, new Vector2i(-1, -2), new Tile(1));
             mapSystem.SetTile(grid, new Vector2i(1, 2), new Tile(1));
 
-            var bounds = transformSystem.GetWorldMatrix(grid).TransformBox(grid.Comp.LocalAABB);
+            var bounds = transformSystem.GetPhysicsPlaneMatrix(grid).TransformBox(grid.Comp.LocalAABB);
 
             // this is world, so add the grid world pos
             Assert.That(bounds.Bottom, Is.EqualTo(-2+5));
@@ -85,14 +85,14 @@ namespace Robust.UnitTesting.Shared.Map
             gridOptions.ChunkSize = 8;
             var grid = mapSystem.CreateGridEntity(mapId, gridOptions);
 
-            transformSystem.SetWorldPosition(grid, new Vector2(3, 5));
+            transformSystem.SetWorldPosition(grid, new Vector3(3, 5, 0f));
 
             mapSystem.SetTile(grid, new Vector2i(-1, -2), new Tile(1));
             mapSystem.SetTile(grid, new Vector2i(1, 2), new Tile(1));
 
             mapSystem.SetTile(grid, new Vector2i(1, 2), Tile.Empty);
 
-            var bounds = transformSystem.GetWorldMatrix(grid).TransformBox(grid.Comp.LocalAABB);
+            var bounds = transformSystem.GetPhysicsPlaneMatrix(grid).TransformBox(grid.Comp.LocalAABB);
 
             // this is world, so add the grid world pos
             Assert.That(bounds.Bottom, Is.EqualTo(-2+5));

@@ -60,7 +60,12 @@ namespace Robust.Shared.Scripting
 
         public EntityCoordinates gpos(double x, double y, EntityUid gridId)
         {
-            return new EntityCoordinates(gridId, new Vector2((float) x, (float) y));
+            return gpos(x, y, 0, gridId);
+        }
+
+        public EntityCoordinates gpos(double x, double y, double z, EntityUid gridId)
+        {
+            return new EntityCoordinates(gridId, new Vector3((float) x, (float) y, (float) z));
         }
 
         public EntityUid eid(int i)

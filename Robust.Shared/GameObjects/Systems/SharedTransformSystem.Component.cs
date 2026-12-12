@@ -11,6 +11,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
 using Robust.Shared.Physics;
 using Robust.Shared.Utility;
+using static Robust.Shared.GameObjects.TransformStateFields;
 
 namespace Robust.Shared.GameObjects;
 
@@ -31,37 +32,17 @@ public abstract partial class SharedTransformSystem
         TransformComponent newGridXform,
         Quaternion rotation)
     {
-        // Bypass some of the expensive stuff in unanchoring / anchoring.
-        _map.RemoveFromSnapGridCell(oldGridUid, oldGrid, oldTilePos, uid);
-        _map.AddToSnapGridCell(newGridUid, newGrid, tilePos, uid);
-        // TODO: Could do this re-parent way better.
-        // Unfortunately we don't want any anchoring events to go out hence... this.
-        xform._anchored = false;
-        oldGridXform._children.Remove(uid);
-        newGridXform._children.Add(uid);
-        xform._parent = newGridUid;
-        xform._anchored = true;
-        var oldPos = xform._localPosition;
-        var oldRot = xform._localRotation;
-        var oldMap = xform.MapUid;
-        var tilePosition = tilePos + newGrid.TileSizeHalfVector;
-        xform._localPosition = new Vector3(tilePosition.X, tilePosition.Y, 0f);
-        xform._localRotation = SpatialMath.Compose(xform._localRotation, rotation);
-
         var meta = MetaData(uid);
-        SetGridId((uid, xform, meta), newGridUid);
-        RaiseMoveEvent((uid, xform, meta), oldGridUid, oldPos, oldRot, oldMap);
+        var localRotation = SpatialMath.Compose(xform.LocalRotation, rotation);
+        var coordinates = _map.GridTileToLocal(newGridUid, newGrid, tilePos);
+
+        Unanchor(uid, xform, reanchoring: true);
+        SetCoordinates((uid, xform, meta), coordinates, localRotation);
+        AnchorEntityResolved((uid, xform, meta), (newGridUid, newGrid), tilePos);
 
         DebugTools.Assert(XformQuery.GetComponent(oldGridUid).MapID == XformQuery.GetComponent(newGridUid).MapID);
         DebugTools.Assert(xform._anchored);
 
-        DirtyFields(uid, xform, meta,
-            nameof(TransformComponent.LocalPosition),
-            nameof(TransformComponent.LocalRotation),
-            nameof(TransformComponent.ParentUid),
-            nameof(TransformComponent.Anchored));
-        var ev = new ReAnchorEvent(uid, oldGridUid, newGridUid, tilePos, xform);
-        RaiseLocalEvent(uid, ref ev);
     }
 
     [Obsolete("Use Entity<T> variant")]
@@ -72,43 +53,217 @@ public abstract partial class SharedTransformSystem
         MapGridComponent grid,
         Vector2i tileIndices)
     {
-        return AnchorEntity((uid, xform), (gridUid, grid), tileIndices);
+        return AnchorEntity((uid, xform, MetaData(uid)), (gridUid, grid), tileIndices);
     }
 
+    /// <summary>
+    ///     Moves an entity to the specified grid tile and attempts to anchor it there.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
     public bool AnchorEntity(
+        Entity<TransformComponent?, MetaDataComponent?> entity,
+        Entity<MapGridComponent> grid,
+        Vector2i tileIndices)
+    {
+        var (uid, xform, meta) = entity;
+        if (!Resolve(uid, ref xform, ref meta))
+            return false;
+
+        return AnchorEntityResolved((uid, xform, meta), grid, tileIndices);
+    }
+
+    /// <summary>
+    ///     Moves an entity to the specified tile and attempts to anchor it there.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool AnchorEntity(Entity<TransformComponent?, MetaDataComponent?> entity, TileRef tile)
+    {
+        var (uid, xform, meta) = entity;
+        if (!Resolve(uid, ref xform, ref meta))
+            return false;
+
+        return AnchorEntityResolved((uid, xform, meta), tile);
+    }
+
+    /// <summary>
+    ///     Moves an entity to the specified coordinates and attempts to anchor it there.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool AnchorEntity(Entity<TransformComponent?, MetaDataComponent?> entity, EntityCoordinates coordinates)
+    {
+        var (uid, xform, meta) = entity;
+        if (!Resolve(uid, ref xform, ref meta))
+            return false;
+
+        return AnchorEntityResolved((uid, xform, meta), coordinates);
+    }
+
+    /// <summary>
+    ///     Moves an entity to the specified map coordinates and attempts to anchor it there.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool AnchorEntity(Entity<TransformComponent?, MetaDataComponent?> entity, MapCoordinates coordinates)
+    {
+        var (uid, xform, meta) = entity;
+        if (!Resolve(uid, ref xform, ref meta))
+            return false;
+
+        return AnchorEntityResolved((uid, xform, meta), coordinates);
+    }
+
+    private bool AnchorEntityResolved(Entity<TransformComponent, MetaDataComponent> entity, TileRef tile)
+    {
+        if (!_gridQuery.TryGetComponent(tile.GridUid, out var grid))
+            return entity.Comp1.Anchored;
+
+        return AnchorEntityResolved(entity, (tile.GridUid, grid), tile.GridIndices);
+    }
+
+    private bool AnchorEntityResolved(Entity<TransformComponent, MetaDataComponent> entity, EntityCoordinates coordinates)
+    {
+        var (uid, xform, _) = entity;
+        var wasAnchored = xform._anchored;
+
+        if (TryGetTargetAnchor(coordinates, out var grid, out var tile))
+            return AnchorEntityResolved(entity, grid, tile);
+
+        if (wasAnchored)
+            Unanchor(uid, xform, setPhysics: false);
+
+        SetCoordinates(entity, coordinates);
+        if (wasAnchored)
+            _physics.TrySetBodyType(uid, BodyType.Dynamic, xform: xform);
+
+        return xform.Anchored;
+    }
+
+    private bool AnchorEntityResolved(Entity<TransformComponent, MetaDataComponent> entity, MapCoordinates coordinates)
+    {
+        var (uid, xform, _) = entity;
+        var wasAnchored = xform._anchored;
+
+        if (TryGetTargetAnchor(coordinates, out var grid, out var tile))
+            return AnchorEntityResolved(entity, grid, tile);
+
+        if (wasAnchored)
+            Unanchor(uid, xform, setPhysics: false);
+
+        SetMapCoordinates((entity.Owner, entity.Comp1), coordinates);
+        if (wasAnchored)
+            _physics.TrySetBodyType(uid, BodyType.Dynamic, xform: xform);
+
+        return xform.Anchored;
+    }
+
+    /// <summary>
+    /// Checks whether the entity is already in the target anchort spot.
+    /// </summary>
+    private bool IsSameValidAnchor(
         Entity<TransformComponent> entity,
         Entity<MapGridComponent> grid,
         Vector2i tileIndices)
     {
-        var (uid, xform) = entity;
-        if (!_map.AddToSnapGridCell(grid, grid, tileIndices, uid))
+        if (!entity.Comp._anchored)
             return false;
 
-        var wasAnchored = entity.Comp._anchored;
+        if (!TryGetCurrentAnchor(entity, out var oldGridUid, out _, out var oldTile))
+            return false;
+
+        return oldGridUid == grid.Owner
+               && oldTile == tileIndices
+               && _map.IsAnchored(grid.Owner, grid.Comp, _map.GridTileToLocal(grid.Owner, grid.Comp, tileIndices), entity.Owner);
+    }
+
+    /// <summary>
+    /// The actual authoritative anchoring method.
+    /// </summary>
+    private bool AnchorEntityResolved(
+        Entity<TransformComponent, MetaDataComponent> entity,
+        Entity<MapGridComponent> grid,
+        Vector2i tileIndices,
+        bool snapToTileCenter = true)
+    {
+        var (uid, xform, meta) = entity;
+        var wasAnchored = xform._anchored;
+        if (IsSameValidAnchor((uid, xform), grid, tileIndices))
+            return true;
+
+        if (wasAnchored)
+            Unanchor(uid, xform, setPhysics: false);
+
+        if (snapToTileCenter)
+        {
+            var pos = new EntityCoordinates(grid, _map.GridTileToLocal(grid, grid, tileIndices).Position);
+            SetCoordinates((uid, xform, meta), pos);
+        }
+        else if (xform.ParentUid != grid.Owner)
+        {
+            var localPos = Vector3.Transform(GetMapCoordinates(xform).Position, GetInvWorldMatrix(grid.Owner));
+            SetCoordinates((uid, xform, meta), new EntityCoordinates(grid, localPos), unanchor: false);
+        }
+
+        if (!_map.AddToSnapGridCell(grid, grid, tileIndices, uid))
+        {
+            DebugTools.Assert(!xform.Anchored);
+            if (wasAnchored)
+                _physics.TrySetBodyType(uid, BodyType.Dynamic, xform: xform);
+
+            return xform.Anchored;
+        }
+
         xform._anchored = true;
-        var meta = MetaData(uid);
         DirtyField(uid, xform, nameof(TransformComponent.Anchored), meta);
 
-        // Mark as static before doing position changes, to avoid the velocity change on parent change.
         _physics.TrySetBodyType(uid, BodyType.Static, xform: xform);
 
-        if (!wasAnchored && xform.Running)
+        if (xform.Running)
         {
             var ev = new AnchorStateChangedEvent(uid, xform);
             RaiseLocalEvent(uid, ref ev, true);
         }
 
-        // Anchor snapping. If there is a coordinate change, it will dirty the component for us.
-        var pos = new EntityCoordinates(grid, _map.GridTileToLocal(grid, grid, tileIndices).Position);
-        SetCoordinates((uid, xform, meta), pos, unanchor: false);
         return true;
+    }
+
+    private bool TryGetTargetAnchor(EntityCoordinates coordinates, out Entity<MapGridComponent> grid, out Vector2i tile)
+    {
+        if (_gridQuery.TryGetComponent(coordinates.EntityId, out var gridComp))
+        {
+            grid = (coordinates.EntityId, gridComp);
+            tile = _map.TileIndicesFor(grid, coordinates);
+            return true;
+        }
+
+        var worldPos = Vector3.Transform(coordinates.Position, GetWorldMatrix(coordinates.EntityId));
+        if (_map.TryFindGridAt(GetPhysicsPlane(coordinates.EntityId), worldPos, out var gridUid, out var found))
+        {
+            grid = (gridUid, found);
+            tile = _map.TileIndicesFor(grid, coordinates);
+            return true;
+        }
+        grid = default;
+        tile = default;
+        return false;
+    }
+
+    private bool TryGetTargetAnchor(MapCoordinates coordinates, out Entity<MapGridComponent> grid, out Vector2i tile)
+    {
+        if (_map.TryFindGridAt(coordinates, out var gridUid, out var gridComp))
+        {
+            grid = (gridUid, gridComp);
+            tile = _map.TileIndicesFor(grid, coordinates);
+            return true;
+        }
+
+        grid = default;
+        tile = default;
+        return false;
     }
 
     [Obsolete("Use Entity<T> variants")]
     public bool AnchorEntity(EntityUid uid, TransformComponent xform, MapGridComponent grid)
     {
-        var tileIndices = _map.TileIndicesFor(grid.Owner, grid, xform.Coordinates);
-        return AnchorEntity(uid, xform, grid.Owner, grid, tileIndices);
+        return AnchorEntity((uid, xform, MetaData(uid)), (grid.Owner, grid));
     }
 
     public bool AnchorEntity(EntityUid uid)
@@ -118,37 +273,154 @@ public abstract partial class SharedTransformSystem
 
     public bool AnchorEntity(EntityUid uid, TransformComponent xform)
     {
-        return AnchorEntity((uid, xform));
+        return AnchorEntity((uid, xform, MetaData(uid)));
     }
 
-    public bool AnchorEntity(Entity<TransformComponent> entity, Entity<MapGridComponent>? grid = null)
+    /// <summary>
+    ///     Attempts to anchor or unanchor an entity at its current position.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    [Obsolete("Use AnchorEntity")]
+    public bool TryAnchor(EntityUid uid, bool value, TransformComponent? xform = null)
     {
-        if (grid != null && grid.Value.Owner != entity.Comp.GridUid)
-        {
-            Log.Error($"Tried to anchor entity {Name(entity)} to a grid ({grid.Value.Owner}) different from its GridUid ({entity.Comp.GridUid})");
+        MetaDataComponent? meta = null;
+        if (!Resolve(uid, ref xform, ref meta))
             return false;
+
+        return TryAnchorResolved((uid, xform, meta), value);
+    }
+
+    /// <summary>
+    ///     Attempts to anchor or unanchor an entity at its current position.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool TryAnchor(Entity<TransformComponent?, MetaDataComponent?> entity, bool value)
+    {
+        var (uid, xform, meta) = entity;
+        if (!Resolve(uid, ref xform, ref meta))
+            return false;
+
+        return TryAnchorResolved((uid, xform, meta), value);
+    }
+
+    private bool TryAnchorResolved(Entity<TransformComponent, MetaDataComponent> entity, bool value)
+    {
+        if (!entity.Comp1.Initialized)
+        {
+            entity.Comp1._anchored = value;
+            return entity.Comp1.Anchored;
         }
 
+        return value
+            ? AnchorEntityResolved(entity)
+            : Unanchor(entity.Owner, entity.Comp1);
+    }
+
+    /// <summary>
+    ///     Attempts to anchor an entity at its current map position without snapping it to the tile center.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool AnchorEntity(Entity<TransformComponent?, MetaDataComponent?> entity, Entity<MapGridComponent>? grid = null)
+    {
+        var (uid, xform, meta) = entity;
+        if (!Resolve(uid, ref xform, ref meta))
+            return false;
+
+        return AnchorEntityResolved((uid, xform, meta), grid);
+    }
+
+    private bool AnchorEntityResolved(Entity<TransformComponent, MetaDataComponent> entity, Entity<MapGridComponent>? grid = null)
+    {
+        var xform = entity.Comp1;
         if (grid == null)
         {
-            if (!TryComp(entity.Comp.GridUid, out MapGridComponent? gridComp))
-                return false;
-            grid = (entity.Comp.GridUid.Value, gridComp);
+            if (xform.GridUid is { } gridUid && _gridQuery.TryGetComponent(gridUid, out var gridComp))
+            {
+                grid = (gridUid, gridComp);
+            }
+            else
+            {
+                var coords = GetMapCoordinates(xform);
+                if (!_map.TryFindGridAt(GetPhysicsPlane(entity.Owner), coords.Position, out gridUid, out gridComp))
+                    return xform.Anchored;
+
+                grid = (gridUid, gridComp);
+            }
+        }
+        else if (grid.Value.Owner != xform.GridUid && grid.Value.Owner != xform.ParentUid)
+        {
+            var coords = GetMapCoordinates(xform);
+            if (!_map.TryFindGridAt(GetPhysicsPlane(entity.Owner), coords.Position, out var currentGridUid, out _) || currentGridUid != grid.Value.Owner)
+            {
+                Log.Error($"Tried to anchor entity {Name(entity)} to a grid ({grid.Value.Owner}) that it is not currently on");
+                return xform.Anchored;
+            }
         }
 
-        var tileIndices =  _map.TileIndicesFor(grid.Value, grid.Value, entity.Comp.Coordinates);
-        return AnchorEntity(entity, grid.Value, tileIndices);
+        var tileIndices = grid.Value.Owner == xform.ParentUid
+            ? _map.TileIndicesFor(grid.Value, xform.Coordinates)
+            : _map.TileIndicesFor(grid.Value, GetMapCoordinates(xform));
+
+        return AnchorEntityResolved(entity, grid.Value, tileIndices, snapToTileCenter: true);
     }
 
-    public void Unanchor(EntityUid uid)
+    internal void SetAnchored(Entity<TransformComponent> entity, bool value)
     {
-        Unanchor(uid, XformQuery.GetComponent(uid));
+        // Internal just because of this shenanigan.
+        if (!entity.Comp.Initialized)
+        {
+            entity.Comp._anchored = value;
+            return;
+        }
+
+        if (value)
+        {
+            TryAnchorResolved((entity.Owner, entity.Comp, MetaData(entity.Owner)), true);
+        }
+        else
+        {
+            TryAnchorResolved((entity.Owner, entity.Comp, MetaData(entity.Owner)), false);
+        }
     }
 
-    public void Unanchor(EntityUid uid, TransformComponent xform, bool setPhysics = true)
+    private bool TryGetCurrentAnchor(
+        Entity<TransformComponent> entity,
+        out EntityUid? gridUid,
+        [NotNullWhen(true)] out MapGridComponent? grid,
+        out Vector2i? tile)
+    {
+        gridUid = null;
+        grid = null;
+        tile = null;
+
+        if (!entity.Comp._anchored)
+            return false;
+
+        if (!entity.Comp.ParentUid.IsValid() || !_gridQuery.TryGetComponent(entity.Comp.ParentUid, out grid))
+            return false;
+
+        gridUid = entity.Comp.ParentUid;
+        tile = _map.TileIndicesFor(entity.Comp.ParentUid, grid, entity.Comp.Coordinates);
+        return true;
+    }
+
+    /// <summary>
+    ///     Unanchors an entity.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool Unanchor(EntityUid uid)
+    {
+        return Unanchor(uid, XformQuery.GetComponent(uid));
+    }
+
+    /// <summary>
+    ///     Unanchors an entity.
+    /// </summary>
+    /// <returns>Whether the entity is anchored after this call.</returns>
+    public bool Unanchor(EntityUid uid, TransformComponent xform, bool setPhysics = true, bool reanchoring = false)
     {
         if (!xform._anchored)
-            return;
+            return false;
 
         DirtyField(uid, xform, nameof(TransformComponent.Anchored));
         xform._anchored = false;
@@ -157,7 +429,7 @@ public abstract partial class SharedTransformSystem
             _physics.TrySetBodyType(uid, BodyType.Dynamic, xform: xform);
 
         if (xform.LifeStage < ComponentLifeStage.Initialized)
-            return;
+            return xform.Anchored;
 
         if (_gridQuery.TryGetComponent(xform.GridUid, out var grid))
         {
@@ -166,10 +438,11 @@ public abstract partial class SharedTransformSystem
         }
 
         if (!xform.Running)
-            return;
+            return xform.Anchored;
 
         var ev = new AnchorStateChangedEvent(uid, xform);
         RaiseLocalEvent(uid, ref ev, true);
+        return xform.Anchored;
     }
 
     #endregion
@@ -288,7 +561,7 @@ public abstract partial class SharedTransformSystem
             // Entity may not be directly parented to the grid (e.g., spawned using some relative entity coordinates)
             // in that case, we attempt to attach to a grid.
             var pos = new MapCoordinates(GetWorldPosition(component), component.MapID);
-            if (_map.TryFindGridAt(pos, out var gridUid, out gridComp))
+            if (_map.TryFindGridAt(GetPhysicsPlane(uid), pos.Position, out var gridUid, out gridComp))
                 grid = (gridUid, gridComp);
         }
 
@@ -527,10 +800,27 @@ public abstract partial class SharedTransformSystem
         TransformComponent? newParent = null,
         TransformComponent? oldParent = null)
     {
+        SetCoordinates(entity, value, rotation, localScale: null, unanchor, newParent, oldParent);
+    }
+
+    private void SetCoordinates(
+        Entity<TransformComponent, MetaDataComponent> entity,
+        EntityCoordinates value,
+        Quaternion? rotation,
+        Vector3? localScale,
+        bool unanchor = true,
+        TransformComponent? newParent = null,
+        TransformComponent? oldParent = null)
+    {
         var (uid, xform, meta) = entity;
+        if (localScale is { } targetScale && !SpatialTransform.IsValidScale(targetScale))
+            throw new ArgumentOutOfRangeException(nameof(localScale));
+
+        var oldScale = xform._localScale;
+        var scaleChanged = localScale is { } nextScale && !nextScale.EqualsApprox(oldScale);
         // NOTE: This setter must be callable from before initialize.
 
-        if (xform.ParentUid == value.EntityId
+        if (!scaleChanged && xform.ParentUid == value.EntityId
             && xform._localPosition.EqualsApprox(value.Position)
             && (rotation == null || rotation.Value.EqualsApprox(xform._localRotation)))
         {
@@ -580,6 +870,12 @@ public abstract partial class SharedTransformSystem
             DirtyField(uid, xform, nameof(TransformComponent.LocalPosition), meta);
         }
 
+        if (scaleChanged)
+        {
+            xform._localScale = localScale!.Value;
+            DirtyField(uid, xform, nameof(TransformComponent.LocalScale), meta);
+        }
+
         // Set new values
         xform.MatricesDirty = true;
         xform._localPosition = value.Position;
@@ -617,6 +913,16 @@ public abstract partial class SharedTransformSystem
                         QueueDel(uid);
                     throw new InvalidOperationException($"Attempted to re-parent to a terminating object. Entity: {ToPrettyString(uid)}, new parent: {ToPrettyString(value.EntityId)}");
                 }
+
+#if DEBUG
+                if (_metaQuery.TryGetComponent(value.EntityId, out var newParentMeta) &&
+                    (newParentMeta.Flags & MetaDataFlags.Detached) != 0x0 &&
+                    (meta.Flags & MetaDataFlags.Detached) == 0x0)
+                {
+                    DebugTools.Assert(false,
+                        $"Attempted to parent an attached entity to a detached entity. Entity: {ToPrettyString(uid, meta)}, new parent: {ToPrettyString(value.EntityId, newParentMeta)}");
+                }
+#endif
 
                 InitializeMapUid(value.EntityId, newParent);
 
@@ -706,6 +1012,11 @@ public abstract partial class SharedTransformSystem
 #endif
         // No need to check for grid traversal since we've already handled it
         RaiseMoveEvent(entity, oldParentUid, oldPosition, oldRotation, oldMap, checkTraversal: false);
+        if (scaleChanged)
+        {
+            var ev = new TransformScaleChangedEvent(uid, oldScale, xform._localScale);
+            RaiseLocalEvent(uid, ref ev);
+        }
     }
 
     public void SetCoordinates(
@@ -854,12 +1165,16 @@ public abstract partial class SharedTransformSystem
         if (!xformQuery.Resolve(parent, ref parentXform))
             return;
 
-        var (_, parRot, parInvMatrix) = GetWorldPositionRotationInvMatrix(parentXform, xformQuery);
-        var (pos, rot) = GetWorldPositionRotation(xform, xformQuery);
-        var newPos = Vector3.Transform(pos, parInvMatrix);
-        var newRot = SpatialMath.RelativeTo(rot, parRot);
+        var (_, parentRotation, parentInverse) = GetWorldPositionRotationInvMatrix(parentXform, xformQuery);
+        var (_, worldRotation, world) = GetWorldPositionRotationMatrix(xform, xformQuery);
+        if (!SpatialTransform.TryRelativeTo(world, worldRotation, parentInverse, parentRotation, out var local) ||
+            xform.NoLocalRotation && !local.Rotation.EqualsApprox(Quaternion.Identity))
+        {
+            throw new InvalidOperationException("The new parent cannot preserve this entity's world pose as a local TRS.");
+        }
 
-        SetCoordinates(uid, xform, new EntityCoordinates(parent, newPos), newRot, newParent: parentXform);
+        SetCoordinates((uid, xform, MetaData(uid)), new EntityCoordinates(parent, local.Position), local.Rotation,
+            newParent: parentXform, localScale: local.Scale);
     }
 
     #endregion
@@ -897,6 +1212,9 @@ public abstract partial class SharedTransformSystem
 
                 if ((aspects & (1UL << TransformAnchoredIndex)) != 0)
                     state.Anchored = component.Anchored;
+
+                if (state.IsChanged(TransformLocalScaleIndex))
+                    state.LocalScale = component.LocalScale;
 
                 args.State = state;
                 return;
@@ -936,11 +1254,8 @@ public abstract partial class SharedTransformSystem
                 xform._anchored |= newState.Anchored;
 
                 // Update the action position, rotation, and parent (and hence also map, grid, etc).
-                SetCoordinates(uid, xform, new EntityCoordinates(parent, newState.LocalPosition), newState.Rotation, unanchor: false);
-
-#pragma warning disable CS0618
-                xform.LocalScale = newState.LocalScale;
-#pragma warning restore CS0618
+                SetCoordinates((uid, xform, MetaData(uid)), new EntityCoordinates(parent, newState.LocalPosition),
+                    newState.Rotation, unanchor: false, localScale: newState.LocalScale);
 
                 xform._anchored = newState.Anchored;
 
@@ -962,9 +1277,7 @@ public abstract partial class SharedTransformSystem
             }
             else
             {
-#pragma warning disable CS0618 // AnchorEntity/Unanchored can't be used from uninitialized states.
-                xform.Anchored = newState.Anchored;
-#pragma warning restore CS0618
+                SetAnchored((uid, xform), newState.Anchored);
             }
 
             if (oldAnchored != newState.Anchored && xform.Initialized)
@@ -994,6 +1307,7 @@ public abstract partial class SharedTransformSystem
                 var fullState = new TransformComponentState(
                     xform.LocalPosition,
                     xform.LocalRotation,
+                    xform.LocalScale,
                     parent,
                     xform.NoLocalRotation,
                     xform.Anchored);
@@ -1009,17 +1323,47 @@ public abstract partial class SharedTransformSystem
     {
         switch (state)
         {
-            xform.NextPosition = nextTransform.LocalPosition;
-            xform.NextRotation = nextTransform.Rotation;
-            xform.NextScale = nextTransform.LocalScale;
-            ActivateLerp(uid, xform);
+            case TransformComponentState full when full.ParentID == GetNetEntity(xform.ParentUid):
+                xform.NextPosition = full.LocalPosition;
+                xform.NextRotation = full.Rotation;
+                xform.NextScale = full.LocalScale;
+                break;
+            case TransformComponentDeltaState delta:
+                if (delta.IsChanged(TransformParentIndex) && delta.ParentID != GetNetEntity(xform.ParentUid))
+                    return;
+
+                const ulong poseFields = (1UL << TransformLocalPositionIndex) |
+                                         (1UL << TransformLocalRotationIndex) |
+                                         (1UL << TransformLocalScaleIndex);
+                if ((delta.ChangedFields & poseFields) == 0)
+                    return;
+
+                if (delta.IsChanged(TransformLocalPositionIndex))
+                    xform.NextPosition = delta.LocalPosition;
+                if (delta.IsChanged(TransformLocalRotationIndex))
+                    xform.NextRotation = delta.Rotation;
+                if (delta.IsChanged(TransformLocalScaleIndex))
+                    xform.NextScale = delta.LocalScale;
+                break;
+            default:
+                return;
         }
+
+        ActivateLerp(uid, xform);
     }
 
     #endregion
 
     #region World Matrix
 
+    /// <summary>
+    /// Given an <see cref="EntityUid"/> U, yields M[U->world], the matrix from U's frame to the world frame.
+    /// The matrix stores U's world position and rotation, so it is U's pose in the world.
+    /// Applying it to a point or pose measured in U's frame rotates, then shifts it.
+    /// Thus, it yields the same point or pose measured in the world.
+    /// </summary>
+    /// <param name="uid">The entity whose frame the input point or pose is measured in.</param>
+    /// <returns>A rotate-then-shift pose matrix from the entity to the world.</returns>
     [Pure]
     public Matrix4x4 GetWorldMatrix(EntityUid uid)
     {
@@ -1045,8 +1389,13 @@ public abstract partial class SharedTransformSystem
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Matrix4x4 GetWorldMatrix(TransformComponent component, EntityQuery<TransformComponent> xformQuery)
     {
-        var (pos, rot) = GetWorldPositionRotation(component, xformQuery);
-        return SpatialMath.CreateTransform(pos, rot, Vector3.One);
+        var matrix = component.LocalMatrix;
+        while (component.ParentUid.IsValid())
+        {
+            component = xformQuery.GetComponent(component.ParentUid);
+            matrix *= component.LocalMatrix;
+        }
+        return matrix;
     }
 
     #endregion
@@ -1065,28 +1414,29 @@ public abstract partial class SharedTransformSystem
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector3 GetWorldPosition(TransformComponent component)
     {
-        Vector3 pos = component._localPosition;
-
-        while (component.ParentUid != component.MapUid && component.ParentUid.IsValid())
-        {
-            component = XformQuery.GetComponent(component.ParentUid);
-            pos = component._localRotation.Rotate(pos) + component._localPosition;
-        }
-
-        return pos;
+        return GetWorldPosition(component, XformQuery);
     }
 
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector3 GetWorldPosition(EntityUid uid, EntityQuery<TransformComponent> xformQuery)
     {
-        return GetWorldPosition(xformQuery.GetComponent(uid));
+        return GetWorldPosition(xformQuery.GetComponent(uid), xformQuery);
     }
 
     [Pure]
     public Vector3 GetWorldPosition(TransformComponent component, EntityQuery<TransformComponent> xformQuery)
     {
-        return GetWorldPosition(component);
+        if (!component.ParentUid.IsValid())
+            return Vector3.Zero;
+
+        var pos = component._localPosition;
+        while (component.ParentUid.IsValid())
+        {
+            component = xformQuery.GetComponent(component.ParentUid);
+            pos = Vector3.Transform(pos, component.LocalMatrix);
+        }
+        return pos;
     }
 
     [Pure]
@@ -1132,23 +1482,25 @@ public abstract partial class SharedTransformSystem
     [Pure]
     public (Vector3 WorldPosition, Quaternion WorldRotation) GetWorldPositionRotation(TransformComponent component)
     {
-        Vector3 pos = component._localPosition;
-        Quaternion rotation = component._localRotation;
-
-        while (component.ParentUid != component.MapUid && component.ParentUid.IsValid())
-        {
-            component = XformQuery.GetComponent(component.ParentUid);
-            pos = component._localRotation.Rotate(pos) + component._localPosition;
-            rotation = SpatialMath.Compose(rotation, component._localRotation);
-        }
-
-        return (pos, rotation);
+        return GetWorldPositionRotation(component, XformQuery);
     }
 
     [Pure]
     public (Vector3 WorldPosition, Quaternion WorldRotation) GetWorldPositionRotation(TransformComponent component, EntityQuery<TransformComponent> xformQuery)
     {
-        return GetWorldPositionRotation(component);
+        if (!component.ParentUid.IsValid())
+            return (Vector3.Zero, Quaternion.Identity);
+
+        var pos = component._localPosition;
+        var rot = component._localRotation;
+        while (component.ParentUid.IsValid())
+        {
+            component = xformQuery.GetComponent(component.ParentUid);
+            pos = Vector3.Transform(pos, component.LocalMatrix);
+            if (component.ParentUid.IsValid())
+                rot = SpatialMath.Compose(rot, component._localRotation);
+        }
+        return (pos, rot);
     }
 
     [Obsolete("Use variant without entity query")]
@@ -1176,8 +1528,9 @@ public abstract partial class SharedTransformSystem
         {
             if (xform.ParentUid.IsValid() && TryComp(xform.ParentUid, out xform))
             {
-                rot = SpatialMath.Compose(rot, xform._localRotation);
-                pos = xform._localRotation.Rotate(pos) + xform._localPosition;
+                if (xform.ParentUid.IsValid())
+                    rot = SpatialMath.Compose(rot, xform._localRotation);
+                pos = Vector3.Transform(pos, xform.LocalMatrix);
                 continue;
             }
 
@@ -1214,7 +1567,7 @@ public abstract partial class SharedTransformSystem
         {
             if (xform.ParentUid.IsValid() && TryComp(xform.ParentUid, out xform))
             {
-                pos = xform._localRotation.Rotate(pos) + xform._localPosition;
+                pos = Vector3.Transform(pos, xform.LocalMatrix);
                 continue;
             }
 
@@ -1282,14 +1635,12 @@ public abstract partial class SharedTransformSystem
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Quaternion GetWorldRotation(TransformComponent component, EntityQuery<TransformComponent> xformQuery)
     {
-        Quaternion rotation = component._localRotation;
-
-        while (component.ParentUid != component.MapUid && component.ParentUid.IsValid())
+        var rotation = Quaternion.Identity;
+        while (component.ParentUid.IsValid())
         {
-            component = xformQuery.GetComponent(component.ParentUid);
             rotation = SpatialMath.Compose(rotation, component._localRotation);
+            component = xformQuery.GetComponent(component.ParentUid);
         }
-
         return rotation;
     }
 
@@ -1441,8 +1792,13 @@ public abstract partial class SharedTransformSystem
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Matrix4x4 GetInvWorldMatrix(TransformComponent component, EntityQuery<TransformComponent> xformQuery)
     {
-        var (pos, rot) = GetWorldPositionRotation(component, xformQuery);
-        return SpatialMath.CreateInverseTransform(pos, rot, Vector3.One);
+        var inverse = component.InvLocalMatrix;
+        while (component.ParentUid.IsValid())
+        {
+            component = xformQuery.GetComponent(component.ParentUid);
+            inverse = component.InvLocalMatrix * inverse;
+        }
+        return inverse;
     }
 
     #endregion
@@ -1473,8 +1829,17 @@ public abstract partial class SharedTransformSystem
     public (Vector3 WorldPosition, Quaternion WorldRotation, Matrix4x4 WorldMatrix)
         GetWorldPositionRotationMatrix(TransformComponent component, EntityQuery<TransformComponent> xforms)
     {
-        var (pos, rot) = GetWorldPositionRotation(component, xforms);
-        return (pos, rot, SpatialMath.CreateTransform(pos, rot, Vector3.One));
+        var world = component.LocalMatrix;
+        var rot = component.ParentUid.IsValid() ? component._localRotation : Quaternion.Identity;
+        while (component.ParentUid.IsValid())
+        {
+            component = xforms.GetComponent(component.ParentUid);
+            world *= component.LocalMatrix;
+            if (component.ParentUid.IsValid())
+                rot = SpatialMath.Compose(rot, component._localRotation);
+        }
+
+        return (world.Translation, rot, world);
     }
     #endregion
 
@@ -1501,8 +1866,8 @@ public abstract partial class SharedTransformSystem
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (Vector3 WorldPosition, Quaternion WorldRotation, Matrix4x4 InvWorldMatrix) GetWorldPositionRotationInvMatrix(TransformComponent component, EntityQuery<TransformComponent> xforms)
     {
-        var (pos, rot) = GetWorldPositionRotation(component, xforms);
-        return (pos, rot, SpatialMath.CreateInverseTransform(pos, rot, Vector3.One));
+        var (pos, rot, _, inverse) = GetWorldPositionRotationMatrixWithInv(component, xforms);
+        return (pos, rot, inverse);
     }
 
     #endregion
@@ -1534,8 +1899,19 @@ public abstract partial class SharedTransformSystem
     public (Vector3 WorldPosition, Quaternion WorldRotation, Matrix4x4 WorldMatrix, Matrix4x4 InvWorldMatrix)
         GetWorldPositionRotationMatrixWithInv(TransformComponent component, EntityQuery<TransformComponent> xforms)
     {
-        var (pos, rot) = GetWorldPositionRotation(component, xforms);
-        return (pos, rot, SpatialMath.CreateTransform(pos, rot, Vector3.One), SpatialMath.CreateInverseTransform(pos, rot, Vector3.One));
+        var world = component.LocalMatrix;
+        var inverse = component.InvLocalMatrix;
+        var rot = component.ParentUid.IsValid() ? component._localRotation : Quaternion.Identity;
+        while (component.ParentUid.IsValid())
+        {
+            component = xforms.GetComponent(component.ParentUid);
+            world *= component.LocalMatrix;
+            inverse = component.InvLocalMatrix * inverse;
+            if (component.ParentUid.IsValid())
+                rot = SpatialMath.Compose(rot, component._localRotation);
+        }
+
+        return (world.Translation, rot, world, inverse);
     }
 
     #endregion
@@ -1603,7 +1979,12 @@ public abstract partial class SharedTransformSystem
             return false;
 
         var oldPos = GetWorldPosition(xform);
-        coordinates = new EntityCoordinates(map, oldPos);
+        var plane = GetPhysicsPlane(uid);
+        var root = plane.IsValid() && plane != uid && !TerminatingOrDeleted(plane) ? plane : map;
+        if (_map.TryFindGridAt(root, oldPos, out var grid, out _) &&
+            grid != uid && !TerminatingOrDeleted(grid))
+            root = grid;
+        coordinates = new EntityCoordinates(root, Vector3.Transform(oldPos, GetInvWorldMatrix(root)));
 
         return true;
     }
@@ -1700,6 +2081,7 @@ public abstract partial class SharedTransformSystem
         // Stop any active lerps
         xform.NextPosition = null;
         xform.NextRotation = null;
+        xform.NextScale = null;
         xform.LerpParent = EntityUid.Invalid;
 
         if (xform.Anchored

@@ -195,7 +195,7 @@ namespace Robust.Client.GameObjects
                 wOffset = new Vector2(wX, wY);
             }
 
-            var coords = _transform.ToCoordinates(pent, _transform.GetMapCoordinates(pent).Offset(wOffset));
+            var coords = _transform.ToCoordinates(pent, _transform.GetMapCoordinates(pent).Offset(_transform.GetPhysicsPlaneFrame(_transform.GetPhysicsPlane(pent)).LiftVector(wOffset)));
             var funcId = _inputManager.NetworkBindMap.KeyFunctionID(keyFunction);
 
             var message = new ClientFullInputCmdMessage(_timing.CurTick,

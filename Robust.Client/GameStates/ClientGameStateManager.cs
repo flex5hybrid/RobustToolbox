@@ -1194,7 +1194,7 @@ namespace Robust.Client.GameStates
                 {
                     case TransformComponentState state:
                         return _entities.GetEntity(state.ParentID);
-                    case TransformComponentDeltaState delta when delta.IsChanged(SharedTransformSystem.TransformParentIndex):
+                    case TransformComponentDeltaState delta when delta.IsChanged(TransformStateFields.TransformParentIndex):
                         return _entities.GetEntity(delta.ParentID);
                 }
             }

@@ -115,7 +115,8 @@ internal sealed class RayCast_Test
         }
         else
         {
-            Assert.That(hits.Results.First().Point, Is.EqualTo(point.Value));
+            // The quaternion-to-plane projection can round a hit by a single float ULP.
+            Assert.That(Vector2.Distance(hits.Results.First().Point, point.Value), Is.LessThan(1e-6f));
         }
     }
 
@@ -145,7 +146,8 @@ internal sealed class RayCast_Test
         }
         else
         {
-            Assert.That(hits.Results.First().Point, Is.EqualTo(point.Value));
+            // The quaternion-to-plane projection can round a hit by a single float ULP.
+            Assert.That(Vector2.Distance(hits.Results.First().Point, point.Value), Is.LessThan(1e-6f));
         }
     }
 
@@ -213,7 +215,7 @@ internal sealed class RayCast_Test
         }
 
         // Spawn a wall in the middle tile.
-        var wall = entManager.SpawnEntity(null, new EntityCoordinates(grid.Owner, new Vector2(1.5f, 0.5f)));
+        var wall = entManager.SpawnEntity(null, new EntityCoordinates(grid.Owner, new Vector3(1.5f, 0.5f, 0f)));
 
         var physics = entManager.AddComponent<PhysicsComponent>(wall);
         var poly = new PolygonShape();
@@ -224,8 +226,8 @@ internal sealed class RayCast_Test
         Assert.That(physics.CanCollide);
 
         // Rotate it to be vertical
-        entManager.System<SharedTransformSystem>().SetLocalRotation(grid.Owner, Angle.FromDegrees(90));
-        entManager.System<SharedTransformSystem>().SetLocalPosition(grid.Owner, Vector2.UnitX / 2f);
+        entManager.System<SharedTransformSystem>().SetLocalRotation(grid.Owner, SpatialMath.FromYaw(Angle.FromDegrees(90)));
+        entManager.System<SharedTransformSystem>().SetLocalPosition(grid.Owner, new Vector3(Vector2.UnitX / 2f, 0f));
     }
 
     private void SetupSensorFixture(ISimulation sim, out MapId mapId, out EntityUid target, bool hard)
@@ -254,7 +256,7 @@ internal sealed class RayCast_Test
         Vector2 position,
         bool hard)
     {
-        var uid = entManager.SpawnEntity(null, new EntityCoordinates(parent, position));
+        var uid = entManager.SpawnEntity(null, new EntityCoordinates(parent, new Vector3(position, 0f)));
         var physics = entManager.AddComponent<PhysicsComponent>(uid);
         fixtureSystem.CreateFixture(uid, "fix1", new Fixture(new PhysShapeCircle(0.25f), 1, 1, hard));
         physicsSystem.SetCanCollide(uid, true, body: physics);

@@ -116,18 +116,18 @@ Mouse Pos:
                 {
                     var entityTransform = _entityManager.GetComponent<TransformComponent>(controlledEntity);
                     var playerWorldOffset = xformSystem.GetMapCoordinates(entityTransform);
-                    var playerScreen = _eyeManager.WorldToScreen(playerWorldOffset.Position);
+                    var playerScreen = _eyeManager.MapToScreen(playerWorldOffset);
 
                     var playerCoordinates = entityTransform.Coordinates;
                     var playerRotation = xformSystem.GetWorldRotation(entityTransform);
                     var gridRotation = entityTransform.GridUid != null
-                        ? xformSystem.GetWorldRotation(entityTransform.GridUid.Value)
+                        ? xformSystem.GetPhysicsPlanePose(entityTransform.GridUid.Value).Rotation
                         : Angle.Zero;
 
                     _textBuilder.Append($@"    Screen: {playerScreen}
     {playerWorldOffset}
     {_entityManager.GetNetCoordinates(playerCoordinates)}
-    Rotation: {playerRotation.Degrees:F2}°
+    Rotation: {playerRotation.Yaw().Degrees:F2}°
     NEntId: {_entityManager.GetNetEntity(controlledEntity)}
     Grid NEntId: {_entityManager.GetNetEntity(entityTransform.GridUid)}
     Grid Rotation: {gridRotation.Degrees:F2}°");

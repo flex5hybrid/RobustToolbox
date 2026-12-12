@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -282,8 +282,8 @@ public partial class TestPair<TServer, TClient>
         {
             TestMap.MapUid = sys.CreateMap(out TestMap.MapId, runMapInit: initialized);
             TestMap.Grid = sys.CreateGridEntity(TestMap.MapId);
-            TestMap.GridCoords = new EntityCoordinates(TestMap.Grid, 0, 0);
-            TestMap.MapCoords = new MapCoordinates(0, 0, TestMap.MapId);
+            TestMap.GridCoords = new EntityCoordinates(TestMap.Grid, 0, 0, 0);
+            TestMap.MapCoords = new MapCoordinates(0, 0, 0, TestMap.MapId);
             sys.SetTile(TestMap.Grid.Owner, TestMap.Grid.Comp, TestMap.GridCoords, new Tile(tileTypeId));
             TestMap.Tile = sys.GetAllTiles(TestMap.Grid.Owner, TestMap.Grid.Comp).First();
         });
@@ -294,7 +294,7 @@ public partial class TestPair<TServer, TClient>
         await RunTicksSync(10);
         TestMap.CMapUid = ToClientUid(TestMap.MapUid);
         TestMap.CGridUid = ToClientUid(TestMap.Grid);
-        TestMap.CGridCoords = new EntityCoordinates(TestMap.CGridUid, 0, 0);
+        TestMap.CGridCoords = new EntityCoordinates(TestMap.CGridUid, 0, 0, 0);
 
         return TestMap;
     }

@@ -180,7 +180,7 @@ internal sealed partial class PredictedDeletionTests : RobustIntegrationTest
 
         await server.WaitPost(() =>
         {
-            var coords = new EntityCoordinates(map, Vector2.Zero);
+            var coords = new EntityCoordinates(map, Vector3.Zero);
 
             player = server.EntMan.SpawnAttachedTo(null, coords);
             var session = server.PlayerMan.Sessions.First();
@@ -188,7 +188,7 @@ internal sealed partial class PredictedDeletionTests : RobustIntegrationTest
             server.PlayerMan.JoinGame(session);
 
             serverParent = server.EntMan.SpawnAttachedTo(null, coords);
-            var target = server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(serverParent, TargetPosition));
+            var target = server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(serverParent, new Vector3(TargetPosition, 0f)));
             parentNet = server.EntMan.GetNetEntity(serverParent);
             targetNet = server.EntMan.GetNetEntity(target);
         });
@@ -204,7 +204,7 @@ internal sealed partial class PredictedDeletionTests : RobustIntegrationTest
             var xform = client.EntMan.GetComponent<TransformComponent>(clientTarget);
 
             Assert.That(xform.ParentUid, Is.EqualTo(clientParent));
-            Assert.That(xform.LocalPosition, Is.EqualTo(TargetPosition));
+            Assert.That(xform.LocalPosition, Is.EqualTo(new Vector3(TargetPosition, 0f)));
         });
 
         return (server, client, targetNet, clientTarget, clientParent);
@@ -227,7 +227,7 @@ internal sealed partial class PredictedDeletionTests : RobustIntegrationTest
             Assert.That(((ClientEntityManager) client.EntMan).IsPredictedDetached(clientTarget), Is.False);
             Assert.That(meta.Flags & MetaDataFlags.Detached, Is.EqualTo(MetaDataFlags.None));
             Assert.That(xform.ParentUid, Is.EqualTo(clientParent));
-            Assert.That(xform.LocalPosition, Is.EqualTo(TargetPosition));
+            Assert.That(xform.LocalPosition, Is.EqualTo(new Vector3(TargetPosition, 0f)));
         });
     }
 

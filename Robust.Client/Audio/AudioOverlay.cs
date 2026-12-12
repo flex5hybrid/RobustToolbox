@@ -56,19 +56,19 @@ public sealed class AudioOverlay : Overlay
         while (query.MoveNext(out var uid, out var comp))
         {
             var mapId = MapId.Nullspace;
-            var audioPos = Vector2.Zero;
+            var source = Vector3.Zero;
 
             if (_entManager.TryGetComponent<TransformComponent>(uid, out var xform))
             {
                 mapId = xform.MapID;
-                audioPos = _transform.GetWorldPosition(uid);
+                source = _transform.GetWorldPosition(uid);
             }
 
-            if (mapId != args.MapId)
+            if (mapId != args.MapId || !_audio.TryProjectAudio(uid, source, listenerPos, out var audioPos, out var origin))
                 continue;
 
             var screenPos = args.ViewportControl.WorldToScreen(audioPos);
-            var distance = audioPos - listenerPos.Position;
+            var distance = audioPos - origin;
             var posOcclusion = _audio.GetOcclusion(listenerPos, distance, distance.Length(), uid);
 
             output.Clear();

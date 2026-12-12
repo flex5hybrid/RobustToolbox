@@ -49,8 +49,8 @@ internal sealed class Collision_Test
 
         var map = sim.CreateMap();
 
-        var bodyAUid = entManager.SpawnAttachedTo(null, new EntityCoordinates(map.Uid, Vector2.Zero));
-        var bodyBUid = entManager.SpawnAttachedTo(null, new EntityCoordinates(map.Uid, Vector2.Zero));
+        var bodyAUid = entManager.SpawnAttachedTo(null, new EntityCoordinates(map.Uid, Vector3.Zero));
+        var bodyBUid = entManager.SpawnAttachedTo(null, new EntityCoordinates(map.Uid, Vector3.Zero));
         var bodyA = entManager.AddComponent<PhysicsComponent>(bodyAUid);
         var bodyB = entManager.AddComponent<PhysicsComponent>(bodyBUid);
 
@@ -129,8 +129,8 @@ internal sealed class Collision_Test
         var mapId = sim.CreateMap().MapId;
         var mapId2 = sim.CreateMap().MapId;
 
-        var ent1 = entManager.SpawnEntity(null, new MapCoordinates(Vector2.Zero, mapId));
-        var ent2 = entManager.SpawnEntity(null, new MapCoordinates(Vector2.Zero, mapId));
+        var ent1 = entManager.SpawnEntity(null, new MapCoordinates(Vector3.Zero, mapId));
+        var ent2 = entManager.SpawnEntity(null, new MapCoordinates(Vector3.Zero, mapId));
 
         var body1 = entManager.AddComponent<PhysicsComponent>(ent1);
         physics.SetBodyType(ent1, BodyType.Dynamic, body: body1);

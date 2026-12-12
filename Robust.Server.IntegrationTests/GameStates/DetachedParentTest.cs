@@ -73,8 +73,8 @@ public sealed class DetachedParentTest : RobustIntegrationTest
 
             var gridEnt = mapSys.CreateGridEntity(mapId);
             mapSys.SetTile(gridEnt.Owner, gridEnt.Comp, Vector2i.Zero, new Tile(1));
-            gridCoords = new EntityCoordinates(gridEnt, .5f, .5f);
-            mapCoords = new EntityCoordinates(map, 200, 200);
+            gridCoords = new EntityCoordinates(gridEnt, .5f, .5f, 0f);
+            mapCoords = new EntityCoordinates(map, 200, 200, 0f);
             grid = gridEnt.Owner;
 
             parent = sEntMan.SpawnEntity(null, gridCoords);
@@ -168,7 +168,7 @@ public sealed class DetachedParentTest : RobustIntegrationTest
         // Attach the child & player entities to the parent
         // This is the main step that the test is actually checking
 
-        var parentCoords = new EntityCoordinates(parent, Vector2.Zero);
+        var parentCoords = new EntityCoordinates(parent, Vector3.Zero);
         await server.WaitPost(() => xformSys.SetCoordinates(player, parentCoords));
         await server.WaitPost(() => xformSys.SetCoordinates(child, parentCoords));
 
@@ -237,7 +237,7 @@ public sealed class DetachedParentTest : RobustIntegrationTest
         Assert.That(cParent2, Is.EqualTo(EntityUid.Invalid));
 
         // Attach player & child to the new parent.
-        var parent2Coords = new EntityCoordinates(parent2, Vector2.Zero);
+        var parent2Coords = new EntityCoordinates(parent2, Vector3.Zero);
         await server.WaitPost(() => xformSys.SetCoordinates(player, parent2Coords));
         await server.WaitPost(() => xformSys.SetCoordinates(child, parent2Coords));
 
@@ -269,7 +269,7 @@ public sealed class DetachedParentTest : RobustIntegrationTest
             map2 = mapSys.CreateMap(out mapId2);
             var gridEnt = mapSys.CreateGridEntity(mapId2);
             mapSys.SetTile(gridEnt.Owner, gridEnt.Comp, Vector2i.Zero, new Tile(1));
-            var grid2Coords = new EntityCoordinates(gridEnt, .5f, .5f);
+            var grid2Coords = new EntityCoordinates(gridEnt, .5f, .5f, 0f);
             grid2 = gridEnt.Owner;
             parent3 = sEntMan.SpawnEntity(null, grid2Coords);
         });
@@ -298,7 +298,7 @@ public sealed class DetachedParentTest : RobustIntegrationTest
         Assert.That(cParent3, Is.EqualTo(EntityUid.Invalid));
 
         // Attach the entities to the parent on the new map.
-        var parent3Coords = new EntityCoordinates(parent3, Vector2.Zero);
+        var parent3Coords = new EntityCoordinates(parent3, Vector3.Zero);
         await server.WaitPost(() => xformSys.SetCoordinates(player, parent3Coords));
         await server.WaitPost(() => xformSys.SetCoordinates(child, parent3Coords));
 
@@ -342,11 +342,11 @@ public sealed class DetachedParentTest : RobustIntegrationTest
             map3 = mapSys.CreateMap(out mapId3);
             var gridEnt = mapSys.CreateGridEntity(mapId3);
             mapSys.SetTile(gridEnt.Owner, gridEnt.Comp, Vector2i.Zero, new Tile(1));
-            var grid3Coords = new EntityCoordinates(gridEnt, .5f, .5f);
+            var grid3Coords = new EntityCoordinates(gridEnt, .5f, .5f, 0f);
             grid3 = gridEnt.Owner;
             parent4 = sEntMan.SpawnEntity(null, grid3Coords);
 
-            var parent4Coords = new EntityCoordinates(parent4, Vector2.Zero);
+            var parent4Coords = new EntityCoordinates(parent4, Vector3.Zero);
 
             // Move existing entity to new parent
             xformSys.SetCoordinates(player, parent4Coords);

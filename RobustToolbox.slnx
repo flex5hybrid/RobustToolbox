@@ -132,6 +132,7 @@
   <Project Path="Robust.Packaging.Tests/Robust.Packaging.Tests.csproj" />
   <Project Path="Robust.Packaging/Robust.Packaging.csproj" />
   <Project Path="Robust.Server.IntegrationTests/Robust.Server.IntegrationTests.csproj" />
+  <Project Path="Robust.Server.Spatial.Tests/Robust.Server.Spatial.Tests.csproj" />
   <Project Path="Robust.Server.Testing/Robust.Server.Testing.csproj" />
   <Project Path="Robust.Server/Robust.Server.csproj" />
   <Project Path="Robust.Server3D/Robust.Server3D.csproj" />

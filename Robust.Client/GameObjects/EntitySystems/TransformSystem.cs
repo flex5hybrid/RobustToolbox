@@ -37,6 +37,7 @@ namespace Robust.Client.GameObjects
                 xform.ActivelyLerping = false;
                 xform.NextPosition = null;
                 xform.NextRotation = null;
+                xform.NextScale = null;
                 xform.LerpParent = EntityUid.Invalid;
             }
             _lerpingTransforms.Clear();
@@ -83,6 +84,7 @@ namespace Robust.Client.GameObjects
                 xform.PredictedLerp = false;
                 xform.LerpParent = xform.ParentUid;
                 xform.PrevRotation = xform._localRotation;
+                xform.PrevScale = xform.LocalScale;
                 xform.PrevPosition = xform._localPosition;
                 xform.LastLerp = _gameTiming.CurTick;
                 return;
@@ -101,6 +103,7 @@ namespace Robust.Client.GameObjects
                 xform.ActivelyLerping = true;
                 xform.PredictedLerp = true;
                 xform.PrevRotation = xform._localRotation;
+                xform.PrevScale = xform.LocalScale;
                 xform.PrevPosition = xform._localPosition;
                 xform.LerpParent = xform.ParentUid;
                 return;
@@ -111,6 +114,7 @@ namespace Robust.Client.GameObjects
                 // Existing lerp was not due to prediction, but due to state application. That lerp should already
                 // have been rendered, so we will start a new lerp from the current position.
                 xform.PrevRotation = xform._localRotation;
+                xform.PrevScale = xform.LocalScale;
                 xform.PrevPosition = xform._localPosition;
                 xform.LerpParent = xform.ParentUid;
             }
@@ -142,8 +146,21 @@ namespace Robust.Client.GameObjects
 
                         if (distance is > MinInterpolationDistanceSquared and < MaxInterpolationDistanceSquared)
                         {
-                            SetLocalPositionNoLerp(uid, Vector2.Lerp(lerpSource, lerpDest, step), transform);
+                            SetLocalPositionNoLerp(uid, Vector3.Lerp(lerpSource, lerpDest, step), transform);
                             transform.NextPosition = lerpDest;
+                            found = true;
+                        }
+                    }
+
+                    if (transform.NextScale is { } scale)
+                    {
+                        // A change of handedness cannot be interpolated through a singular transform.
+                        var previous = transform.PrevScale;
+                        if (float.IsNegative(previous.X) == float.IsNegative(scale.X) &&
+                            float.IsNegative(previous.Y) == float.IsNegative(scale.Y) &&
+                            float.IsNegative(previous.Z) == float.IsNegative(scale.Z))
+                        {
+                            SetLocalScale(uid, Vector3.Lerp(previous, scale, float.Clamp(step, 0f, 1f)), transform);
                             found = true;
                         }
                     }
@@ -152,7 +169,7 @@ namespace Robust.Client.GameObjects
                     {
                         var lerpDest = transform.NextRotation.Value;
                         var lerpSource = transform.PrevRotation;
-                        SetLocalRotationNoLerp(uid, Angle.Lerp(lerpSource, lerpDest, step), transform);
+                        SetLocalRotationNoLerp(uid, Quaternion.Slerp(lerpSource, lerpDest, step), transform);
                         transform.NextRotation = lerpDest;
                         found = true;
                     }

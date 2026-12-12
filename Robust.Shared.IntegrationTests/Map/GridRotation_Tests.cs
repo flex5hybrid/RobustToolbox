@@ -29,26 +29,26 @@ namespace Robust.UnitTesting.Shared.Map
                 mapSystem.CreateMap(out var mapId);
                 var grid = mapSystem.CreateGridEntity(mapId);
                 var gridEnt = grid.Owner;
-                var coordinates = new EntityCoordinates(gridEnt, new Vector2(10, 0));
+                var coordinates = new EntityCoordinates(gridEnt, new Vector3(10, 0, 0f));
 
                 // if no rotation and 0,0 position should just be the same coordinate.
-                Assert.That(transformSystem.GetWorldRotation(gridEnt), Is.EqualTo(Angle.Zero));
+                Assert.That(transformSystem.GetWorldRotation(gridEnt), Is.EqualTo(SpatialMath.FromYaw(Angle.Zero)));
 
                 Assert.That(mapSystem.WorldToLocal(grid.Owner, grid.Comp, coordinates.Position), Is.EqualTo(coordinates.Position));
 
                 // Rotate 180 degrees should show -10, 0 for the position in map-terms and 10, 0 for the position in entity terms (i.e. no change).
-                transformSystem.SetWorldRotation(gridEnt, transformSystem.GetWorldRotation(gridEnt) + new Angle(MathF.PI));
-                Assert.That(transformSystem.GetWorldRotation(gridEnt), Is.EqualTo(new Angle(MathF.PI)));
+                transformSystem.SetWorldRotation(gridEnt, SpatialMath.FromYaw(transformSystem.GetWorldRotation(gridEnt).Yaw() + new Angle(MathF.PI)));
+                Assert.That(transformSystem.GetWorldRotation(gridEnt), Is.EqualTo(SpatialMath.FromYaw(new Angle(MathF.PI))));
                 // Check the map coordinate rotates correctly
                 Assert.That(mapSystem.WorldToLocal(gridEnt, grid.Comp, new Vector2(10, 0)).EqualsApprox(new Vector2(-10, 0), 0.01f));
-                Assert.That(mapSystem.LocalToWorld(gridEnt, grid.Comp, coordinates.Position).EqualsApprox(new Vector2(-10, 0), 0.01f));
+                Assert.That(mapSystem.LocalToWorld(gridEnt, grid.Comp, coordinates.Position).EqualsApprox(new Vector3(-10, 0, 0), 0.01f));
 
                 // Now we'll do the same for 180 degrees.
-                transformSystem.SetWorldRotation(gridEnt, transformSystem.GetWorldRotation(gridEnt) + MathF.PI / 2f);
+                transformSystem.SetWorldRotation(gridEnt, SpatialMath.FromYaw(transformSystem.GetWorldRotation(gridEnt).Yaw() + MathF.PI / 2f));
                 // If grid facing down then worldpos of 10, 0 gets rotated 90 degrees CCW and hence should be 0, 10
                 Assert.That(mapSystem.WorldToLocal(gridEnt, grid.Comp, new Vector2(10, 0)).EqualsApprox(new Vector2(0, 10), 0.01f));
                 // If grid facing down then local 10,0 pos should just return 0, -10 given it's aligned with the rotation.
-                Assert.That(mapSystem.LocalToWorld(gridEnt, grid.Comp, coordinates.Position).EqualsApprox(new Vector2(0, -10), 0.01f));
+                Assert.That(mapSystem.LocalToWorld(gridEnt, grid.Comp, coordinates.Position).EqualsApprox(new Vector3(0, -10, 0), 0.01f));
             });
         }
 
@@ -92,19 +92,19 @@ namespace Robust.UnitTesting.Shared.Map
                 Assert.That(aabb, Is.EqualTo(bounds));
 
                 var gridXform = entMan.GetComponent<TransformComponent>(gridEnt);
-                xformSystem.SetLocalRotationNoLerp(gridEnt, new Angle(Math.PI), gridXform);
+                xformSystem.SetLocalRotationNoLerp(gridEnt, SpatialMath.FromYaw(new Angle(Math.PI)), gridXform);
                 aabb = mapSystem.CalcWorldAABB(gridEnt, grid, chunk);
                 bounds = new Box2(new Vector2(-2, -10), new Vector2(0, 0));
 
                 Assert.That(aabb.EqualsApprox(bounds), $"Expected bounds of {aabb} and got {bounds}");
 
-                xformSystem.SetLocalRotationNoLerp(gridEnt, new Angle(-Math.PI / 2), gridXform);
+                xformSystem.SetLocalRotationNoLerp(gridEnt, SpatialMath.FromYaw(new Angle(-Math.PI / 2)), gridXform);
                 aabb = mapSystem.CalcWorldAABB(gridEnt, grid, chunk);
                 bounds = new Box2(new Vector2(0, -2), new Vector2(10, 0));
 
                 Assert.That(aabb.EqualsApprox(bounds), $"Expected bounds of {aabb} and got {bounds}");
 
-                xformSystem.SetLocalRotationNoLerp(gridEnt, new Angle(-Math.PI / 4), gridXform);
+                xformSystem.SetLocalRotationNoLerp(gridEnt, SpatialMath.FromYaw(new Angle(-Math.PI / 4)), gridXform);
                 aabb = mapSystem.CalcWorldAABB(gridEnt, grid, chunk);
                 bounds = new Box2(new Vector2(0, -1.4142135f), new Vector2(8.485281f, 7.071068f));
 

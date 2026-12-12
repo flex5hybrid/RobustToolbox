@@ -32,7 +32,7 @@ internal sealed class RecursiveUpdateTest
         Assert.That(entManager.HasComponent<BroadphaseComponent>(guid));
 
         var broadphase = entManager.GetComponent<BroadphaseComponent>(guid);
-        var coords = new EntityCoordinates(guid, new Vector2(0.5f, 0.5f));
+        var coords = new EntityCoordinates(guid, new Vector3(0.5f, 0.5f, 0f));
         var broadData = new BroadphaseData(guid, false, false);
 
         var container = entManager.SpawnEntity(null, coords);
@@ -52,7 +52,7 @@ internal sealed class RecursiveUpdateTest
         Assert.That(containedXform.Broadphase, Is.EqualTo(broadData));
 
         // Attach child A before inserting.
-        xforms.SetCoordinates(childA, childAXform, new EntityCoordinates(contained, Vector2.Zero));
+        xforms.SetCoordinates(childA, childAXform, new EntityCoordinates(contained, Vector3.Zero));
         Assert.That(broadphase.SundriesTree, Does.Contain(childA));
         Assert.That(childAXform.Broadphase, Is.EqualTo(broadData));
 
@@ -61,7 +61,7 @@ internal sealed class RecursiveUpdateTest
         containers.Insert(contained, slot);
 
         // Attach child B after having inserted.
-        xforms.SetCoordinates(childB, childBXform, new EntityCoordinates(contained, Vector2.Zero));
+        xforms.SetCoordinates(childB, childBXform, new EntityCoordinates(contained, Vector3.Zero));
 
         Assert.That(broadphase.SundriesTree, Does.Contain(container));
         Assert.That(broadphase.SundriesTree, Does.Not.Contain(contained));
@@ -79,7 +79,7 @@ internal sealed class RecursiveUpdateTest
         Assert.That(childBXform.ParentUid, Is.EqualTo(contained));
 
         // Check that moving the container does not re-add the contained entities to the broadphase.
-        var newCoords = new EntityCoordinates(guid, new Vector2(0.25f, 0.25f));
+        var newCoords = new EntityCoordinates(guid, new Vector3(0.25f, 0.25f, 0f));
         xforms.SetCoordinates(container, newCoords);
 
         Assert.That(broadphase.SundriesTree, Does.Contain(container));
@@ -168,12 +168,12 @@ internal sealed class RecursiveUpdateTest
         var map = mapSystem.GetMapOrInvalid(mapId);
         var mapBroadphase = entManager.GetComponent<BroadphaseComponent>(map);
 
-        var coords = new EntityCoordinates(map, new Vector2(0.5f, 0.5f));
+        var coords = new EntityCoordinates(map, new Vector3(0.5f, 0.5f, 0f));
         var mapBroadData = new BroadphaseData(map, false, false);
 
         // Set up parent & child
         var parent = entManager.SpawnEntity(null, coords);
-        var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector2.Zero));
+        var child = entManager.SpawnEntity(null, new EntityCoordinates(parent, Vector3.Zero));
         var parentXform = entManager.GetComponent<TransformComponent>(parent);
         var childXform = entManager.GetComponent<TransformComponent>(child);
 
@@ -186,13 +186,13 @@ internal sealed class RecursiveUpdateTest
         Assert.That(childXform.Broadphase, Is.EqualTo(mapBroadData));
 
         // Check that the entities can be found via a lookup.
-        var box = Box2.CenteredAround(coords.Position, Vector2.One);
+        var box = Box2.CenteredAround(new Vector2(coords.Position.X, coords.Position.Y), Vector2.One);
         var ents = lookup.GetEntitiesIntersecting(mapId, box);
         Assert.That(ents, Does.Contain(parent));
         Assert.That(ents, Does.Contain(child));
 
         // Move the parent far away.
-        var farCoords = new EntityCoordinates(map, new Vector2(100f, 100f));
+        var farCoords = new EntityCoordinates(map, new Vector3(100f, 100f, 0f));
         transforms.SetCoordinates(parent, farCoords);
 
         // broadphases have not changed
@@ -208,7 +208,7 @@ internal sealed class RecursiveUpdateTest
         Assert.That(ents.Count, Is.EqualTo(0));
 
         // updated lookup area still finds entities
-        var farBox = Box2.CenteredAround(farCoords.Position, Vector2.One);
+        var farBox = Box2.CenteredAround(new Vector2(farCoords.Position.X, farCoords.Position.Y), Vector2.One);
         ents = lookup.GetEntitiesIntersecting(mapId, farBox);
         Assert.That(ents, Does.Contain(parent));
         Assert.That(ents, Does.Contain(child));
@@ -220,11 +220,11 @@ internal sealed class RecursiveUpdateTest
         var gridBroadphase = entManager.GetComponent<BroadphaseComponent>(guid);
         var gridBroadData = new BroadphaseData(guid, false, false);
 
-        var gridCoords = new EntityCoordinates(map, new Vector2(-100f, -100f));
+        var gridCoords = new EntityCoordinates(map, new Vector3(-100f, -100f, 0f));
         transforms.SetCoordinates(guid, gridCoords);
 
         // Move parent to the grid
-        var gridLocal = new EntityCoordinates(guid, new Vector2(0.5f, 0.5f));
+        var gridLocal = new EntityCoordinates(guid, new Vector3(0.5f, 0.5f, 0f));
         transforms.SetCoordinates(parent, gridLocal);
 
         // broadphases have now changed to be on the grids broadphase
@@ -244,13 +244,13 @@ internal sealed class RecursiveUpdateTest
         Assert.That(ents.Count, Is.EqualTo(0));
 
         // grid lookup works
-        var gridBox = Box2.CenteredAround(gridCoords.Position, Vector2.One);
+        var gridBox = Box2.CenteredAround(new Vector2(gridCoords.Position.X, gridCoords.Position.Y), Vector2.One);
         ents = lookup.GetEntitiesIntersecting(mapId, gridBox);
         Assert.That(ents, Does.Contain(parent));
         Assert.That(ents, Does.Contain(child));
 
         // Move grid far away
-        var newGridCoords = new EntityCoordinates(map, new Vector2(-100f, 100f));
+        var newGridCoords = new EntityCoordinates(map, new Vector3(-100f, 100f, 0f));
         transforms.SetCoordinates(guid, newGridCoords);
 
         // Check lookups again
@@ -262,7 +262,7 @@ internal sealed class RecursiveUpdateTest
         Assert.That(ents.Count, Is.EqualTo(0));
 
         // grid lookup works
-        var newGridBox = Box2.CenteredAround(newGridCoords.Position, Vector2.One);
+        var newGridBox = Box2.CenteredAround(new Vector2(newGridCoords.Position.X, newGridCoords.Position.Y), Vector2.One);
         ents = lookup.GetEntitiesIntersecting(mapId, newGridBox);
         Assert.That(ents, Does.Contain(parent));
         Assert.That(ents, Does.Contain(child));

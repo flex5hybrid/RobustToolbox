@@ -8,7 +8,7 @@ namespace Robust.Client.GameObjects;
 
 public sealed partial class TransformSystem
 {
-    public override void SetLocalPosition(EntityUid uid, Vector2 value, TransformComponent? xform = null)
+    public override void SetLocalPosition(EntityUid uid, Vector3 value, TransformComponent? xform = null)
     {
         if (!XformQuery.Resolve(uid, ref xform))
             return;
@@ -18,7 +18,7 @@ public sealed partial class TransformSystem
         base.SetLocalPosition(uid, value, xform);
     }
 
-    public override void SetLocalRotation(EntityUid uid, Angle value, TransformComponent? xform = null)
+    public override void SetLocalRotation(EntityUid uid, Quaternion value, TransformComponent? xform = null)
     {
         if (!XformQuery.Resolve(uid, ref xform))
             return;
@@ -28,7 +28,7 @@ public sealed partial class TransformSystem
         base.SetLocalRotation(uid, value, xform);
     }
 
-    public override void SetLocalPositionRotation(EntityUid uid, Vector2 pos, Angle rot, TransformComponent? xform = null)
+    public override void SetLocalPositionRotation(EntityUid uid, Vector3 pos, Quaternion rot, TransformComponent? xform = null)
     {
         if (!XformQuery.Resolve(uid, ref xform))
             return;

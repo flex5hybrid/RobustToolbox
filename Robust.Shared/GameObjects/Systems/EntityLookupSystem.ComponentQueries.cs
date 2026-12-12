@@ -67,12 +67,11 @@ public sealed partial class EntityLookupSystem
     /// <summary>
     /// Common method to determine if an entity overlaps the specified shape.
     /// </summary>
-    private bool IsIntersecting<TShape>(MapId mapId, EntityUid uid, TransformComponent xform, TShape shape, Transform shapeTransform, Box2 worldAABB, LookupFlags flags) where TShape : IPhysShape
+    private bool IsIntersecting<TShape>(EntityUid plane, EntityUid uid, TransformComponent xform, TShape shape, Transform shapeTransform, Box2 worldAABB, LookupFlags flags) where TShape : IPhysShape
     {
-        var (entPos, entRot) = _transform.GetWorldPositionRotation(xform);
-
-        if (xform.MapID != mapId ||
-            !worldAABB.Contains(entPos) ||
+        if (_transform.GetPhysicsPlane(uid) != plane ||
+            !_transform.TryGetPhysicsPlaneMatrix(uid, out var matrix) ||
+            !worldAABB.Contains(matrix.Translation) ||
             ((flags & LookupFlags.Contained) == 0x0 &&
              _container.IsEntityOrParentInContainer(uid, _metaQuery.GetComponent(uid), xform)))
         {
@@ -81,7 +80,7 @@ public sealed partial class EntityLookupSystem
 
         if (_fixturesQuery.TryGetComponent(uid, out var fixtures))
         {
-            var transform = new Transform(entPos, entRot);
+            var transform = GetRigidTransform(matrix);
             bool anyFixture = false;
             var sensors = (flags & LookupFlags.Sensors) != 0x0;
 
@@ -104,7 +103,7 @@ public sealed partial class EntityLookupSystem
                 return false;
         }
 
-        if (!_fixtures.TestPoint(shape, shapeTransform, entPos))
+        if (!_fixtures.TestPoint(shape, shapeTransform, matrix.Translation))
             return false;
 
         return true;
@@ -252,8 +251,7 @@ public sealed partial class EntityLookupSystem
             return false;
 
         var polygon = new SlimPolygon(localAABB);
-        var (lookupPos, lookupRot) = _transform.GetWorldPositionRotation(lookupUid);
-        var transform = new Transform(lookupPos, lookupRot);
+        var transform = GetRigidTransform(_transform.GetPhysicsPlaneMatrix(lookupUid));
         var result = AnyComponentsIntersecting(lookupUid, polygon, localAABB, transform, flags, query, ignored, lookup);
 
         return result;
@@ -437,6 +435,7 @@ public sealed partial class EntityLookupSystem
         if (mapId == MapId.Nullspace)
             return false;
 
+        var plane = _map.GetMapOrInvalid(mapId);
         var worldAABB = shape.ComputeAABB(shapeTransform, 0);
 
         if (!UseBoundsQuery(type, worldAABB.Height * worldAABB.Width))
@@ -445,7 +444,7 @@ public sealed partial class EntityLookupSystem
             {
                 var xform = _xformQuery.GetComponent(uid);
 
-                if (!IsIntersecting(mapId, uid, xform, shape, shapeTransform, worldAABB, flags))
+                if (uid == ignored || !IsIntersecting(plane, uid, xform, shape, shapeTransform, worldAABB, flags))
                     continue;
 
                 return true;
@@ -456,35 +455,28 @@ public sealed partial class EntityLookupSystem
             var query = EntityManager.GetEntityQuery(type);
 
             // Get grid entities
-            var state = (this, worldAABB, flags, query, ignored, found: false);
-
-            _map.FindGridsIntersecting(mapId, worldAABB, ref state,
-                static (EntityUid uid, MapGridComponent grid, ref
-                    (EntityLookupSystem system,
-                    Box2 worldAABB,
-                    LookupFlags flags,
-                    EntityQuery<IComponent> query,
-                    EntityUid? ignored,
-                    bool found) tuple) =>
+            var state = (lookup: this, shape, shapeTransform, flags, query, ignored, found: false);
+            _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref state,
+                static (EntityUid uid, MapGridComponent _, ref (EntityLookupSystem lookup, T shape,
+                    Transform shapeTransform, LookupFlags flags, EntityQuery<IComponent> query,
+                    EntityUid? ignored, bool found) state) =>
                 {
-                    if (!tuple.system.AnyLocalComponentsIntersecting(uid, tuple.worldAABB, tuple.flags, tuple.query, tuple.ignored))
-                        return true;
+                    state.found = state.lookup.AnyComponentsOnBroadphase(uid, state.shape, state.shapeTransform,
+                        state.flags, state.query, state.ignored);
+                    return !state.found;
+                });
 
-                    tuple.found = true;
-                    return false;
-                }, approx: true, includeMap: false);
-
-            if (state.found)
-            {
-                return true;
-            }
-
-            // Get map entities
-            var mapUid = _map.GetMapOrInvalid(mapId);
-            AnyLocalComponentsIntersecting(mapUid, worldAABB, flags, query, ignored);
+            return state.found || AnyComponentsOnBroadphase(plane, shape, shapeTransform, flags, query, ignored);
         }
 
         return false;
+    }
+
+    private bool AnyComponentsOnBroadphase<TShape>(EntityUid tree, TShape shape, Transform planeTransform,
+        LookupFlags flags, EntityQuery<IComponent> query, EntityUid? ignored) where TShape : IPhysShape
+    {
+        var local = _physics.GetRelativePhysicsTransform(planeTransform, tree);
+        return AnyComponentsIntersecting(tree, shape, shape.ComputeAABB(local, 0), planeTransform, flags, query, ignored);
     }
 
     public void GetEntitiesIntersecting(Type type, MapId mapId, Box2 worldAABB, HashSet<Entity<IComponent>> intersecting, LookupFlags flags = DefaultFlags)
@@ -529,6 +521,7 @@ public sealed partial class EntityLookupSystem
         if (mapId == MapId.Nullspace)
             return;
 
+        var plane = _map.GetMapOrInvalid(mapId);
         var worldAABB = shape.ComputeAABB(shapeTransform, 0);
 
         if (!UseBoundsQuery(type, worldAABB.Height * worldAABB.Width))
@@ -537,7 +530,7 @@ public sealed partial class EntityLookupSystem
             {
                 var xform = _xformQuery.GetComponent(uid);
 
-                if (!IsIntersecting(mapId, uid, xform, shape, shapeTransform, worldAABB, flags))
+                if (!IsIntersecting(plane, uid, xform, shape, shapeTransform, worldAABB, flags))
                     continue;
 
                 intersecting.Add((uid, comp));
@@ -550,16 +543,16 @@ public sealed partial class EntityLookupSystem
             // Get grid entities
             var state = new GridQueryState<IComponent, T>(intersecting, shape, shapeTransform, this, _physics, flags, query);
 
-            _map.FindGridsIntersecting(mapId, worldAABB, ref state,
+            _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref state,
                 static (EntityUid uid, MapGridComponent grid, ref GridQueryState<IComponent, T> state) =>
                 {
                     var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, uid);
                     var localAabb = state.Shape.ComputeAABB(localTransform, 0);
                     state.Lookup.AddEntitiesIntersecting(uid, state.Intersecting, state.Shape, localAabb, localTransform, state.Flags, state.Query);
                     return true;
-                }, approx: true, includeMap: false);
+                }, includeMap: false);
 
-            var mapUid = _map.GetMapOrInvalid(mapId);
+            var mapUid = plane;
             var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, mapUid);
             var localAabb = state.Shape.ComputeAABB(localTransform, 0);
 
@@ -574,16 +567,25 @@ public sealed partial class EntityLookupSystem
         where TShape : IPhysShape
     {
         if (mapId == MapId.Nullspace) return;
+        GetComponentsOnPlane(_map.GetMapOrInvalid(mapId), shape, shapeTransform, entities, flags);
+    }
+
+    private void GetComponentsOnPlane<T, TShape>(EntityUid plane, TShape shape, Transform shapeTransform,
+        HashSet<Entity<T>> entities, LookupFlags flags)
+        where T : IComponent
+        where TShape : IPhysShape
+    {
+        if (!plane.IsValid())
+            return;
 
         var worldAABB = shape.ComputeAABB(shapeTransform, 0);
-
         if (!UseBoundsQuery<T>(worldAABB.Height * worldAABB.Width))
         {
             var query = AllEntityQuery<T, TransformComponent>();
 
             while (query.MoveNext(out var uid, out var comp, out var xform))
             {
-                if (!IsIntersecting(mapId, uid, xform, shape, shapeTransform, worldAABB, flags))
+                if (!IsIntersecting(plane, uid, xform, shape, shapeTransform, worldAABB, flags))
                     continue;
 
                 entities.Add((uid, comp));
@@ -596,17 +598,17 @@ public sealed partial class EntityLookupSystem
             // Get grid entities
             var state = new GridQueryState<T, TShape>(entities, shape, shapeTransform, this, _physics, flags, query);
 
-            _map.FindGridsIntersecting(mapId, worldAABB, ref state,
+            _map.FindGridsOnPhysicsPlane(plane, worldAABB, ref state,
                 static (EntityUid uid, MapGridComponent grid, ref GridQueryState<T, TShape> state) =>
                 {
                     var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, uid);
                     var localAabb = state.Shape.ComputeAABB(localTransform, 0);
                     state.Lookup.AddEntitiesIntersecting(uid, state.Intersecting, state.Shape, localAabb, localTransform, state.Flags, state.Query);
                     return true;
-                }, approx: true, includeMap: false);
+                }, includeMap: false);
 
             // Get map entities
-            var mapUid = _map.GetMapOrInvalid(mapId);
+            var mapUid = plane;
             var localTransform = state.Physics.GetRelativePhysicsTransform(state.Transform, mapUid);
             var localAabb = state.Shape.ComputeAABB(localTransform, 0);
 
@@ -622,7 +624,9 @@ public sealed partial class EntityLookupSystem
     public void GetEntitiesInRange<T>(EntityCoordinates coordinates, float range, HashSet<Entity<T>> entities, LookupFlags flags = DefaultFlags) where T : IComponent
     {
         var mapPos = _transform.ToMapCoordinates(coordinates);
-        GetEntitiesInRange(mapPos, range, entities, flags);
+        var plane = _transform.GetPhysicsPlane(coordinates.EntityId);
+        if (TryGetPlanePoint(plane, mapPos, out var point))
+            GetComponentsOnPlane(plane, new PhysShapeCircle(range, point), Physics.Transform.Empty, entities, flags);
     }
 
     public HashSet<Entity<T>> GetEntitiesInRange<T>(EntityCoordinates coordinates, float range, LookupFlags flags = DefaultFlags) where T : IComponent
@@ -646,18 +650,23 @@ public sealed partial class EntityLookupSystem
     public void GetEntitiesInRange(Type type, MapCoordinates coordinates, float range, HashSet<Entity<IComponent>> entities, LookupFlags flags = DefaultFlags)
     {
         DebugTools.Assert(typeof(IComponent).IsAssignableFrom(type));
-        GetEntitiesInRange(type, coordinates.MapId, coordinates.Position, range, entities, flags);
+        if (TryGetPlanePoint(_map.GetMapOrInvalid(coordinates.MapId), coordinates, out var point))
+            GetEntitiesInRange(type, coordinates.MapId, point, range, entities, flags);
     }
 
     public void GetEntitiesInRange<T>(MapCoordinates coordinates, float range, HashSet<Entity<T>> entities, LookupFlags flags = DefaultFlags) where T : IComponent
     {
-        GetEntitiesInRange(coordinates.MapId, coordinates.Position, range, entities, flags);
+        var plane = _map.GetMapOrInvalid(coordinates.MapId);
+        if (TryGetPlanePoint(plane, coordinates, out var point))
+            GetComponentsOnPlane(plane, new PhysShapeCircle(range, point), Physics.Transform.Empty, entities, flags);
     }
 
     public HashSet<Entity<T>> GetEntitiesInRange<T>(MapCoordinates coordinates, float range, LookupFlags flags = DefaultFlags) where T : IComponent
     {
         var entities = new HashSet<Entity<T>>();
-        GetEntitiesInRange(coordinates.MapId, coordinates.Position, range, entities, flags);
+        var plane = _map.GetMapOrInvalid(coordinates.MapId);
+        if (TryGetPlanePoint(plane, coordinates, out var point))
+            GetComponentsOnPlane(plane, new PhysShapeCircle(range, point), Physics.Transform.Empty, entities, flags);
         return entities;
     }
 

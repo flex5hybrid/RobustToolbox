@@ -65,7 +65,7 @@ public sealed class PvsChunkTest : RobustIntegrationTest
             var gridComp = mapSys.CreateGridEntity(map2);
             grid = gridComp.Owner;
             mapSys.SetTile(grid, gridComp, Vector2i.Zero, new Tile(1));
-            var gridCoords = new EntityCoordinates(grid, .5f, .5f);
+            var gridCoords = new EntityCoordinates(grid, .5f, .5f, 0f);
 
             player = sEntMan.SpawnEntity(null, mapCoords);
             entity = sEntMan.SpawnEntity(null, gridCoords);

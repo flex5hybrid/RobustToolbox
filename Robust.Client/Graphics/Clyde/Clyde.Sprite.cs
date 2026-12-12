@@ -67,7 +67,7 @@ internal partial class Clyde
             ViewRotation = eye.Rotation,
             ViewScale = viewScale,
             PreScaleViewOffset = view.Size / 2f / viewScale,
-            ViewPosition = eye.Position.Position + eye.Offset
+            ViewPosition = eye.PlanePosition + eye.Offset
         };
 
         // We need to batch the actual tree query, or alternatively we need just get the list of sprites and then
@@ -76,12 +76,14 @@ internal partial class Clyde
         var added = 0;
         var opts = new ParallelOptions { MaxDegreeOfParallelism = _parMan.ParallelProcessCount };
 
-        foreach (var (treeOwner, comp) in _spriteTreeSystem.GetIntersectingTrees(map, worldBounds))
+        foreach (var (treeOwner, comp) in _spriteTreeSystem.GetIntersectingTrees(map, eye.PhysicsPlane ?? _mapSystem.GetMapOrInvalid(map), worldBounds.CalcBoundingBox()))
         {
-            var treeXform = query.GetComponent(treeOwner);
-            var treePos = treeXform.LocalPosition;
-            var bounds = _transformSystem.GetInvWorldMatrix(treeOwner).TransformBox(worldBounds);
-            DebugTools.Assert(treeXform.MapUid == treeXform.ParentUid || !treeXform.ParentUid.IsValid());
+            if (!_transformSystem.TryGetPhysicsPlaneMatrix(treeOwner, out var treeMatrix) ||
+                !Matrix3x2.Invert(treeMatrix, out var inverse))
+                continue;
+            var treePos = treeMatrix.Translation;
+            var treeRotation = treeMatrix.Rotation();
+            var bounds = inverse.TransformBox(worldBounds);
 
             if (gridQuery.HasComponent(treeOwner))
             {
@@ -97,9 +99,9 @@ internal partial class Clyde
             {
                 TreeOwner = treeOwner,
                 TreePos = treePos,
-                TreeRot = treeXform.LocalRotation,
-                Sin = MathF.Sin((float)treeXform.LocalRotation),
-                Cos = MathF.Cos((float)treeXform.LocalRotation),
+                TreeRot = treeRotation,
+                Sin = MathF.Sin((float)treeRotation),
+                Cos = MathF.Cos((float)treeRotation),
             };
 
             comp.Tree.QueryAabb(ref list,
@@ -167,10 +169,11 @@ internal partial class Clyde
             // var spriteWorldBB = data.Sprite.CalculateRotatedBoundingBox(data.WorldPos, data.WorldRot, batch.ViewRotation);
             // data.SpriteScreenBB = Viewport.GetWorldToLocalMatrix().TransformBox(spriteWorldBB);
 
-            var (pos, rot) = batch.Sys.GetRelativePositionRotation(data.Xform, batch.TreeOwner);
-            pos = new Vector2(
-                batch.TreePos.X + batch.Cos * pos.X - batch.Sin * pos.Y,
-                batch.TreePos.Y + batch.Sin * pos.X + batch.Cos * pos.Y);
+            var (relative, orientation) = batch.Sys.GetRelativePositionRotation(data.Xform, batch.TreeOwner);
+            var rot = orientation.Yaw();
+            var pos = new Vector2(
+                batch.TreePos.X + batch.Cos * relative.X - batch.Sin * relative.Y,
+                batch.TreePos.Y + batch.Sin * relative.X + batch.Cos * relative.Y);
 
             rot += batch.TreeRot;
             data.WorldRot = rot;

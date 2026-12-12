@@ -160,7 +160,7 @@ public sealed class ChunkEntityPvsTest : RobustIntegrationTest
         await server.WaitPost(() =>
         {
             // Move the player far enough away that the original map chunk leaves their PVS.
-            xforms.SetCoordinates(sEntMan.GetEntity(player), new EntityCoordinates(map, new Vector2(1000, 1000)));
+            xforms.SetCoordinates(sEntMan.GetEntity(player), new EntityCoordinates(map, new Vector3(1000, 1000, 0f)));
         });
 
         for (var i = 0; i < 20; i++)

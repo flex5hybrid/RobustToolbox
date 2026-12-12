@@ -31,7 +31,7 @@ public partial class SpawnDeleteEntityBenchmark
         _entityManager = _simulation.Resolve<IEntityManager>();
         var (map, mapId) = _simulation.CreateMap();
         _mapCoords = new MapCoordinates(default, mapId);
-        _entCoords = new EntityCoordinates(map, 0, 0);
+        _entCoords = new EntityCoordinates(map, 0, 0, 0f);
     }
 
     [Benchmark(Baseline = true)]

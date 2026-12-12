@@ -137,7 +137,7 @@ public sealed partial class DebugDrawingSystem : EntitySystem
 
             foreach (var uid in _lookup.GetEntitiesIntersecting(args.MapId, args.WorldBounds))
             {
-                var (center, worldRotation) = _transform.GetWorldPositionRotation(uid);
+                var (center, worldRotation) = _transform.GetPhysicsPlanePose(uid);
 
                 var xLine = worldRotation.RotateVec(Vector2.UnitX);
                 var yLine = worldRotation.RotateVec(Vector2.UnitY);
@@ -159,7 +159,7 @@ public sealed partial class DebugDrawingSystem : EntitySystem
 
             foreach (var uid in _lookup.GetEntitiesIntersecting(args.MapId, args.WorldBounds))
             {
-                var (center, worldRotation) = _transform.GetWorldPositionRotation(uid);
+                var (center, worldRotation) = _transform.GetPhysicsPlanePose(uid);
 
                 var drawLine = worldRotation.RotateVec(-Vector2.UnitY);
 
@@ -184,7 +184,7 @@ public sealed partial class DebugDrawingSystem : EntitySystem
                 if (!physicsQuery.TryGetComponent(uid, out var physicsComp))
                     continue;
 
-                var center = _transform.GetWorldPosition(uid);
+                var center = _transform.GetPhysicsPlaneMatrix(uid).Translation;
                 var localVelocity = physicsComp.LinearVelocity;
 
                 if (localVelocity != Vector2.Zero)
@@ -209,7 +209,7 @@ public sealed partial class DebugDrawingSystem : EntitySystem
                 if (!physicsQuery.TryGetComponent(uid, out var physicsComp))
                     continue;
 
-                var center = _transform.GetWorldPosition(uid);
+                var center = _transform.GetPhysicsPlaneMatrix(uid).Translation;
                 var angularVelocity = physicsComp.AngularVelocity;
 
                 if (angularVelocity != 0.0f)

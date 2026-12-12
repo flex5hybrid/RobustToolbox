@@ -25,13 +25,13 @@ internal sealed partial class EntityManagerCopyTests
 
         mapSystem.CreateMap(out var mapId);
 
-        var original = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var original = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         var comp = entManager.AddComponent<AComponent>(original);
 
         Assert.That(comp.Value, Is.EqualTo(false));
         comp.Value = true;
 
-        var target = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var target = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         Assert.That(!entManager.HasComponent<AComponent>(target));
 
         var targetComp = entManager.CopyComponent(original, target, comp);
@@ -56,13 +56,13 @@ internal sealed partial class EntityManagerCopyTests
 
         mapSystem.CreateMap(out var mapId);
 
-        var original = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var original = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         var comp = entManager.AddComponent<AComponent>(original);
 
         Assert.That(comp.Value, Is.EqualTo(false));
         comp.Value = true;
 
-        var target = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var target = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         Assert.That(!entManager.HasComponent<AComponent>(target));
 
         var targetComp = entManager.CopyComponent(original, target, (IComponent) comp);
@@ -88,14 +88,14 @@ internal sealed partial class EntityManagerCopyTests
 
         mapSystem.CreateMap(out var mapId);
 
-        var original = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var original = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         var comp = entManager.AddComponent<AComponent>(original);
         var comp2 = entManager.AddComponent<BComponent>(original);
 
         Assert.That(comp.Value, Is.EqualTo(false));
         comp.Value = true;
 
-        var target = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var target = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         Assert.That(!entManager.HasComponent<AComponent>(target));
 
         entManager.CopyComponents(original, target, null, comp, comp2);
@@ -128,14 +128,14 @@ internal sealed partial class EntityManagerCopyTests
 
         mapSystem.CreateMap(out var mapId);
 
-        var original = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var original = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         var comp = entManager.AddComponent<AComponent>(original);
         var comp2 = entManager.AddComponent<BComponent>(original);
 
         Assert.That(comp.Value, Is.EqualTo(false));
         comp.Value = true;
 
-        var target = entManager.Spawn(null, new MapCoordinates(Vector2.Zero, mapId));
+        var target = entManager.Spawn(null, new MapCoordinates(Vector3.Zero, mapId));
         Assert.That(!entManager.HasComponent<AComponent>(target));
 
         entManager.TryCopyComponents(original, target, null, comp.GetType(), comp2.GetType());

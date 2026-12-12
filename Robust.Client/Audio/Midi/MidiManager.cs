@@ -359,8 +359,12 @@ internal sealed partial class MidiManager : IMidiManager
             return;
         }
 
-        Vector2 mapPosition = mapCoords.Position;
-        Vector2 listenerDelta = mapPosition - listener.Position;
+        if (!_audioSys.TryProjectAudio(renderer.TrackingEntity.Value, mapCoords.Position, listener, out var mapPosition, out var origin))
+        {
+            renderer.Source.Gain = 0f;
+            return;
+        }
+        var listenerDelta = mapPosition - origin;
         var listenerDeltaLength = listenerDelta.Length();
 
         if (listenerDeltaLength > renderer.Source.MaxDistance)
@@ -372,7 +376,7 @@ internal sealed partial class MidiManager : IMidiManager
 
         if (listenerDeltaLength is > 0f and < 0.01f)
         {
-            mapPosition = listener.Position;
+            mapPosition = origin;
             listenerDelta = Vector2.Zero;
             listenerDeltaLength = 0f;
         }
